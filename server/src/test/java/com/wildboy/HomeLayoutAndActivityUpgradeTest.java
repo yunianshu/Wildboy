@@ -76,6 +76,33 @@ class HomeLayoutAndActivityUpgradeTest {
 
   @Test
   @org.springframework.transaction.annotation.Transactional
+  void categoryMoveSwapsAnAdjacentPairAndRejectsStalePositions() throws Exception {
+    String path = "/api/v1/admin/activity-categories";
+    var created = mvc.perform(post(path).header("Authorization", adminHeader)
+        .contentType("application/json").content(json.createObjectNode().put("name", "直观调整测试").toString()))
+        .andExpect(status().isCreated()).andReturn();
+    var id = json.readTree(created.getResponse().getContentAsByteArray()).get("id").asText();
+    mvc.perform(get("/api/v1/activity-categories")).andExpect(status().isOk())
+        .andExpect(jsonPath("$[4].id").value(id));
+    var wrongNeighbor = json.createObjectNode().put("direction","UP").put("version",0)
+        .put("neighborId","HOLIDAY").put("neighborVersion",0);
+    mvc.perform(post(path + "/" + id + "/move").header("Authorization", adminHeader)
+        .contentType("application/json").content(wrongNeighbor.toString())).andExpect(status().isConflict());
+    var move = wrongNeighbor.put("neighborId","LEISURE");
+    mvc.perform(post(path + "/" + id + "/move").header("Authorization", adminHeader)
+        .contentType("application/json").content(move.toString())).andExpect(status().isOk())
+        .andExpect(jsonPath("$[3].id").value(id)).andExpect(jsonPath("$[4].id").value("LEISURE"));
+    mvc.perform(post(path + "/" + id + "/move").header("Authorization", adminHeader)
+        .contentType("application/json").content(move.toString())).andExpect(status().isConflict());
+    mvc.perform(put(path + "/" + id).header("Authorization", adminHeader).contentType("application/json")
+        .content(json.createObjectNode().put("name","改名后位置不变").put("version",1).toString()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.sortOrder").value(4));
+    mvc.perform(get("/api/v1/activity-categories")).andExpect(status().isOk())
+        .andExpect(jsonPath("$[3].name").value("改名后位置不变")).andExpect(jsonPath("$[4].id").value("LEISURE"));
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
   void customActivityCategoryRemainsStableAcrossRenameLegacyEditAndCopy() throws Exception {
     String path = "/api/v1/admin/activity-categories";
     var category = json.createObjectNode().put("name", " 夜间徒步 ").put("sortOrder", 5);

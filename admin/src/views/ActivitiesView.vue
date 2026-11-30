@@ -257,12 +257,12 @@ useForegroundRefresh(() => {
         maxlength="100"
         @input="scheduleSearch"
       />
-      <select v-model="category" aria-label="活动分类" @change="applyFilters">
+      <label class="activity-category-filter"><span>活动分类</span><select v-model="category" aria-label="活动分类" @change="applyFilters">
         <option value="">全部分类</option>
         <option v-for="item in catalog" :key="item.id" :value="item.id">
           {{ item.name }}
         </option>
-      </select>
+      </select></label>
       <select v-model="status" aria-label="活动状态" @change="applyFilters">
         <option value="">全部状态</option>
         <option v-for="(label, key) in statuses" :key="key" :value="key">
@@ -504,6 +504,17 @@ useForegroundRefresh(() => {
   width: 9rem;
   max-width: 100%;
 }
+.activity-category-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rf-muted);
+}
+.activity-category-filter span { white-space: nowrap; }
+.activity-category-filter select { margin: 0; }
 .activity-empty {
   flex-direction: column;
   align-items: center;

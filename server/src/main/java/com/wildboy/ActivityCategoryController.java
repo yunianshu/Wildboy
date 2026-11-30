@@ -3,6 +3,8 @@ package com.wildboy;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,7 +17,10 @@ import org.springframework.web.bind.annotation.*;
 public class ActivityCategoryController {
   public record Item(String id, String name, int sortOrder, long version) {}
   public record Input(@NotBlank @Size(max = 40) String name,
-      @NotNull @Min(0) @Max(9999) Integer sortOrder, @Min(0) Long version) {}
+      @Min(0) @Max(9999) Integer sortOrder, @Min(0) Long version) {}
+  public enum Direction { UP, DOWN }
+  public record Move(@NotNull Direction direction, @NotNull @Min(0) Long version,
+      @NotBlank @Size(max = 36) String neighborId, @NotNull @Min(0) Long neighborVersion) {}
   private final JdbcTemplate db;
   private final ActivityService activities;
 
@@ -36,10 +41,22 @@ public class ActivityCategoryController {
   public Item create(@Valid @RequestBody Input input, @AuthenticationPrincipal Models.User user) {
     String id = UUID.randomUUID().toString();
     String name = input.name().strip();
+    lockOrder();
+    var ordered = list();
+    if (ordered.size() >= 9999) throw ApiException.conflict("ACTIVITY_CATEGORY_LIMIT", "已达到活动分类上限");
+    Integer sortOrder = input.sortOrder();
+    if (sortOrder == null) {
+      int last = ordered.isEmpty() ? 0 : ordered.getLast().sortOrder();
+      if (last >= 9999) {
+        writeOrder(ordered);
+        last = ordered.size();
+      }
+      sortOrder = last + 1;
+    }
     if (db.update("INSERT INTO activity_category(id,name,sort_order) VALUES (?,?,?) ON CONFLICT DO NOTHING",
-        id, name, input.sortOrder()) == 0) throw duplicate();
+        id, name, sortOrder) == 0) throw duplicate();
     activities.audit(user.id(), id, "ACTIVITY_CATEGORY_CREATE");
-    return new Item(id, name, input.sortOrder(), 0);
+    return new Item(id, name, sortOrder, 0);
   }
 
   @PutMapping("/admin/activity-categories/{id}")
@@ -50,7 +67,7 @@ public class ActivityCategoryController {
     String name = input.name().strip();
     int changed;
     try {
-      changed = db.update("UPDATE activity_category SET name=?,sort_order=?,version=version+1 WHERE id=? AND version=?",
+      changed = db.update("UPDATE activity_category SET name=?,sort_order=COALESCE(?,sort_order),version=version+1 WHERE id=? AND version=?",
           name, input.sortOrder(), id, input.version());
     } catch (org.springframework.dao.DuplicateKeyException e) {
       throw duplicate();
@@ -61,7 +78,42 @@ public class ActivityCategoryController {
       throw ApiException.conflict("VERSION_CONFLICT", "分类已被修改，请刷新后再试");
     }
     activities.audit(user.id(), id, "ACTIVITY_CATEGORY_UPDATE");
-    return new Item(id, name, input.sortOrder(), input.version()+1);
+    return list().stream().filter(item -> item.id().equals(id)).findFirst().orElseThrow(ApiException::notFound);
+  }
+
+  @PostMapping("/admin/activity-categories/{id}/move")
+  @Transactional
+  public List<Item> move(@PathVariable String id, @Valid @RequestBody Move input,
+      @AuthenticationPrincipal Models.User user) {
+    lockOrder();
+    var ordered = new ArrayList<>(list());
+    int from = -1;
+    for (int i = 0; i < ordered.size(); i++) {
+      if (ordered.get(i).id().equals(id)) { from = i; break; }
+    }
+    if (from < 0) throw ApiException.notFound();
+    int to = from + (input.direction() == Direction.UP ? -1 : 1);
+    if (to < 0 || to >= ordered.size() || ordered.get(from).version() != input.version()
+        || !ordered.get(to).id().equals(input.neighborId()) || ordered.get(to).version() != input.neighborVersion())
+      throw ApiException.conflict("VERSION_CONFLICT", "分类位置已变化，请刷新后再试");
+    Collections.swap(ordered, from, to);
+    writeOrder(ordered);
+    activities.audit(user.id(), id, "ACTIVITY_CATEGORY_MOVE");
+    return list();
+  }
+
+  private void lockOrder() {
+    db.execute("LOCK TABLE activity_category IN SHARE ROW EXCLUSIVE MODE");
+  }
+
+  private void writeOrder(List<Item> ordered) {
+    var updates = new ArrayList<Object[]>();
+    for (int i = 0; i < ordered.size(); i++) {
+      Item item = ordered.get(i);
+      if (item.sortOrder() != i + 1) updates.add(new Object[]{i + 1, item.id()});
+    }
+    if (!updates.isEmpty())
+      db.batchUpdate("UPDATE activity_category SET sort_order=?,version=version+1 WHERE id=?", updates);
   }
 
   private ApiException duplicate() {

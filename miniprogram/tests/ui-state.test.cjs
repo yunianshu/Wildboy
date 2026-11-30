@@ -31,7 +31,7 @@ test("user pages use shared states and preserve pagination as a compact region",
     assert.match(read(`pages/${route}/index.wxml`), /<ui-state[^>]*wx:if="{{loadingMore}}"[^>]*kind="loading"[^>]*compact="{{true}}"/);
   for (const route of ["notifications"])
     assert.match(read(`pages/${route}/index.wxml`), /<ui-state[^>]*wx:if="{{!items.length && !loading && !error}}"[^>]*kind="empty"/);
-  assert.match(read("pages/activities/index.wxml"), /<ui-state[^>]*wx:elif="{{!items.length && !error}}"[^>]*kind="empty"/);
+  assert.match(read("pages/activities/index.wxml"), /<ui-state[^>]*wx:elif="{{!loading && !items.length && !error}}"[^>]*kind="empty"/);
 });
 
 test("state spinner has one bounded speed, compact sizing and a reduced-motion fallback", () => {

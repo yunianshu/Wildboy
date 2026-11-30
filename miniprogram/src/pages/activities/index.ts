@@ -3,6 +3,7 @@ import { Activity, PageResult } from "../../utils/models";
 import {
   categories,
   activityView,
+  dateLabel,
   mergeUnique,
   RequestEpoch,
   message,
@@ -20,7 +21,19 @@ const SEARCH_DEBOUNCE_MS = 250;
 /** Sub-pixel slack: an already-framed category must never restart its animation. */
 const FILTER_CENTER_TOLERANCE = 0.5;
 
-type FilterRect = { left: number; width: number } | null | undefined;
+type FilterRect = { top: number; height: number } | null | undefined;
+const shanghaiDay = (value: string) => Math.floor((Date.parse(value) + 8 * 3600000) / 86400000);
+function catalogActivity(activity: Activity) {
+  const days = shanghaiDay(activity.endAt) - shanghaiDay(activity.startAt) + 1;
+  const departureLabel = Number.isFinite(Date.parse(activity.startAt))
+    ? dateLabel(activity.startAt, "cn") + " 出发" : "时间待确认";
+  return {
+    ...activityView({ ...activity, coverUrl: mediaUrl(activity.coverUrl) }),
+    departureLabel,
+    durationLabel: Number.isFinite(days) && days > 0 && Date.parse(activity.endAt) >= Date.parse(activity.startAt) ? days + "天" : "",
+  };
+}
+const filterOffset = (rect: FilterRect) => rect ? { left: rect.top, width: rect.height } : rect;
 
 function withinTolerance(a: number, b: number): boolean {
   return Math.abs(a - b) <= FILTER_CENTER_TOLERANCE;
@@ -37,13 +50,14 @@ Page({
     searchOpen: false,
     searchInput: "",
     searchTitle: "",
-    items: [] as ReturnType<typeof activityView>[],
+    items: [] as ReturnType<typeof catalogActivity>[],
     loading: false,
     loadingMore: false,
+    refreshing: false,
     error: "",
     page: -1,
     hasMore: true,
-    filterScrollLeft: 0,
+    filterScrollTop: 0,
   },
   // Guard for the category strip: one counter invalidates pending native
   // queries, late renderer callbacks and staged animation commits together.
@@ -115,6 +129,12 @@ Page({
   onPullDownRefresh() {
     void this.load(true).finally(() => wx.stopPullDownRefresh());
   },
+  async onFeedRefresh() {
+    if (this.data.refreshing) return;
+    this.setData({ refreshing: true });
+    try { await this.load(true); }
+    finally { this.setData({ refreshing: false }); }
+  },
   onReachBottom() {
     void this.load(false);
   },
@@ -163,21 +183,21 @@ Page({
     }
   },
   applyMeasuredPosition(viewport: FilterRect, item: FilterRect, track: FilterRect) {
-    const position = centeredFilterScroll(viewport, item, track);
+    const position = centeredFilterScroll(filterOffset(viewport), filterOffset(item), filterOffset(track));
     if (!position) return;
     const { target, visualCurrent } = position;
     if (withinTolerance(target, visualCurrent)) {
       // The category is already framed on screen; only the recorded offset can
       // lag behind the visual truth, so one commit syncs it without moving.
-      if (!withinTolerance(target, this.data.filterScrollLeft)) {
-        this.setData({ filterScrollLeft: target });
+      if (!withinTolerance(target, this.data.filterScrollTop)) {
+        this.setData({ filterScrollTop: target });
       }
       return;
     }
     // Two-stage commit: first record the measured visual frame so the bound
-    // scroll-left matches reality, then animate from there to the target.
-    this.setData({ filterScrollLeft: visualCurrent });
-    this.setData({ filterScrollLeft: target });
+    // scroll-top matches reality, then frame the current selection.
+    this.setData({ filterScrollTop: visualCurrent });
+    this.setData({ filterScrollTop: target });
   },
   openSearch() {
     this.setData({ searchOpen: true });
@@ -246,9 +266,7 @@ Page({
       );
       if (epoch.valid(n)) {
         this._loaded = true;
-        const items = p.items.map((x) =>
-          activityView({ ...x, coverUrl: mediaUrl(x.coverUrl) }),
-        );
+        const items = p.items.map(catalogActivity);
         this.setData({
           items: reset ? items : mergeUnique(this.data.items, items),
           page: p.page,

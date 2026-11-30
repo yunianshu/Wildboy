@@ -3,10 +3,14 @@ import { mount, flushPromises } from "@vue/test-utils";
 import ActivityCategoriesView from "../src/views/ActivityCategoriesView.vue";
 
 describe("activity category settings", () => {
-  it("uses the admin catalog and saves a trimmed custom category and order", async () => {
+  it("appends a category without a numeric rank and moves it by the neighboring position", async () => {
     const rows = [{ id: "WEEKLY", name: "户外活动", sortOrder: 10, version: 0 }];
-    const fetch = vi.fn(async (_url: string, options: RequestInit = {}) => {
-      if (options.method === "POST") rows.push({ id: "custom", version: 0, ...JSON.parse(String(options.body)) });
+    const fetch = vi.fn(async (url: string, options: RequestInit = {}) => {
+      if (url.endsWith("/move")) {
+        rows.reverse();
+        return { ok: true, status: 200, json: async () => [...rows] };
+      }
+      if (options.method === "POST") rows.push({ id: "custom", sortOrder: 11, version: 0, ...JSON.parse(String(options.body)) });
       return { ok: true, status: 200, json: async () => options.method === "POST" ? rows.at(-1) : [...rows] };
     });
     vi.stubGlobal("fetch", fetch);
@@ -17,13 +21,20 @@ describe("activity category settings", () => {
       await page.findAll("button").find(b => b.text() === "新增分类")!.trigger("click");
       const form = page.get("form");
       await form.get("input:not([type])").setValue(" 夜间徒步 ");
-      await form.get("input[type=number]").setValue(5);
+      expect(form.find("input[type=number]").exists()).toBe(false);
       await form.trigger("submit");
       await flushPromises();
       expect(JSON.parse(String(fetch.mock.calls.find(([, o]) => o?.method === "POST")?.[1]?.body)))
-        .toEqual({ name: "夜间徒步", sortOrder: 5 });
+        .toEqual({ name: "夜间徒步" });
       expect(page.text()).toContain("已保存「夜间徒步」");
-      expect(page.get("tbody").text()).toContain("夜间徒步");
+      expect(page.findAll(".category-row").map(row => row.get(".category-position").text())).toEqual(["第 1 位", "第 2 位"]);
+      expect(page.get('[aria-label="上移户外活动"]').attributes("disabled")).toBeDefined();
+      await page.get('[aria-label="上移夜间徒步"]').trigger("click");
+      await flushPromises();
+      expect(JSON.parse(String(fetch.mock.calls.find(([url]) => url.endsWith("/move"))?.[1]?.body)))
+        .toEqual({ direction: "UP", version: 0, neighborId: "WEEKLY", neighborVersion: 0 });
+      expect(page.findAll(".category-row")[0]?.text()).toContain("夜间徒步");
+      expect(page.text()).toContain("已移到第 1 位");
     } finally {
       page.unmount();
       vi.unstubAllGlobals();

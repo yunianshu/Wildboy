@@ -513,25 +513,29 @@ test("activity hub discards a late records response after switching or leaving",
   assert.equal(p.data.hasMore, false);
 });
 
-test("search opens over both tab strips, closes without clearing and supports clearing", async () => {
+test("activities keeps search above the category rail; shop keeps its tab overlay", async () => {
   const { readFileSync } = require("node:fs");
   const searchCss = readFileSync(require.resolve("../dist/styles/category-search.wxss"), "utf8");
   assert.match(searchCss, /\.section-tab-panel-search\s*\{[^}]*margin-top: 12px;[^}]*border-top: 0/);
   for (const name of ["activities", "shop"]) {
     const markup = readFileSync(require.resolve(`../dist/pages/${name}/index.wxml`), "utf8");
-    assert.match(markup, /category-search-tabs/);
-    assert.match(markup, /wx:if="{{searchOpen}}" class="category-search-layer"/);
     assert.match(markup, /focus="{{searchOpen}}"/);
-    assert.match(markup, /class="category-search-field"[\s\S]*?class="category-search-input"/);
-    assert.match(markup, /searchOpen \? \u0027section-tab-panel-search\u0027/);
+    assert.match(markup, /class="category-search-field[^"]*"[\s\S]*?class="category-search-input"/);
     const p = page(name);
     assert.equal(p.data.searchOpen, false);
     if (name === "activities") {
       assert.match(markup, /bindinput="updateSearchInput"/);
       assert.doesNotMatch(markup, /category-search-submit/);
+      assert.match(markup, /activity-search-header[\s\S]*?<scroll-view scroll-y class="activity-rail"[\s\S]*?<scroll-view scroll-y class="activity-feed"/);
+      assert.match(markup, /bindscrolltolower="onReachBottom"[\s\S]*bindrefresherrefresh="onFeedRefresh"/);
+      assert.match(markup, /activity-cover[\s\S]*?activity-duration[\s\S]*?activity-card-body[\s\S]*?item\.priceLabel/);
       p.setData({ searchTitle: "hike", searchInput: "hike" });
+    } else {
+      assert.match(markup, /category-search-tabs/);
+      assert.match(markup, /wx:if="{{searchOpen}}" class="category-search-layer"/);
+      assert.match(markup, /searchOpen \? \u0027section-tab-panel-search\u0027/);
+      p.applySearch("boots");
     }
-    else p.applySearch("boots");
     p.openSearch();
     assert.equal(p.data.searchOpen, true);
     p.closeSearch();
@@ -540,4 +544,28 @@ test("search opens over both tab strips, closes without clearing and supports cl
     p.clearSearch();
     assert.equal(p.data.searchInput, "");
   }
+});
+
+test("split activity feed uses real days, reloads from page one, and appends on bottom scroll", async () => {
+  const p = page("activities");
+  const first = { id: "camp", title: "露营路线", category: "WEEKLY", coverUrl: "/cover.png",
+    startAt: "2026-12-01T22:00:00+08:00", endAt: "2026-12-03T09:00:00+08:00",
+    registrationDeadline: "2026-11-30T18:00:00+08:00", capacity: 10, registeredCount: 1,
+    status: "PUBLISHED", priceCents: 198000 };
+  const requested = [];
+  response = async path => {
+    requested.push(path);
+    const next = path.includes("page=1");
+    return { page: next ? 1 : 0, hasMore: !next,
+      items: next ? [{ ...first, id: "unscheduled", startAt: "", endAt: "" }] : [first] };
+  };
+  await p.onFeedRefresh();
+  assert.equal(p.data.refreshing, false);
+  assert.equal(p.data.items[0].durationLabel, "3天");
+  assert.equal(p.data.items[0].departureLabel, "12月01日 22:00 出发");
+  p.onReachBottom();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(p.data.items[1].durationLabel, "");
+  assert.equal(p.data.items[1].departureLabel, "时间待确认");
+  assert.deepEqual(requested.map(path => /page=(\d)/.exec(path)?.[1]), ["0", "1"]);
 });
