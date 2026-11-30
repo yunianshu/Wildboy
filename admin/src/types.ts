@@ -106,13 +106,14 @@ export interface ProductInput {
   imageUrl: string;
   categoryId: string;
   priceCents: number;
-  originalPriceCents: number;
+  originalPriceCents?: number;
   stock: number;
   status: ProductStatus;
 }
 export interface Product extends ProductInput {
   id: string;
   categoryName?: string;
+  originalPriceCents: number;
   version: number;
   createdAt: string;
   updatedAt: string;

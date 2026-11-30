@@ -2,9 +2,12 @@ import * as confirmation from "../src/confirm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { router as appRouter } from "../src/router";
 import ProductCategoriesView from "../src/views/ProductCategoriesView.vue";
 import ShopView from "../src/views/ShopView.vue";
+import ShopOrdersView from "../src/views/ShopOrdersView.vue";
 import ProductContentView from "../src/views/ProductContentView.vue";
+import ProductGallery from "../src/components/ProductGallery.vue";
 import { acceptAuth, clearSession, currentUser } from "../src/api";
 import type { Product, ProductCategory } from "../src/types";
 
@@ -100,6 +103,7 @@ async function render(
     routes: [
       { path: "/shop/categories", component: ProductCategoriesView },
       { path: "/shop", component: ShopView },
+      { path: "/shop/orders", component: ShopOrdersView },
       { path: "/shop/products/:id/content", component: ProductContentView },
       { path: "/login", component: { template: "<p>登录</p>" } },
     ],
@@ -138,7 +142,7 @@ const readShop = (
   );
 
 describe("single-level product categories", () => {
-  it("opens category management inside the product page and refreshes renamed categories", async () => {
+  it("edits a category on its own page and returns to the filtered product list", async () => {
     let category = gear;
     const fetcher = vi.fn(async (path: string, options: RequestInit = {}) => {
       if (options.method === "PUT") {
@@ -147,19 +151,49 @@ describe("single-level product categories", () => {
       }
       return readShop(path, [{ ...product, categoryId: gear.id }], [category, fallback]);
     });
-    const { wrapper, router } = await render(fetcher, "/shop");
-    await button(wrapper, "管理商品分类").trigger("click");
+    const { wrapper, router } = await render(fetcher, "/shop?category=gear&productQuery=背包&productStatus=ON_SALE");
+    const filters = { ...router.currentRoute.value.query };
+    await wrapper.get('header a[href^="/shop/categories"]').trigger("click");
     await flushPromises();
-    const panel = wrapper.get("#shop-category-manager");
-    const categoryRow = panel.findAll("tbody tr").find((row) => row.text().includes(gear.name))!;
+    expect(router.currentRoute.value.path).toBe("/shop/categories");
+    expect(router.currentRoute.value.query).toMatchObject(filters);
+    expect(wrapper.get("h1").text()).toBe("商品分类");
+    expect(wrapper.find("#shop-products").exists()).toBe(false);
+    const categoryRow = wrapper.findAll("tbody tr").find((row) => row.text().includes(gear.name))!;
     await categoryRow.get("button").trigger("click");
-    await panel.get('[name="categoryName"]').setValue("登山装备");
-    await panel.get("form").trigger("submit");
+    await wrapper.get('[name="categoryName"]').setValue("登山装备");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.get("table").text()).toContain("登山装备");
+    const backLink = wrapper.get('header a[href^="/shop"]');
+    expect(backLink.text()).toBe("商城管理");
+    await backLink.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/shop");
-    expect(wrapper.get("#shop-products .catalog-results > .table-scroll").text()).toContain("登山装备");
-    await button(wrapper, "收起商品分类").trigger("click");
-    expect(panel.attributes("hidden")).toBeDefined();
+    expect(router.currentRoute.value.query).toMatchObject(filters);
+    expect(wrapper.get<HTMLInputElement>('[aria-label="搜索商品名称"]').element.value).toBe("背包");
+    expect(wrapper.get<HTMLSelectElement>('[aria-label="销售状态"]').element.value).toBe("ON_SALE");
+    expect(wrapper.get("#shop-results-heading").text()).toBe("登山装备");
+    expect(wrapper.get("#shop-products table").text()).toContain(product.name);
+  });
+
+  it("opens an old embedded-manager URL on the standalone route and removes the old flag on return", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => readShop(path)));
+    await appRouter.push("/shop?manageCategories=1&category=gear&productQuery=背包");
+    const wrapper = mount(
+      { template: "<RouterView />" },
+      { global: { plugins: [appRouter], stubs: { teleport: true } } },
+    );
+    wrappers.push(wrapper);
+    await flushPromises();
+    expect(appRouter.currentRoute.value.path).toBe("/shop/categories");
+    expect(wrapper.get("h1").text()).toBe("商品分类");
+    const backLink = wrapper.findAll("header a").find((link) => link.text() === "商城管理")!;
+    await backLink.trigger("click");
+    await flushPromises();
+    expect(appRouter.currentRoute.value.path).toBe("/shop");
+    expect(appRouter.currentRoute.value.query).toMatchObject({ category: "gear", productQuery: "背包" });
+    expect(appRouter.currentRoute.value.query.manageCategories).toBeUndefined();
   });
 
   it("paginates eight categories and offers create/edit without delete or hierarchy", async () => {
@@ -178,7 +212,7 @@ describe("single-level product categories", () => {
     await button(wrapper, "下一页").trigger("click");
     expect(wrapper.get("tbody").findAll("tr")).toHaveLength(1);
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(wrapper.get('a[href="/shop?tab=orders"]').text()).toBe("订单与发货");
+    expect(wrapper.get('header a[href^="/shop"]').text()).toBe("商城管理");
   });
   it("creates a trimmed name and integer sort with no update version, then refreshes authoritative counts", async () => {
     let catalog = [fallback];
@@ -369,7 +403,7 @@ describe("single-level product categories", () => {
     await button(wrapper, "新分类").trigger("click");
     await wrapper.get('[name="categoryName"]').setValue("保留草稿");
     vi.spyOn(confirmation, "askConfirm").mockResolvedValue(false);
-    await router.push("/shop?tab=orders");
+    await router.push("/shop/orders");
     expect(router.currentRoute.value.path).toBe("/shop/categories");
     await wrapper.get("form").trigger("submit");
     acceptAuth({
@@ -385,8 +419,8 @@ describe("single-level product categories", () => {
   });
 });
 
-describe("product category and original/current prices", () => {
-  it("filters category locally, displays both prices, and only strikes a genuinely higher original price", async () => {
+describe("product category and price", () => {
+  it("filters category locally and lists only the sale price even for previously discounted products", async () => {
     const discounted = {
       ...product,
       id: "p2",
@@ -399,9 +433,12 @@ describe("product category and original/current prices", () => {
       readShop(path, [product, discounted]),
     );
     const { wrapper, router } = await render(fetcher, "/shop");
-    expect(wrapper.findAll("del")).toHaveLength(1);
-    expect(wrapper.get("del").text()).toBe("¥249.00");
-    expect(wrapper.get("table").text()).toContain("原价 / 现价");
+    const table = wrapper.get("#shop-products table");
+    expect(table.find("del").exists()).toBe(false);
+    expect(table.text()).toContain("¥199.00");
+    expect(table.text()).not.toContain("¥249.00");
+    expect(table.get("thead").text()).toContain("商品价格");
+    expect(table.get("thead").text()).not.toMatch(/原价|现价/);
     const calls = fetcher.mock.calls.length;
     const category = wrapper.findAll(".catalog-category-options button").find((item) => item.text() === gear.name)!;
     expect(wrapper.get("#shop-results-heading").text()).toBe("全部商品");
@@ -419,15 +456,47 @@ describe("product category and original/current prices", () => {
     expect(wrapper.get("tbody").findAll("tr")).toHaveLength(2);
     expect(router.currentRoute.value.query.category).toBeUndefined();
   });
-  it("sends category and two integer-cent prices while retaining product version and historical order totals", async () => {
-    let catalog = product;
+  it("creates a product with a single price in integer cents", async () => {
+    const catalog = [product];
+    const fetcher = vi.fn(async (path: string, options: RequestInit = {}) => {
+      if (options.method === "POST") {
+        const saved = { ...product, ...JSON.parse(String(options.body)), id: "p2" };
+        catalog.push(saved);
+        return response(saved, 201);
+      }
+      return readShop(path, [...catalog]);
+    });
+    const { wrapper } = await render(fetcher, "/shop");
+    await button(wrapper, "新商品").trigger("click");
+    const form = wrapper.get("#shop-product-form");
+    expect(form.findAll('input[inputmode="decimal"]')).toHaveLength(1);
+    expect(form.text()).toContain("商品价格（元）");
+    expect(form.text()).not.toMatch(/原价|现价/);
+    await form.get("input").setValue("半指手套");
+    await form.get("textarea[required]").setValue("掌心皮革");
+    await form.get('[name="productCategory"]').setValue(gear.id);
+    wrapper.getComponent(ProductGallery).vm.$emit("update:cover", product.imageUrl);
+    await form.get('[name="price"]').setValue("19.99");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(writes(fetcher)).toHaveLength(1);
+    const [path, options] = writes(fetcher)[0]!;
+    expect(path).toBe("/api/v1/admin/shop/products");
+    expect(options.method).toBe("POST");
+    const payload = JSON.parse(String(options.body));
+    expect(payload).toMatchObject({ name: "半指手套", categoryId: gear.id, priceCents: 1999 });
+    expect(payload).not.toHaveProperty("originalPriceCents");
+    expect(wrapper.get("#shop-products table").text()).toContain("¥19.99");
+  });
+  it("preserves legacy prices on a stock edit and applies a new single price without changing historical orders", async () => {
+    let catalog = { ...product, originalPriceCents: 24999 };
     const fetcher = vi.fn(async (path: string, options: RequestInit = {}) => {
       if (options.method === "PUT") {
         catalog = {
           ...catalog,
           ...JSON.parse(String(options.body)),
           categoryName: gear.name,
-          version: 3,
+          version: catalog.version + 1,
         };
         return response(catalog);
       }
@@ -436,29 +505,40 @@ describe("product category and original/current prices", () => {
       if (path.endsWith(`/products/${catalog.id}`)) return response(catalog);
       return readShop(path, [catalog]);
     });
-    const { wrapper } = await render(fetcher, "/shop");
+    const { wrapper, router } = await render(fetcher, "/shop");
     await wrapper.get(`a[href^="/shop/products/${catalog.id}/content"]`).trigger("click");
     await flushPromises();
-    await wrapper.get('[name="productCategory"]').setValue(gear.id);
-    await wrapper.get('[name="originalPrice"]').setValue("249.99");
-    await wrapper.get('[name="currentPrice"]').setValue("199.50");
-    await wrapper.get('input[type="number"]').setValue("12");
-    await wrapper.get("#shop-product-form").trigger("submit");
+    const form = wrapper.get("#shop-product-form");
+    const price = form.get<HTMLInputElement>('[name="price"]');
+    expect(form.findAll('input[inputmode="decimal"]')).toHaveLength(1);
+    expect(form.text()).toContain("商品价格（元）");
+    expect(form.text()).not.toMatch(/原价|现价/);
+    expect(price.element.value).toBe("199.00");
+    await form.get('input[type="number"]').setValue("12");
+    await form.trigger("submit");
+    await flushPromises();
+    const stockPayload = JSON.parse(String(writes(fetcher)[0]![1].body));
+    expect(stockPayload).toMatchObject({ stock: 12, priceCents: 19900, version: 2 });
+    expect(stockPayload).not.toHaveProperty("originalPriceCents");
+    expect(catalog.originalPriceCents).toBe(24999);
+    await form.get('[name="productCategory"]').setValue(gear.id);
+    await price.setValue("189.51");
+    await form.trigger("submit");
     expect(wrapper.get(".dialog").text()).toContain("徒步装备");
-    expect(wrapper.get(".dialog").text()).toContain("原价 ¥249.99");
-    expect(wrapper.get(".dialog").text()).toContain("现价 ¥199.50");
+    expect(wrapper.get(".dialog").text()).toContain("商品价格 ¥189.51");
+    expect(wrapper.get(".dialog").text()).not.toMatch(/原价|现价|249\.99/);
     await button(wrapper, "确认保存").trigger("click");
     await flushPromises();
-    expect(JSON.parse(String(writes(fetcher)[0]![1].body))).toMatchObject({
+    expect(JSON.parse(String(writes(fetcher)[1]![1].body))).toMatchObject({
       categoryId: "gear",
-      originalPriceCents: 24999,
-      priceCents: 19950,
-      version: 2,
+      originalPriceCents: 18951,
+      priceCents: 18951,
+      version: 3,
       stock: 12,
     });
     await wrapper.get("header a.button").trigger("click");
     await flushPromises();
-    await button(wrapper, "订单与发货").trigger("click");
+    await router.push("/shop/orders");
     await flushPromises();
     await button(wrapper, "展开商品明细").trigger("click");
     expect(
@@ -466,10 +546,10 @@ describe("product category and original/current prices", () => {
     ).toContain("¥199.00");
     expect(
       wrapper.get('[aria-label="订单 historical-order"]').text(),
-    ).not.toContain("249.99");
-    expect(writes(fetcher)).toHaveLength(1);
+    ).not.toContain("¥189.51");
+    expect(writes(fetcher)).toHaveLength(2);
   });
-  it("blocks invalid original/current prices and a missing category without any product mutation", async () => {
+  it("blocks a zero or sub-cent price and a missing category without any product mutation", async () => {
     const fetcher = vi.fn(async (path: string) =>
       path.endsWith("/content/markdown")
         ? response({ markdown: "", version: 1 })
@@ -480,13 +560,13 @@ describe("product category and original/current prices", () => {
     const { wrapper } = await render(fetcher, "/shop");
     await wrapper.get(`a[href^="/shop/products/${product.id}/content"]`).trigger("click");
     await flushPromises();
-    await wrapper.get('[name="originalPrice"]').setValue("100.00");
-    await wrapper.get("#shop-product-form").trigger("submit");
-    expect(wrapper.text()).toContain("原价不能低于现价");
-    await wrapper.get('[name="originalPrice"]').setValue("199.001");
-    await wrapper.get("#shop-product-form").trigger("submit");
-    expect(wrapper.text()).toContain("请输入有效商品原价");
-    await wrapper.get('[name="originalPrice"]').setValue("199.00");
+    for (const invalid of ["0.00", "199.001"]) {
+      await wrapper.get('[name="price"]').setValue(invalid);
+      await wrapper.get("#shop-product-form").trigger("submit");
+      expect(wrapper.get('#product-basic [role="alert"]').text()).toBe("请输入有效的商品价格");
+      expect(wrapper.find(".dialog").exists()).toBe(false);
+    }
+    await wrapper.get('[name="price"]').setValue("199.00");
     await wrapper.get('[name="productCategory"]').setValue("");
     await wrapper.get("#shop-product-form").trigger("submit");
     expect(wrapper.text()).toContain("选择有效的商品分类");
@@ -503,12 +583,12 @@ describe("product category and original/current prices", () => {
             ? response(product)
             : readShop(path),
     );
-    const { wrapper } = await render(fetcher, "/shop");
+    const { wrapper, router } = await render(fetcher, "/shop");
     expect(wrapper.get("table").text()).toContain(product.name);
-    await button(wrapper, "订单与发货").trigger("click");
+    await router.push("/shop/orders");
     await flushPromises();
     expect(wrapper.text()).toContain(order.orderNo);
-    await button(wrapper, "商品与库存").trigger("click");
+    await router.push("/shop");
     await flushPromises();
     await wrapper.get(`a[href^="/shop/products/${product.id}/content"]`).trigger("click");
     await flushPromises();

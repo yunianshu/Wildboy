@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
+import App from "../src/App.vue";
+import { router as appRouter } from "../src/router";
 import ShopView from "../src/views/ShopView.vue";
+import ShopOrdersView from "../src/views/ShopOrdersView.vue";
 import ProductContentView from "../src/views/ProductContentView.vue";
 import { acceptAuth, clearSession } from "../src/api";
 
@@ -158,18 +161,25 @@ describe("shop administration", () => {
     }
   });
 
-  it("loads products and masks order delivery data", async () => {
-    const fetchMock = vi.fn().mockImplementation(async (path: string) => ({
-      ok: true,
-      status: 200,
-      json: async () =>
-        path.includes("/admin/shop/products")
-          ? [product]
-          : { items: [order], total: 1, page: 0, size: 20, hasMore: false },
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    const wrapper = mount(ShopView, { global: { stubs: { teleport: true } } });
+  it("masks order delivery data until the operator confirms", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => orderPage,
+      }),
+    );
+    const wrapper = mount(ShopOrdersView, {
+      attachTo: document.body,
+      global: { stubs: { teleport: true } },
+    });
     await flushPromises();
+    const header = wrapper.get("header");
+    expect(header.get("h1").text()).toBe("订单与发货");
+    expect(header.get('form[aria-label="筛选装备订单"]').isVisible()).toBe(
+      true,
+    );
     expect(wrapper.text()).toContain("徒步背包");
     expect(wrapper.text()).toContain("¥199.00");
     expect(wrapper.text()).toContain("已支付");
@@ -179,7 +189,6 @@ describe("shop administration", () => {
     );
     expect(wrapper.text()).not.toContain("13800000000");
     expect(wrapper.text()).not.toContain("厦门市测试地址");
-    await click(wrapper, "订单与发货");
     const reveal = wrapper
       .findAll("button")
       .find((button) => button.text() === "查看收货信息");
@@ -229,26 +238,20 @@ describe("shop administration", () => {
     wrapper.unmount();
   });
   it("clears order filters when no orders match", async () => {
-    const fetch = vi.fn(async (path: string) => ({
+    const fetch = vi.fn(async (_path: string) => ({
       ok: true,
       status: 200,
-      json: async () =>
-        path.includes("/admin/shop/products")
-          ? [product]
-          : path.includes("/categories")
-            ? []
-            : { ...orderPage, items: [], total: 0 },
+      json: async () => ({ ...orderPage, items: [], total: 0 }),
     }));
     vi.stubGlobal("fetch", fetch);
-    const wrapper = mount(ShopView, { global: { stubs: { teleport: true } } });
+    const wrapper = mount(ShopOrdersView, {
+      global: { stubs: { teleport: true } },
+    });
     await flushPromises();
-    await click(wrapper, "订单与发货");
     await wrapper
       .get('input[aria-label="搜索装备订单"]')
       .setValue("不存在的订单");
-    await wrapper
-      .get('select[aria-label="装备订单状态"]')
-      .setValue("PAID");
+    await wrapper.get('select[aria-label="装备订单状态"]').setValue("PAID");
     await flushPromises();
 
     const orders = wrapper.get("#shop-orders");
@@ -299,16 +302,15 @@ describe("shop administration", () => {
       orderNo: "blocked-free-order",
       reconciliationRequired: true,
     };
-    const fetch = vi.fn(async (path: string, _options?: RequestInit) => ({
+    const fetch = vi.fn(async (_path: string, _options?: RequestInit) => ({
       ok: true,
       status: 200,
-      json: async () =>
-        path.includes("/admin/shop/products")
-          ? [product]
-          : { ...orderPage, items: [free, blocked] },
+      json: async () => ({ ...orderPage, items: [free, blocked] }),
     }));
     vi.stubGlobal("fetch", fetch);
-    const wrapper = mount(ShopView, { global: { stubs: { teleport: true } } });
+    const wrapper = mount(ShopOrdersView, {
+      global: { stubs: { teleport: true } },
+    });
     await flushPromises();
     const card = wrapper.get(".order-admin-card");
     expect(card.text()).toContain("免支付已确认");
@@ -349,7 +351,7 @@ describe("shop administration", () => {
   });
   it("shows the refund conflict in the shipping dialog and prevents retrying the old version", async () => {
     let latest = { ...order };
-    const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    const fetch = vi.fn(async (_path: string, options?: RequestInit) => {
       if (options?.method === "POST") {
         latest = { ...order, status: "REFUNDED", version: 2 };
         return {
@@ -364,14 +366,13 @@ describe("shop administration", () => {
       return {
         ok: true,
         status: 200,
-        json: async () =>
-          path.includes("/admin/shop/products")
-            ? [product]
-            : { ...orderPage, items: [latest] },
+        json: async () => ({ ...orderPage, items: [latest] }),
       };
     });
     vi.stubGlobal("fetch", fetch);
-    const wrapper = mount(ShopView, { global: { stubs: { teleport: true } } });
+    const wrapper = mount(ShopOrdersView, {
+      global: { stubs: { teleport: true } },
+    });
     await flushPromises();
     await click(wrapper, "确认发货");
     const dialog = wrapper.get('[role="dialog"]');
@@ -412,16 +413,16 @@ describe("shop administration", () => {
   it("clears revealed delivery data immediately when the operator logs out", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (path: string) => ({
+      vi.fn(async () => ({
         ok: true,
         status: 200,
-        json: async () =>
-          path.includes("/admin/shop/products") ? [product] : orderPage,
+        json: async () => orderPage,
       })),
     );
-    const wrapper = mount(ShopView, { global: { stubs: { teleport: true } } });
+    const wrapper = mount(ShopOrdersView, {
+      global: { stubs: { teleport: true } },
+    });
     await flushPromises();
-    await click(wrapper, "订单与发货");
     await click(wrapper, "查看收货信息");
     await click(wrapper, "确认查看");
     expect(wrapper.text()).toContain(order.address);
@@ -433,15 +434,21 @@ describe("shop administration", () => {
     wrapper.unmount();
   });
   it("does not refill the previous operator's orders after logout", async () => {
-    const responses: ((value: unknown) => void)[] = [];
+    let finish!: (value: unknown) => void;
     vi.stubGlobal(
       "fetch",
-      vi.fn(() => new Promise((r) => responses.push(r))),
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      ),
     );
-    const wrapper = mount(ShopView, { global: { stubs: { teleport: true } } });
+    const wrapper = mount(ShopOrdersView, {
+      global: { stubs: { teleport: true } },
+    });
     clearSession();
-    responses[0]({ ok: true, status: 200, json: async () => [product] });
-    responses[1]({ ok: true, status: 200, json: async () => orderPage });
+    finish({ ok: true, status: 200, json: async () => orderPage });
     await flushPromises();
     expect(wrapper.text()).not.toContain(order.recipientName);
     expect(wrapper.text()).not.toContain(order.orderNo);
@@ -478,17 +485,16 @@ describe("shop administration", () => {
     );
     try {
       await flushPromises();
-      await wrapper.get('input[name="originalPrice"]').setValue("1");
-      await wrapper.get('input[name="currentPrice"]').setValue("2");
+      await wrapper.get('input[name="price"]').setValue("2.345");
       await wrapper.get("#shop-product-form").trigger("submit");
       await flushPromises();
       const alert = wrapper.get('#product-basic [role="alert"]');
-      expect(alert.text()).toBe("原价不能低于现价");
+      expect(alert.text()).toBe("请输入有效的商品价格");
       expect(document.activeElement).toBe(alert.element);
       expect(
         fetchMock.mock.calls.some(([, options]) => options?.method === "PUT"),
       ).toBe(false);
-      await wrapper.get('input[name="originalPrice"]').setValue("3");
+      await wrapper.get('input[name="price"]').setValue("2.34");
       await wrapper.get("#shop-product-form").trigger("submit");
       await flushPromises();
       expect(
@@ -549,41 +555,112 @@ describe("shop administration", () => {
     }
   });
 
-  it("opens the order route directly and keeps route changes and task tabs in sync", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (path: string) => ({
-        ok: true,
-        status: 200,
-        json: async () =>
-          path.includes("/admin/shop/products") ? [product] : orderPage,
-      })),
-    );
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: "/shop", component: ShopView }],
-    });
-    await router.push("/shop?tab=orders");
-    const wrapper = mount(ShopView, {
+  it("opens independent catalog and order pages from the shop navigation", async () => {
+    const fetch = vi.fn(async (path: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        if (path.endsWith("/products")) return [product];
+        if (path.endsWith("/categories")) return [];
+        return orderPage;
+      },
+    }));
+    vi.stubGlobal("fetch", fetch);
+    await appRouter.push("/shop");
+    const wrapper = mount(App, {
       attachTo: document.body,
-      global: { plugins: [router] },
+      global: { plugins: [appRouter], stubs: { teleport: true } },
     });
     try {
       await flushPromises();
-      expect(wrapper.get("#shop-orders").isVisible()).toBe(true);
-      expect(wrapper.get("#shop-products").isVisible()).toBe(false);
-      expect(wrapper.get('#shop-products .catalog-category-rail').isVisible()).toBe(false);
-      await click(wrapper, "商品与库存");
-      await flushPromises();
-      expect(router.currentRoute.value.query.tab).toBe("products");
+      const navigation = wrapper.get('[role="group"][aria-label="商城"]');
+      const ordersLink = navigation.get('a[href$="#/shop/orders"]');
+      expect(ordersLink.text()).toBe("订单与发货");
+      expect(navigation.get('[aria-current="page"]').text()).toBe("商城管理");
+      expect(wrapper.get("h1").text()).toBe("商城管理");
+      expect(wrapper.get('form[aria-label="筛选商品"]').isVisible()).toBe(true);
       expect(wrapper.get("#shop-products").isVisible()).toBe(true);
-      expect(wrapper.get("#shop-orders").isVisible()).toBe(false);
-      await router.push("/shop?tab=orders");
+      expect(wrapper.find("#shop-orders").exists()).toBe(false);
+      expect(wrapper.find(".task-tabs").exists()).toBe(false);
+      expect(
+        fetch.mock.calls.some(([path]) => path.includes("/admin/orders")),
+      ).toBe(false);
+
+      fetch.mockClear();
+      await ordersLink.trigger("click");
       await flushPromises();
+      expect(appRouter.currentRoute.value.path).toBe("/shop/orders");
+      expect(navigation.get('[aria-current="page"]').text()).toBe("订单与发货");
       expect(wrapper.get("#shop-orders").isVisible()).toBe(true);
-      expect(wrapper.get('.task-tabs [aria-pressed="true"]').text()).toBe(
-        "订单与发货",
-      );
+      expect(wrapper.find("#shop-products").exists()).toBe(false);
+      expect(wrapper.find(".task-tabs").exists()).toBe(false);
+      expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+        "/api/v1/admin/orders?page=0&size=20",
+      ]);
+      const mobileSelect = wrapper.get<HTMLSelectElement>(".mobile-nav select");
+      expect(mobileSelect.element.value).toBe("/shop/orders");
+      await mobileSelect.setValue("/shop");
+      await flushPromises();
+      expect(appRouter.currentRoute.value.path).toBe("/shop");
+      expect(wrapper.find("#shop-orders").exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("preserves filters and pagination from bookmarked order tabs", async () => {
+    const fetch = vi.fn(async (_path: string) => ({
+      ok: true,
+      status: 200,
+      json: async () => orderPage,
+    }));
+    vi.stubGlobal("fetch", fetch);
+    await appRouter.push(
+      "/shop?tab=orders&orderQuery=sample&orderStatus=AWAITING_SHIPMENT&page=2#shop-orders",
+    );
+    expect(appRouter.currentRoute.value.path).toBe("/shop/orders");
+    expect(appRouter.currentRoute.value.query).toEqual({
+      orderQuery: "sample",
+      orderStatus: "AWAITING_SHIPMENT",
+      page: "2",
+    });
+    expect(appRouter.currentRoute.value.hash).toBe("#shop-orders");
+    const wrapper = mount(App, { global: { plugins: [appRouter] } });
+    try {
+      await flushPromises();
+      expect(
+        wrapper.get<HTMLInputElement>('[aria-label="搜索装备订单"]').element
+          .value,
+      ).toBe("sample");
+      expect(
+        wrapper.get<HTMLSelectElement>('[aria-label="装备订单状态"]').element
+          .value,
+      ).toBe("AWAITING_SHIPMENT");
+      const params = new URL(fetch.mock.calls[0]![0], "http://localhost")
+        .searchParams;
+      expect(Object.fromEntries(params)).toMatchObject({
+        page: "2",
+        query: "sample",
+        awaitingShipment: "true",
+      });
+
+      fetch.mockClear();
+      await wrapper
+        .get('[aria-label="商城"] a[href$="#/shop/orders"]')
+        .trigger("click");
+      await flushPromises();
+      expect(appRouter.currentRoute.value.fullPath).toBe("/shop/orders");
+      expect(
+        wrapper.get<HTMLInputElement>('[aria-label="搜索装备订单"]').element
+          .value,
+      ).toBe("");
+      expect(
+        wrapper.get<HTMLSelectElement>('[aria-label="装备订单状态"]').element
+          .value,
+      ).toBe("");
+      expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+        "/api/v1/admin/orders?page=0&size=20",
+      ]);
     } finally {
       wrapper.unmount();
     }

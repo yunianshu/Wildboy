@@ -8,6 +8,8 @@ import EditorView from "./views/EditorView.vue";
 import RosterView from "./views/RosterView.vue";
 import LegalView from "./views/LegalView.vue";
 import ShopView from "./views/ShopView.vue";
+import ShopOrdersView from "./views/ShopOrdersView.vue";
+import ProductCategoriesView from "./views/ProductCategoriesView.vue";
 import ProductContentView from "./views/ProductContentView.vue";
 import UsersView from "./views/UsersView.vue";
 import AdminAccountView from "./views/AdminAccountView.vue";
@@ -31,13 +33,8 @@ export const router = createRouter({
     { path: "/activities/categories", component: ActivityCategoriesView },
     { path: "/boarding-points", component: BoardingPointSettingsView },
     { path: "/shop", component: ShopView },
-    {
-      path: "/shop/categories",
-      redirect: (to) => ({
-        path: "/shop",
-        query: { ...to.query, tab: "products", manageCategories: "1" },
-      }),
-    },
+    { path: "/shop/orders", component: ShopOrdersView },
+    { path: "/shop/categories", component: ProductCategoriesView },
     { path: "/shop/products/:id/edit", component: ProductContentView },
     { path: "/shop/products/:id/content", component: ProductContentView },
     { path: "/users", component: UsersView },
@@ -76,4 +73,18 @@ router.beforeEach((to) => {
   if (to.path !== "/login" && !currentUser.value)
     return { path: "/login", query: { redirect: to.fullPath } };
   if (to.path === "/login" && currentUser.value) return "/activities";
+  const matchedPath = to.matched[0]?.path;
+  if (
+    (matchedPath === "/shop" && to.query.manageCategories === "1") ||
+    (matchedPath === "/shop/categories" && "manageCategories" in to.query)
+  ) {
+    const query = { ...to.query };
+    delete query.manageCategories;
+    return { path: "/shop/categories", query, hash: to.hash, replace: true };
+  }
+  if (matchedPath === "/shop" && to.query.tab === "orders") {
+    const query = { ...to.query };
+    delete query.tab;
+    return { path: "/shop/orders", query, hash: to.hash, replace: true };
+  }
 });

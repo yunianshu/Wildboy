@@ -78,8 +78,7 @@ textarea::placeholder {
 .filterbar .search-label {
   min-width: 180px;
 }
-.list-filters,
-.activity-filters {
+.list-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

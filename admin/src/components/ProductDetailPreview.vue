@@ -11,6 +11,7 @@ export interface ProductPreviewData {
   name: string;
   description: string;
   imageUrl: string;
+  galleryUrls?: string[];
   categoryName?: string;
   priceCents: number;
   originalPriceCents?: number;
@@ -29,6 +30,36 @@ const props = defineProps<{
 defineEmits<{ retryContent: [] }>();
 
 const quantity = ref(1);
+const images = computed(() => [
+  ...new Set([props.product.imageUrl, ...(props.product.galleryUrls ?? [])].filter(Boolean)),
+]);
+const selectedImage = ref("");
+const imageIndex = computed(() => Math.max(0, images.value.indexOf(selectedImage.value)));
+let swipeStart: { id: number; x: number; y: number } | undefined;
+
+watch([() => props.product.id, images], ([id, urls], [previousId]) => {
+  swipeStart = undefined;
+  if (id !== previousId || !urls.includes(selectedImage.value)) selectedImage.value = "";
+});
+
+function changeImage(delta: -1 | 1) {
+  const count = images.value.length;
+  if (count > 1) selectedImage.value = images.value[(imageIndex.value + delta + count) % count];
+}
+
+function startSwipe(event: PointerEvent) {
+  if (images.value.length < 2 || event.button !== 0 || !event.isPrimary) return;
+  swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+}
+
+function finishSwipe(event: PointerEvent) {
+  if (!swipeStart || swipeStart.id !== event.pointerId) return;
+  const dx = event.clientX - swipeStart.x;
+  const dy = event.clientY - swipeStart.y;
+  swipeStart = undefined;
+  if (Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy)) changeImage(dx < 0 ? 1 : -1);
+}
 
 watch(
   () => props.product.stock,
@@ -69,11 +100,16 @@ function changeQuantity(delta: -1 | 1) {
     <div class="mp-product-page">
       <div class="mp-product-cover">
         <img
-          v-if="product.imageUrl"
+          v-if="images.length"
           class="mp-product-image"
-          :src="product.imageUrl"
-          alt="商品主图预览"
+          :class="{ 'mp-swipe-image': images.length > 1 }"
+          :src="images[imageIndex]"
+          :alt="imageIndex ? `商品详情图 ${imageIndex + 1}` : '商品主图预览'"
+          draggable="false"
           referrerpolicy="no-referrer"
+          @pointerdown="startSwipe"
+          @pointerup="finishSwipe"
+          @pointercancel="swipeStart = undefined"
         />
         <div v-else class="mp-product-image mp-product-image-empty">
           <AppIcon name="bag" :size="28" />
@@ -82,6 +118,15 @@ function changeQuantity(delta: -1 | 1) {
         <button type="button" class="mp-share-btn" aria-label="分享商品" disabled>
           <AppIcon name="share" :size="22" />
         </button>
+        <div v-if="images.length > 1" class="mp-gallery-controls" role="group" aria-label="商品图片">
+          <button type="button" aria-label="上一张商品图片" @click="changeImage(-1)">
+            <AppIcon name="back" :size="15" />
+          </button>
+          <span aria-live="polite" aria-atomic="true">{{ imageIndex + 1 }} / {{ images.length }}</span>
+          <button type="button" aria-label="下一张商品图片" @click="changeImage(1)">
+            <AppIcon name="arrow" :size="15" />
+          </button>
+        </div>
       </div>
 
       <div class="mp-product-content">
@@ -219,6 +264,36 @@ function changeQuantity(delta: -1 | 1) {
   height: 220px;
   object-fit: cover;
   background: var(--rf-soft);
+}
+
+.mp-swipe-image {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+
+.mp-gallery-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  border-radius: 20px;
+  color: white;
+  background: rgba(15, 29, 21, 0.76);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-gallery-controls button {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
 }
 
 .mp-product-image-empty {

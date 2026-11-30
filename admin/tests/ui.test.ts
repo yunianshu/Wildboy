@@ -84,7 +84,9 @@ describe("real component flows", () => {
       records[1].find('a[href="/activities/free/registrations"]').exists(),
     ).toBe(false);
     expect(records[1].text()).not.toContain("待支付");
-    expect(wrapper.get("h1").text()).toBe("活动管理");
+    const header = wrapper.get("header");
+    expect(header.get("h1").text()).toBe("活动管理");
+    expect(header.get('form[aria-label="筛选活动"]').isVisible()).toBe(true);
     wrapper.unmount();
   });
 

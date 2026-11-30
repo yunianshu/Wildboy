@@ -1,42 +1,177 @@
 import { defineComponent, ref } from "vue";
-import { mount } from "@vue/test-utils";
-import { expect, it } from "vitest";
+import { flushPromises, mount, type DOMWrapper } from "@vue/test-utils";
+import { expect, it, vi } from "vitest";
 import ProductGallery from "../src/components/ProductGallery.vue";
 import ProductOptions from "../src/components/ProductOptions.vue";
 import ImageUpload from "../src/components/ImageUpload.vue";
 import { productColors } from "../src/product-options";
 
-it("appends distinct detail images without replacing the cover and can promote a photo", async () => {
-  const root = mount(
+function mountGallery(cover = "", images: string[] = []) {
+  return mount(
     defineComponent({
       components: { ProductGallery },
       setup: () => ({
-        cover: ref("/assets/cover.jpg"),
-        images: ref<string[]>([]),
+        cover: ref(cover),
+        images: ref([...images]),
       }),
       template:
         '<ProductGallery v-model:cover="cover" v-model:images="images" />',
     }),
   );
-  const gallery = root.findAllComponents(ImageUpload)[1];
-  expect(gallery.props("maxFiles")).toBe(8);
-  expect(gallery.get("input[type=file]").attributes("multiple")).toBeDefined();
-  for (const url of [
-    "/assets/front.jpg",
-    "/assets/back.jpg",
-    "/assets/cover.jpg",
-    "/assets/back.jpg",
-  ]) {
-    gallery.vm.$emit("uploaded", url);
-    await root.vm.$nextTick();
+}
+
+function pngFile(name: string) {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  return new File([png], name, { type: "image/png" });
+}
+
+async function selectFiles(
+  picker: Pick<DOMWrapper<HTMLInputElement>, "element" | "trigger">,
+  files: File[],
+) {
+  Object.defineProperty(picker.element, "files", {
+    value: files,
+    configurable: true,
+  });
+  await picker.trigger("change");
+}
+
+it("takes one multi-file selection, uploading the cover and subsequent photos in order", async () => {
+  const root = mountGallery();
+  const uploaded: string[] = [];
+  const fetchSpy = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (_url, options) => {
+      const data = JSON.parse(String(options?.body));
+      expect(data.category).toBe("SHOP");
+      uploaded.push(data.name);
+      return Response.json({ url: "/assets/" + data.name });
+    });
+  try {
+    expect(root.findAllComponents(ImageUpload)).toHaveLength(1);
+    const uploader = root.getComponent(ImageUpload);
+    expect(uploader.props("maxFiles")).toBe(9);
+    const picker = uploader.get<HTMLInputElement>('input[type="file"]');
+    expect(picker.element.multiple).toBe(true);
+    const names = ["cover.png", "front.png", "back.png"];
+    await selectFiles(picker, names.map(pngFile));
+    await vi.waitFor(() =>
+      expect(root.vm.images).toEqual(["/assets/front.png", "/assets/back.png"]),
+    );
+    expect(uploaded).toEqual(names);
+    expect(root.vm.cover).toBe("/assets/cover.png");
+    expect(root.getComponent(ProductGallery).emitted("busy")).toEqual([
+      [true],
+      [false],
+    ]);
+  } finally {
+    fetchSpy.mockRestore();
+    root.unmount();
   }
-  expect(root.vm.images).toEqual(["/assets/front.jpg", "/assets/back.jpg"]);
-  await root.find(".gallery-images button").trigger("click");
-  expect(root.vm.cover).toBe("/assets/front.jpg");
-  expect(root.vm.images).toEqual(["/assets/cover.jpg", "/assets/back.jpg"]);
-  await root.findAll(".gallery-images button")[3].trigger("click");
-  expect(root.vm.images).toEqual(["/assets/cover.jpg"]);
-  root.unmount();
+});
+
+it("identifies a failed photo and still appends later valid photos from the same selection", async () => {
+  const root = mountGallery();
+  const fetchSpy = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (_url, options) => {
+      return Response.json({
+        url: "/assets/" + JSON.parse(String(options?.body)).name,
+      });
+    });
+  try {
+    const uploader = root.getComponent(ImageUpload);
+    await selectFiles(uploader.get<HTMLInputElement>('input[type="file"]'), [
+      pngFile("first.png"),
+      new File(["invalid"], "broken.png", { type: "image/png" }),
+      pngFile("last.png"),
+    ]);
+    await vi.waitFor(() =>
+      expect(root.vm.images).toEqual(["/assets/last.png"]),
+    );
+    expect(root.vm.cover).toBe("/assets/first.png");
+    expect(uploader.get('[role="alert"]').text()).toContain("broken.png");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  } finally {
+    fetchSpy.mockRestore();
+    root.unmount();
+  }
+});
+
+it("appends to existing photos, skips duplicates and promotes the next photo when the cover is removed", async () => {
+  const cover = "/assets/cover.jpg",
+    front = "/assets/front.jpg",
+    back = "/assets/back.jpg";
+  const root = mountGallery(cover, [front]);
+  try {
+    const uploader = root.getComponent(ImageUpload);
+    expect(uploader.props("maxFiles")).toBe(7);
+    for (const url of [back, cover, back]) {
+      uploader.vm.$emit("uploaded", url);
+      await root.vm.$nextTick();
+    }
+    expect(root.vm.cover).toBe(cover);
+    expect(root.vm.images).toEqual([front, back]);
+    const rows = () => root.findAll(".gallery-images li");
+    const frontRow = rows().find(
+      (row) => row.get("img").attributes("src") === front,
+    )!;
+    await frontRow
+      .findAll("button")
+      .find((item) => item.text() === "设为封面")!
+      .trigger("click");
+    expect(root.vm.cover).toBe(front);
+    expect(root.vm.images).toEqual([cover, back]);
+    const coverRow = rows().find(
+      (row) => row.get("img").attributes("src") === front,
+    )!;
+    await coverRow
+      .findAll("button")
+      .find((item) => item.text() === "移除")!
+      .trigger("click");
+    expect(root.vm.cover).toBe(cover);
+    expect(root.vm.images).toEqual([back]);
+  } finally {
+    root.unmount();
+  }
+});
+
+it("rejects an oversized selection before upload and allows only the remaining slots", async () => {
+  const images = Array.from(
+    { length: 6 },
+    (_, i) => "/assets/detail-" + i + ".jpg",
+  );
+  const root = mountGallery("/assets/cover.jpg", images);
+  const fetchSpy = vi.spyOn(globalThis, "fetch");
+  try {
+    const uploader = root.getComponent(ImageUpload);
+    expect(uploader.props("maxFiles")).toBe(2);
+    const picker = uploader.get<HTMLInputElement>('input[type="file"]');
+    await selectFiles(picker, ["a.png", "b.png", "c.png"].map(pngFile));
+    await flushPromises();
+    expect(uploader.get('[role="alert"]').text()).toContain("最多上传 2 张");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(root.vm.images).toEqual(images);
+    for (const url of ["/assets/a.jpg", "/assets/b.jpg"]) {
+      uploader.vm.$emit("uploaded", url);
+      await root.vm.$nextTick();
+    }
+    expect(root.vm.images).toEqual([
+      ...images,
+      "/assets/a.jpg",
+      "/assets/b.jpg",
+    ]);
+    const fullPicker = root.find('input[type="file"]');
+    expect(
+      !fullPicker.exists() || fullPicker.attributes("disabled") !== undefined,
+    ).toBe(true);
+  } finally {
+    fetchSpy.mockRestore();
+    root.unmount();
+  }
 });
 
 it("allows only the five standard sizes and preserves custom colors in input order", async () => {

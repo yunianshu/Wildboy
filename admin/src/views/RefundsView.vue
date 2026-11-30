@@ -227,8 +227,8 @@ useForegroundRefresh(() => {
               <RouterLink
                 class="text-button"
                 :to="{
-                  path: '/shop',
-                  query: { tab: 'orders', orderQuery: row.orderNo },
+                  path: '/shop/orders',
+                  query: { orderQuery: row.orderNo },
                 }"
                 >{{ row.orderNo }}</RouterLink
               >

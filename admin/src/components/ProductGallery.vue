@@ -1,72 +1,84 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import ImageUpload from "./ImageUpload.vue";
+
 defineProps<{ disabled?: boolean }>();
 const emit = defineEmits<{ busy: [value: boolean] }>();
 const cover = defineModel<string>("cover", { required: true });
 const images = defineModel<string[]>("images", { required: true });
-const coverBusy = ref(false),
-  galleryBusy = ref(false);
-function report(kind: "cover" | "gallery", value: boolean) {
-  (kind === "cover" ? coverBusy : galleryBusy).value = value;
-  emit("busy", coverBusy.value || galleryBusy.value);
+const uploading = ref(false);
+const photos = computed(() => [
+  ...new Set([cover.value, ...images.value].filter(Boolean)),
+]);
+const limit = 9;
+const remaining = computed(() => Math.max(0, limit - photos.value.length));
+
+function reportBusy(value: boolean) {
+  uploading.value = value;
+  emit("busy", value);
 }
-function add(url: string) {
-  if (
-    url === cover.value ||
-    images.value.length >= 8 ||
-    images.value.includes(url)
-  )
-    return;
-  images.value = [...images.value, url];
+function append(url: string) {
+  if (!url || !remaining.value || photos.value.includes(url)) return;
+  if (!cover.value) cover.value = url;
+  else images.value = [...images.value, url];
 }
-function setCover(url: string, preserveOld = false) {
-  const previous = cover.value;
-  cover.value = url;
-  images.value =
-    preserveOld && previous
-      ? images.value.map((item) => (item === url ? previous : item))
-      : images.value.filter((item) => item !== url);
+function setPhotos(ordered: string[]) {
+  cover.value = ordered[0] || "";
+  images.value = ordered.slice(1);
+}
+function promote(url: string) {
+  setPhotos([url, ...photos.value.filter((photo) => photo !== url)]);
 }
 function remove(url: string) {
-  images.value = images.value.filter((item) => item !== url);
+  setPhotos(photos.value.filter((photo) => photo !== url));
 }
 </script>
+
 <template>
-  <div class="full-field product-gallery">
-    <strong>商品图片</strong>
-    <ImageUpload
-      label="上传封面"
-      category="SHOP"
-      :preview="cover"
-      :disabled="disabled || galleryBusy"
-      @uploaded="setCover"
-      @busy="report('cover', $event)"
-    />
+  <div class="full-field product-gallery" role="group" aria-label="商品图片">
+    <div class="gallery-heading">
+      <strong>商品图片</strong>
+      <span class="muted" aria-live="polite"
+        >{{ photos.length }} / {{ limit }} 张</span
+      >
+    </div>
     <small class="muted"
-      >封面用于商品列表，也是详情第一张。另可上传 8 张，买家可左右滑动。</small
+      >第一张是封面，多张图片会按顺序在小程序商品详情中轮播。</small
     >
-    <ol v-if="images.length" class="gallery-images">
-      <li v-for="(url, index) in images" :key="url">
-        <img
-          :src="url"
-          :alt="`详情图片 ${index + 2}`"
-          referrerpolicy="no-referrer"
-        />
-        <div>
+    <ImageUpload
+      v-if="remaining || uploading"
+      label="添加商品图片"
+      category="SHOP"
+      :max-files="remaining"
+      :disabled="disabled"
+      @uploaded="append"
+      @busy="reportBusy"
+    />
+    <ol v-if="photos.length" class="gallery-images" aria-label="图片展示顺序">
+      <li v-for="(url, index) in photos" :key="url">
+        <div class="gallery-photo">
+          <img
+            :src="url"
+            :alt="index === 0 ? '商品封面' : `商品图片 ${index + 1}`"
+            referrerpolicy="no-referrer"
+          />
+          <span v-if="index === 0" class="cover-label">封面</span>
+        </div>
+        <div class="photo-actions">
           <button
+            v-if="index > 0"
             type="button"
-            class="secondary"
-            :disabled="disabled || coverBusy || galleryBusy"
-            @click="setCover(url, true)"
+            class="text-button"
+            :disabled="disabled || uploading"
+            @click="promote(url)"
           >
             设为封面
           </button>
           <button
             type="button"
-            class="secondary"
-            :disabled="disabled || coverBusy || galleryBusy"
-            :aria-label="`移除详情图片 ${index + 2}`"
+            class="text-button"
+            :aria-label="`移除第 ${index + 1} 张图片`"
+            :disabled="disabled || uploading"
             @click="remove(url)"
           >
             移除
@@ -74,46 +86,57 @@ function remove(url: string) {
         </div>
       </li>
     </ol>
-    <ImageUpload
-      v-if="images.length < 8 || galleryBusy"
-      compact
-      label="添加详情图片"
-      category="SHOP"
-      :max-files="Math.max(1, 8 - images.length)"
-      :disabled="disabled || coverBusy"
-      @uploaded="add"
-      @busy="report('gallery', $event)"
-    />
   </div>
 </template>
+
 <style scoped>
 .product-gallery {
   display: grid;
   gap: 8px;
+  min-width: 0;
+}
+.gallery-heading,
+.photo-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.gallery-heading .muted {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 .gallery-images {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr));
+  gap: 8px 12px;
+  margin: 4px 0 0;
   padding: 0;
-  margin: 0;
   list-style: none;
 }
-.gallery-images img {
-  width: 100%;
-  height: 90px;
+.gallery-photo {
+  position: relative;
+}
+.gallery-photo img {
   display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: 8px;
+  background: var(--rf-bg);
 }
-.gallery-images li > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
+.cover-label {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--rf-surface);
+  color: var(--rf-ink);
+  font-size: 12px;
 }
-.gallery-images button {
+.photo-actions button {
   min-height: 32px;
-  padding: 4px 8px;
+  padding: 4px 0;
 }
 </style>

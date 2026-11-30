@@ -32,6 +32,7 @@ const navigation = [
     key: "shop",
     items: [
       { path: "/shop", title: "商城管理", icon: "bag" },
+      { path: "/shop/orders", title: "订单与发货", icon: "order" },
       { path: "/refunds", title: "退款售后", icon: "refund" },
       { path: "/shipping-reports", title: "发货上报", icon: "order" },
     ],
@@ -67,6 +68,7 @@ const moduleBySection: Record<string, string> = {
   "/operations/audit": "ops",
   "/notifications": "ops",
   "/shop": "shop",
+  "/shop/orders": "shop",
   "/refunds": "shop",
   "/shipping-reports": "shop",
   "/users": "user",

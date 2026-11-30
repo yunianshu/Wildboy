@@ -63,7 +63,7 @@ const viewportCases = [
   ["/operations", /运营工作台/, "/admin/dashboard"],
   ["/boarding-points", /上车点设置/, "/admin/activity-boarding-point-locations"],
   ["/shop", /商城运营|商品管理|商城管理/, "/admin/shop/products"],
-  ["/shop?tab=orders", /商城管理/, "/admin/orders"],
+  ["/shop/orders", /订单与发货/, "/admin/orders"],
   ["/shop/categories", /商品分类/, "/admin/shop/categories"],
   ["/refunds", /退款售后|商城退款/, "/admin/refunds"],
   ["/notifications", /活动通知|消息管理/, "/admin/notifications"],
@@ -333,8 +333,6 @@ async function layouts(browser) {
         const destination = key.replace(":id", fixture.routeActivity).replace(":articleId", fixture.routeArticle);
         const requestPath = endpoint?.replace(":id", fixture.routeActivity).replace(":articleId", fixture.routeArticle);
         await check(`${key} ${width}×${height}`, page, async () => {
-          if (key === "/shop?tab=orders")
-            await route(page, "/activities", /活动管理/);
           if (
             requestPath &&
             (key !== "/activities" ||
@@ -966,8 +964,7 @@ async function createProduct(page, category) {
   await editor.getByLabel(/商品名称/).fill(qa("装备"));
   await uploadFirstImage(editor);
   await editor.getByLabel(/商品分类/).selectOption(category.id);
-  await editor.getByLabel(/原价/).fill("25.00");
-  await editor.getByLabel(/现价/).fill("19.50");
+  await editor.getByLabel(/商品价格/).fill("19.50");
   await editor.getByLabel(/库存/).fill("5");
   await editor.getByLabel(/销售状态/).selectOption("ON_SALE");
   await editor.getByLabel(/商品说明/).fill("隔离验收商品，不配送。");
@@ -985,17 +982,17 @@ async function createProduct(page, category) {
   );
   report.fixtures.product = product.id;
   const publicProduct = await http("GET", `/shop/products/${product.id}`);
-  assert.equal(publicProduct.originalPriceCents, 2500);
   assert.equal(publicProduct.priceCents, 1950);
+  assert.equal(publicProduct.originalPriceCents, publicProduct.priceCents);
   assert.equal(publicProduct.categoryId, category.id);
   return product;
 }
 
 async function editProduct(page, product) {
   const row = page.getByRole("row").filter({ hasText: product.name });
-  await button(row, /^编辑商品信息$/).click();
-  const editor = dialog(page, /编辑商品/);
-  const price = editor.getByLabel(/现价/);
+  await row.getByRole("link", { name: "编辑商品", exact: true }).click();
+  const editor = page.getByRole("main");
+  const price = editor.getByLabel(/商品价格/);
   const endpoint = `/admin/shop/products/${product.id}`;
   await price.fill("20.30");
   await button(editor, /保存商品|确认并保存|下一步/).click();
@@ -1011,10 +1008,9 @@ async function editProduct(page, product) {
   await write(page, endpoint, "PUT", () =>
     button(confirmation, /确认保存/).click(),
   );
-  assert.equal(
-    (await http("GET", `/shop/products/${product.id}`)).priceCents,
-    2030,
-  );
+  const updated = await http("GET", `/shop/products/${product.id}`);
+  assert.equal(updated.priceCents, 2030);
+  assert.equal(updated.originalPriceCents, updated.priceCents);
 }
 
 async function orderShipping(page, product) {
@@ -1038,7 +1034,7 @@ async function orderShipping(page, product) {
   report.fixtures.shopOrder = order.id;
   assert.equal(order.status, "CONFIRMED_FREE");
   await route(page, "/activities", /活动管理/);
-  await route(page, "/shop?tab=orders", /商城管理/);
+  await route(page, "/shop/orders", /订单与发货/);
   const summary = page.getByText(order.orderNo, { exact: false }).first();
   await visible(summary);
   const card = page
@@ -1509,7 +1505,7 @@ async function functions(browser) {
       category = await createCategory(page);
     });
     if (category)
-      await check("浏览器创建双价商品并核对公开数据", page, async () => {
+      await check("浏览器创建单价商品并核对公开数据", page, async () => {
         product = await createProduct(page, category);
       });
     if (product)

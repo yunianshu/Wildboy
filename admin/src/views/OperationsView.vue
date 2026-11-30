@@ -280,7 +280,7 @@ function exceptionDestination(row: Exception) {
   }
   if (row.kind === "REFUND") return "/refunds";
   if (row.kind === "NOTIFICATION") return "/notifications";
-  return "/shop";
+  return "/shop/orders";
 }
 const notice = ref("");
 const money = (v: number) => `¥${(Number(v || 0) / 100).toFixed(2)}`;
@@ -414,8 +414,8 @@ useForegroundRefresh(() => {
               >
                 <RouterLink
                   :to="{
-                    path: '/shop',
-                    query: { tab: 'orders', orderStatus: 'AWAITING_SHIPMENT' },
+                    path: '/shop/orders',
+                    query: { orderStatus: 'AWAITING_SHIPMENT' },
                   }"
                   >待发货</RouterLink
                 >

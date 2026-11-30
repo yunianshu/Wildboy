@@ -10,6 +10,7 @@ import FormModal from "../components/FormModal.vue";
 import ProductGallery from "../components/ProductGallery.vue";
 import ProductOptions from "../components/ProductOptions.vue";
 import { productColors } from "../product-options";
+import { parseProductPriceCents, productPriceInput } from "../product-price";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
 import ProductDetailPreview, {
   type ProductPreviewData,
@@ -74,15 +75,9 @@ const form = ref({
   colorsText: "",
   galleryUrls: [] as string[],
   categoryId: "",
-  originalPriceYuan: "99.00",
-  currentPriceYuan: "99.00",
+  priceYuan: "99.00",
   stock: "0",
   status: "ON_SALE" as ProductStatus,
-});
-const baseline = ref({
-  categoryId: "",
-  priceCents: 0,
-  originalPriceCents: 0,
 });
 const formSnapshot = ref("");
 
@@ -104,17 +99,9 @@ function syncFormFromProduct(p: Product) {
     colorsText: (p.colors || []).join("\n"),
     galleryUrls: [...(p.galleryUrls || [])],
     categoryId: p.categoryId ?? "",
-    originalPriceYuan: ((p.originalPriceCents ?? p.priceCents) / 100).toFixed(
-      2,
-    ),
-    currentPriceYuan: (p.priceCents / 100).toFixed(2),
+    priceYuan: (p.priceCents / 100).toFixed(2),
     stock: String(p.stock),
     status: p.status,
-  };
-  baseline.value = {
-    categoryId: p.categoryId ?? "",
-    priceCents: p.priceCents,
-    originalPriceCents: p.originalPriceCents ?? p.priceCents,
   };
   formSnapshot.value = JSON.stringify(form.value);
 }
@@ -177,20 +164,10 @@ async function loadProduct() {
   }
 }
 
-function parseYuan(value: string) {
-  const text = value.trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
-  const cents = Math.round(Number(text) * 100);
-  return cents >= 1 && cents <= 100000000 ? cents : null;
-}
-
 const previewProduct = computed<ProductPreviewData>(() => {
-  const currentCents =
-    parseYuan(form.value.currentPriceYuan) ?? product.value?.priceCents ?? 0;
-  const originalCents =
-    parseYuan(form.value.originalPriceYuan) ??
-    product.value?.originalPriceCents ??
-    currentCents;
+  const priceCents =
+    parseProductPriceCents(form.value.priceYuan) ?? product.value?.priceCents ?? 0;
+  const prices = productPriceInput(priceCents, product.value?.priceCents);
   const parsedStock = Number(form.value.stock);
   const categoryName =
     categories.value.find((c) => c.id === form.value.categoryId)?.name ||
@@ -200,9 +177,10 @@ const previewProduct = computed<ProductPreviewData>(() => {
     name: form.value.name,
     description: form.value.description,
     imageUrl: form.value.imageUrl,
+    galleryUrls: form.value.galleryUrls,
     categoryName,
-    priceCents: currentCents,
-    originalPriceCents: originalCents,
+    priceCents,
+    originalPriceCents: prices.originalPriceCents ?? product.value?.originalPriceCents,
     stock: Number.isFinite(parsedStock) && parsedStock >= 0 ? Math.floor(parsedStock) : 0,
     status: form.value.status,
   };
@@ -280,18 +258,9 @@ function validateBasicPayload(): (ProductInput & { version: number }) | null {
     showFormError("商品图片须为 HTTPS 或 /assets/ 路径");
     return null;
   }
-  const originalPriceCents = parseYuan(form.value.originalPriceYuan);
-  if (originalPriceCents === null) {
-    showFormError("请输入有效商品原价");
-    return null;
-  }
-  const priceCents = parseYuan(form.value.currentPriceYuan);
+  const priceCents = parseProductPriceCents(form.value.priceYuan);
   if (priceCents === null) {
-    showFormError("请输入有效商品现价");
-    return null;
-  }
-  if (originalPriceCents < priceCents) {
-    showFormError("原价不能低于现价");
+    showFormError("请输入有效的商品价格");
     return null;
   }
   if (
@@ -313,8 +282,7 @@ function validateBasicPayload(): (ProductInput & { version: number }) | null {
     colors: productColors(form.value.colorsText),
     galleryUrls: form.value.galleryUrls,
     categoryId: form.value.categoryId,
-    priceCents,
-    originalPriceCents,
+    ...productPriceInput(priceCents, product.value.priceCents),
     stock,
     status: form.value.status,
     version: product.value.version,
@@ -365,15 +333,14 @@ async function saveAll(onlyBasic = false) {
     const payload = validateBasicPayload();
     if (!payload) return;
     const commercialChange =
-      payload.priceCents !== baseline.value.priceCents ||
-      payload.originalPriceCents !== baseline.value.originalPriceCents ||
-      payload.categoryId !== baseline.value.categoryId;
+      payload.priceCents !== product.value?.priceCents ||
+      payload.categoryId !== (product.value?.categoryId ?? "");
     if (commercialChange && categories.value.length) {
       const categoryName =
         categories.value.find((c) => c.id === payload.categoryId)?.name ||
         "未分类";
       pendingPayload.value = payload;
-      pendingSummary.value = `分类「${categoryName}」、原价 ${money(payload.originalPriceCents)}、现价 ${money(payload.priceCents)}`;
+      pendingSummary.value = `分类「${categoryName}」、商品价格 ${money(payload.priceCents)}`;
       pendingSaveContent = needContent;
       return;
     }
@@ -473,21 +440,30 @@ onUnmounted(() => {
 <template>
   <main class="workspace product-content">
     <header class="page-heading product-topbar">
-      <div class="product-heading-copy">
-        <div class="product-title-line">
-          <h1>商品编辑</h1>
-          <span
-            v-if="product"
-            class="status-pill inline"
-            :class="
-              form.status === 'ON_SALE' ? 'tone-success' : 'tone-neutral'
-            "
-          >
-            {{ form.status === "ON_SALE" ? "上架" : "下架" }}
-          </span>
-        </div>
-        <p>在同一页面完善商品基础信息与图文详情，统一保存生效。</p>
+      <div class="product-title-line">
+        <h1>商品编辑</h1>
+        <span
+          v-if="product"
+          class="status-pill inline"
+          :class="
+            form.status === 'ON_SALE' ? 'tone-success' : 'tone-neutral'
+          "
+        >
+          {{ form.status === "ON_SALE" ? "上架" : "下架" }}
+        </span>
       </div>
+      <nav v-if="product" class="product-section-nav" aria-label="商品编辑分区">
+        <button
+          type="button"
+          :aria-current="activeSection === 'basic' ? 'location' : undefined"
+          @click="scrollToSection('product-basic')"
+        >商品信息</button>
+        <button
+          type="button"
+          :aria-current="activeSection === 'detail' ? 'location' : undefined"
+          @click="scrollToSection('product-detail')"
+        >图文详情</button>
+      </nav>
       <div class="action-row">
         <button
           v-if="product"
@@ -511,73 +487,46 @@ onUnmounted(() => {
       <button type="button" class="secondary" @click="loadProduct">重试</button>
     </UiState>
 
-    <div v-else-if="product" class="product-editor-layout">
-      <nav class="product-section-nav" aria-label="商品编辑分区">
-        <button
-          type="button"
-          :class="{ 'is-current': activeSection === 'basic' }"
-          :aria-current="activeSection === 'basic' ? 'location' : undefined"
-          @click="scrollToSection('product-basic')"
-        >
-          <span class="product-step-number">01</span>
-          <span><strong>商品信息</strong><small>图片、价格与库存</small></span>
-        </button>
-        <button
-          type="button"
-          :class="{ 'is-current': activeSection === 'detail' }"
-          :aria-current="activeSection === 'detail' ? 'location' : undefined"
-          @click="scrollToSection('product-detail')"
-        >
-          <span class="product-step-number">02</span>
-          <span><strong>图文详情</strong><small>卖点与使用说明</small></span>
-        </button>
-      </nav>
+    <div v-else-if="product" class="product-editor-main">
+      <section
+        id="product-basic"
+        class="product-info-card"
+        aria-labelledby="product-info-title"
+        @focusin="activeSection = 'basic'"
+      >
+        <header class="product-section-heading">
+          <h2 id="product-info-title">商品信息</h2>
+          <span v-if="basicDirty" class="product-dirty-tag">有未保存修改</span>
+        </header>
 
-      <div class="product-editor-main">
-        <section
-          id="product-basic"
-          class="product-info-card"
-          aria-labelledby="product-info-title"
-          @focusin="activeSection = 'basic'"
+        <p
+          v-if="formError"
+          ref="formErrorElement"
+          class="error-box"
+          role="alert"
+          tabindex="-1"
         >
-          <header class="product-section-heading">
-            <div class="product-section-title">
-              <span class="product-section-number">01</span>
-              <div>
-                <h2 id="product-info-title">商品信息</h2>
-                <p>基础资料、分类、售价、库存与商品主图</p>
-              </div>
-            </div>
-            <span v-if="basicDirty" class="product-dirty-tag">有未保存修改</span>
-          </header>
-
-          <p
-            v-if="formError"
-            ref="formErrorElement"
-            class="error-box"
-            role="alert"
-            tabindex="-1"
+          {{ formError }}
+        </p>
+        <p v-if="categoriesError" class="error-box" role="alert">
+          {{ categoriesError }}
+          <button
+            type="button"
+            class="text-button"
+            :disabled="savingBasic"
+            @click="loadCategories"
           >
-            {{ formError }}
-          </p>
-          <p v-if="categoriesError" class="error-box" role="alert">
-            {{ categoriesError }}
-            <button
-              type="button"
-              class="text-button"
-              :disabled="savingBasic"
-              @click="loadCategories"
-            >
-              重试
-            </button>
-          </p>
+            重试
+          </button>
+        </p>
 
-          <form
-            id="shop-product-form"
-            class="form-grid"
-            @submit.prevent="saveAll(true)"
-          >
-            <label
+        <form
+          id="shop-product-form"
+          class="product-form"
+          @submit.prevent="saveAll(true)"
+        >
+          <div class="product-fields">
+            <label class="product-name-field"
               >商品名称<input
                 v-model="form.name"
                 required
@@ -601,17 +550,9 @@ onUnmounted(() => {
               </select></label
             >
             <label
-              >原价（元）<input
-                v-model="form.originalPriceYuan"
-                name="originalPrice"
-                inputmode="decimal"
-                required
-                :disabled="savingBasic"
-            /></label>
-            <label
-              >现价（元）<input
-                v-model="form.currentPriceYuan"
-                name="currentPrice"
+              >商品价格（元）<input
+                v-model="form.priceYuan"
+                name="price"
                 inputmode="decimal"
                 required
                 :disabled="savingBasic"
@@ -631,7 +572,7 @@ onUnmounted(() => {
                 <option value="OFF_SHELF">下架</option>
               </select></label
             >
-            <label class="full-field"
+            <label class="product-description-field"
               >商品说明<textarea
                 v-model="form.description"
                 required
@@ -639,78 +580,72 @@ onUnmounted(() => {
                 :disabled="savingBasic"
               />
             </label>
-            <ProductOptions v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" :disabled="savingBasic" />
-            <ProductGallery :key="productId" v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="savingBasic" @busy="galleryBusy = $event" />
-          </form>
-        </section>
-
-        <section
-          id="product-detail"
-          class="product-detail-card"
-          aria-labelledby="product-detail-title"
-          @focusin="activeSection = 'detail'"
-        >
-          <header class="product-section-heading">
-            <div class="product-section-title">
-              <span class="product-section-number">02</span>
-              <div>
-                <h2 id="product-detail-title">图文详情</h2>
-                <p>展示商品卖点、规格参数与使用说明</p>
-              </div>
-            </div>
-            <span class="product-detail-channel"
-              ><AppIcon name="image" :size="16" />小程序商品详情页</span
-            >
-          </header>
-          <MarkdownEditor
-            media-category="SHOP"
-            :key="productId"
-            ref="editor"
-            class="product-detail-editor"
-            :path="`${productPath}/content/markdown`"
-            :components="false"
-            :height="620"
-            placeholder="输入商品卖点、规格参数或使用说明，可直接粘贴图片…"
-            managed-navigation
-            @saved="savedVersion = $event"
-          />
-          <p class="product-editor-tip">
-            建议先讲核心卖点，再补充规格与使用说明；修改商品信息或图文后，点击下方「保存商品」即可统一保存。
-          </p>
-        </section>
-
-        <footer class="product-content-footer">
-          <span
-            class="product-save-status"
-            :class="{ 'is-dirty': anyDirty }"
-            role="status"
-          >
-            <i aria-hidden="true"></i>
-            {{ saveStatusText }}
-          </span>
-          <div class="footer-actions">
-            <button
-              v-if="editor?.versionConflict"
-              type="button"
-              class="secondary"
-              :disabled="anyBusy"
-              @click="loadLatest"
-            >
-              读取最新版本
-            </button>
-            <button
-              type="button"
-              class="primary"
-              :disabled="!canSave"
-              title="保存（Ctrl+S / ⌘S）"
-              aria-keyshortcuts="Control+S Meta+S"
-              @click="saveAll(false)"
-            >
-              {{ anyBusy ? "正在保存…" : "保存商品" }}
-            </button>
+            <ProductOptions class="product-purchase-options" v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" :disabled="savingBasic" />
           </div>
-        </footer>
-      </div>
+          <ProductGallery :key="productId" v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="savingBasic" @busy="galleryBusy = $event" />
+        </form>
+      </section>
+
+      <section
+        id="product-detail"
+        class="product-detail-card"
+        aria-labelledby="product-detail-title"
+        @focusin="activeSection = 'detail'"
+      >
+        <header class="product-section-heading">
+          <h2 id="product-detail-title">图文详情</h2>
+          <span class="product-detail-channel"
+            ><AppIcon name="image" :size="16" />小程序商品详情页</span
+          >
+        </header>
+        <MarkdownEditor
+          media-category="SHOP"
+          :key="productId"
+          ref="editor"
+          class="product-detail-editor"
+          :path="`${productPath}/content/markdown`"
+          :components="false"
+          :height="620"
+          placeholder="输入商品卖点、规格参数或使用说明，可直接粘贴图片…"
+          managed-navigation
+          @saved="savedVersion = $event"
+        />
+        <p class="product-editor-tip">
+          建议先讲核心卖点，再补充规格与使用说明；修改商品信息或图文后，点击下方「保存商品」即可统一保存。
+        </p>
+      </section>
+
+      <footer class="product-content-footer">
+        <span
+          class="product-save-status"
+          :class="{ 'is-dirty': anyDirty }"
+          role="status"
+        >
+          <i aria-hidden="true"></i>
+          {{ saveStatusText }}
+        </span>
+        <div class="footer-actions">
+          <button
+            v-if="editor?.versionConflict"
+            type="button"
+            class="secondary"
+            :disabled="anyBusy"
+            @click="loadLatest"
+          >
+            读取最新版本
+          </button>
+          <button
+            type="button"
+            class="primary"
+            :disabled="!canSave"
+            title="保存（Ctrl+S / ⌘S）"
+            aria-keyshortcuts="Control+S Meta+S"
+            @click="saveAll(false)"
+          >
+            {{ anyBusy ? "正在保存…" : "保存商品" }}
+          </button>
+        </div>
+      </footer>
     </div>
 
     <ConfirmDialog
@@ -746,130 +681,125 @@ onUnmounted(() => {
   max-width: 1400px;
 }
 .product-topbar {
-  margin-bottom: 24px;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 16px;
+  margin-bottom: 12px;
 }
-.product-heading-copy,
-.product-editor-main {
-  min-width: 0;
-}
-.product-title-line {
+.product-title-line,
+.product-section-nav {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.product-heading-copy > p {
-  margin: 7px 0 0;
-  color: var(--rf-muted);
-  font-size: 13px;
-}
-.product-editor-layout {
-  display: grid;
-  grid-template-columns: 176px minmax(0, 1fr);
-  gap: 22px;
-  align-items: start;
-}
-.product-section-nav {
-  position: sticky;
-  top: 24px;
-  display: grid;
   gap: 8px;
 }
+.product-topbar .action-row {
+  margin-inline-start: auto;
+}
+.product-section-nav {
+  gap: 2px;
+}
 .product-section-nav button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 66px;
-  padding: 10px;
-  border-color: transparent;
-  border-radius: 12px;
-  color: var(--rf-muted);
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 0;
   background: transparent;
-  text-align: left;
-  white-space: normal;
-}
-.product-section-nav button.is-current {
-  border-color: var(--rf-line);
-  color: var(--rf-ink);
-  background: var(--rf-surface);
-  box-shadow: var(--rf-shadow-sm);
-}
-.product-section-nav strong,
-.product-section-nav small {
-  display: block;
-}
-.product-section-nav strong {
-  font-size: 13px;
-  font-weight: 600;
-}
-.product-section-nav small {
-  margin-top: 3px;
   color: var(--rf-muted);
-  font-size: 11px;
-  font-weight: 400;
+  font-size: 13px;
 }
-.product-step-number,
-.product-section-number {
-  display: grid;
-  place-items: center;
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  color: var(--rf-primary-text);
+.product-section-nav button:hover,
+.product-section-nav button[aria-current="location"] {
   background: var(--rf-soft);
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.product-section-nav .is-current .product-step-number {
-  color: #fff;
-  background: var(--rf-primary);
-  box-shadow: 0 4px 10px #167a5224;
+  color: var(--rf-primary-text);
 }
 .product-editor-main {
   display: grid;
-  gap: 18px;
+  min-width: 0;
+  gap: 16px;
 }
 .product-info-card,
 .product-detail-card {
   min-width: 0;
-  padding: 24px;
+  padding: clamp(14px, 1.6vw, 20px);
   border: 1px solid var(--rf-line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--rf-surface);
-  box-shadow: var(--rf-shadow-sm);
-  scroll-margin-top: 24px;
+  scroll-margin-top: 16px;
+}
+.product-info-card {
+  container: product-info / inline-size;
 }
 .product-section-heading {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 22px;
-}
-.product-section-title {
-  display: flex;
   align-items: center;
-  gap: 12px;
-  min-width: 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
 }
-.product-section-title h2 {
+.product-section-heading h2 {
   margin: 0;
   font-size: 17px;
-  font-weight: 650;
   line-height: 1.5;
 }
-.product-section-title p {
-  margin: 3px 0 0;
-  color: var(--rf-muted);
-  font-size: 12px;
+.product-form,
+.product-fields {
+  display: grid;
+  min-width: 0;
+  align-items: start;
 }
-.product-section-number {
-  flex-basis: 34px;
-  width: 34px;
-  height: 34px;
+.product-form {
+  gap: 16px 24px;
+}
+.product-form :deep(.gallery-images) {
+  grid-template-columns: repeat(auto-fill, minmax(min(104px, 100%), 1fr));
+}
+.product-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.product-fields > label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+}
+.product-fields > label > :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+.product-name-field,
+.product-description-field,
+.product-purchase-options {
+  grid-column: 1 / -1;
+}
+.product-description-field textarea {
+  min-height: 64px;
+}
+@container product-info (min-width: 480px) {
+  .product-fields {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .product-fields > label {
+    grid-column: span 2;
+  }
+  .product-fields > .product-name-field {
+    grid-column: span 4;
+  }
+  .product-fields > .product-description-field {
+    grid-column: 1 / -1;
+  }
+}
+@container product-info (min-width: 820px) {
+  .product-form {
+    grid-template-columns: minmax(0, 1fr) clamp(260px, 30%, 360px);
+  }
+  .product-form > .product-gallery {
+    padding-inline-start: 20px;
+    border-inline-start: 1px solid var(--rf-line);
+  }
 }
 .product-dirty-tag {
   display: inline-flex;
@@ -881,93 +811,6 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
-}
-.product-overview {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  margin-bottom: 22px;
-}
-.product-cover {
-  display: grid;
-  place-items: center;
-  flex: 0 0 128px;
-  width: 128px;
-  height: 128px;
-  overflow: hidden;
-  border: 1px solid var(--rf-line);
-  border-radius: 12px;
-  color: var(--rf-primary-text);
-  background: var(--rf-soft);
-}
-.product-cover img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.product-overview-copy {
-  min-width: 0;
-}
-.product-category {
-  color: var(--rf-primary-text);
-  font-size: 12px;
-}
-.product-overview-copy h3 {
-  margin: 5px 0 8px;
-  overflow-wrap: anywhere;
-  font-size: 21px;
-  font-weight: 650;
-  line-height: 1.45;
-}
-.product-overview-copy p {
-  margin: 0;
-  color: var(--rf-muted);
-  font-size: 13px;
-  line-height: 1.8;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-.product-facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-  padding-top: 18px;
-  border-top: 1px solid var(--rf-line);
-}
-.product-facts > div {
-  padding-inline: 24px;
-}
-.product-facts > div:first-child {
-  padding-left: 0;
-}
-.product-facts > div + div {
-  border-left: 1px solid var(--rf-line);
-}
-.product-facts dt {
-  color: var(--rf-muted);
-  font-size: 12px;
-}
-.product-facts dd {
-  margin: 4px 0 0;
-  color: var(--rf-ink);
-  font-size: 16px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.product-facts dd small {
-  color: var(--rf-muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-.product-facts .product-price {
-  color: var(--rf-primary-text);
-  font-size: 24px;
-  font-weight: 700;
-}
-.product-facts del {
-  color: var(--rf-muted);
-  font-weight: 400;
 }
 .product-detail-channel {
   display: inline-flex;
@@ -1035,79 +878,28 @@ onUnmounted(() => {
 .product-content-footer .footer-actions {
   margin: 0 0 0 auto;
 }
-@media (max-width: 1000px) {
-  .product-editor-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-  .product-section-nav {
-    position: static;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .product-section-nav button {
-    min-height: 58px;
-  }
-}
-@media (max-width: 720px) {
+@media (min-width: 1200px) {
   .product-topbar {
-    margin-bottom: 18px;
-  }
-  .product-heading-copy > p {
-    font-size: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 21;
+    padding-block: 8px;
+    background: var(--rf-bg);
   }
   .product-info-card,
   .product-detail-card {
-    padding: 18px 16px;
-    border-radius: 12px;
+    scroll-margin-top: 72px;
   }
-  .product-section-heading {
-    gap: 10px;
-    margin-bottom: 18px;
+}
+@media (max-width: 1199px) {
+  .product-info-card,
+  .product-detail-card {
+    scroll-margin-top: 120px;
   }
-  .product-section-title {
-    gap: 9px;
-  }
-  .product-section-title h2 {
-    font-size: 16px;
-  }
-  .product-section-title p {
-    font-size: 11px;
-  }
-  .product-info-edit {
-    padding-inline: 10px;
-    font-size: 11px;
-  }
-  .product-info-edit .app-icon {
-    display: none;
-  }
-  .product-overview {
-    align-items: flex-start;
-    gap: 14px;
-    margin-bottom: 18px;
-  }
-  .product-cover {
-    flex-basis: 92px;
-    width: 92px;
-    height: 92px;
-  }
-  .product-overview-copy h3 {
-    margin-top: 3px;
-    font-size: 17px;
-  }
-  .product-overview-copy p,
-  .product-facts dt,
-  .product-detail-channel,
-  .product-editor-tip {
-    font-size: 11px;
-  }
-  .product-facts > div {
-    padding-inline: 12px;
-  }
-  .product-facts dd {
-    font-size: 14px;
-  }
-  .product-facts .product-price {
-    font-size: 20px;
+}
+@media (max-width: 720px) {
+  .product-topbar .action-row {
+    margin-inline-start: 0;
   }
   .product-detail-channel {
     display: none;

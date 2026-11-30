@@ -125,8 +125,9 @@ const result = ref<Page<Activity>>({
 const hasFilters = computed(() =>
   Boolean(query.value.trim() || category.value || status.value),
 );
+const activeCategory = computed(() => catalog.value.find(item => item.id === category.value));
 const activeCategoryName = computed(() => category.value
-  ? catalog.value.find(item => item.id === category.value)?.name
+  ? activeCategory.value?.name
     || result.value.items.find(item => (item.categoryId || item.category) === category.value)?.categoryName
     || "当前分类"
   : "全部活动");
@@ -242,9 +243,38 @@ useForegroundRefresh(() => {
 </script>
 <template>
   <main class="workspace">
-    <header class="page-heading">
+    <header class="page-heading catalog-toolbar">
       <h1>活动管理</h1>
-      <div class="heading-actions">
+      <form
+        class="catalog-filters"
+        role="search"
+        aria-label="筛选活动"
+        @submit.prevent="applyFilters"
+      >
+        <input
+          v-model="query"
+          type="search"
+          aria-label="活动名称"
+          placeholder="搜索活动名称"
+          maxlength="100"
+          @input="scheduleSearch"
+        />
+        <select v-model="status" aria-label="活动状态" @change="applyFilters">
+          <option value="">全部状态</option>
+          <option v-for="(label, key) in statuses" :key="key" :value="key">
+            {{ label }}
+          </option>
+        </select>
+        <button
+          v-if="hasFilters && (error || result.items.length) && !loadingResults"
+          class="text-button"
+          type="button"
+          @click="resetFilters"
+        >
+          清除筛选
+        </button>
+      </form>
+      <div class="catalog-actions">
         <RouterLink class="secondary button" to="/activities/categories">活动分类</RouterLink>
         <RouterLink class="primary button" to="/activities/new">
           <AppIcon name="plus" :size="16" />新建活动
@@ -261,40 +291,11 @@ useForegroundRefresh(() => {
           <button type="button" :aria-pressed="!category" @click="selectCategory('')">全部活动</button>
           <button v-for="item in catalog" :key="item.id" type="button"
             :aria-pressed="category === item.id" @click="selectCategory(item.id)">{{ item.name }}</button>
+          <button v-if="category && !activeCategory" type="button" aria-pressed="true">{{ activeCategoryName }}</button>
         </div>
       </aside>
       <section class="activity-results catalog-results" aria-labelledby="activity-results-heading">
-        <h2 id="activity-results-heading" class="activity-results-heading catalog-results-heading">{{ activeCategoryName }}</h2>
-    <form
-      class="activity-filters"
-      role="search"
-      aria-label="筛选活动"
-      @submit.prevent="applyFilters"
-    >
-      <input
-        v-model="query"
-        class="activity-search"
-        type="search"
-        aria-label="活动名称"
-        placeholder="搜索活动名称"
-        maxlength="100"
-        @input="scheduleSearch"
-      />
-      <select v-model="status" aria-label="活动状态" @change="applyFilters">
-        <option value="">全部状态</option>
-        <option v-for="(label, key) in statuses" :key="key" :value="key">
-          {{ label }}
-        </option>
-      </select>
-      <button
-        v-if="hasFilters && (error || result.items.length) && !loadingResults"
-        class="text-button"
-        type="button"
-        @click="resetFilters"
-      >
-        清除筛选
-      </button>
-    </form>
+        <h2 id="activity-results-heading" class="sr-only">{{ activeCategoryName }}</h2>
     <UiState v-if="error" kind="error" compact>
       {{ error }}
       <button type="button" class="text-button" @click="load()">重试</button>
@@ -493,12 +494,6 @@ useForegroundRefresh(() => {
   </main>
 </template>
 <style scoped>
-.heading-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
 .expired-tag {
   display: inline-block;
   margin-left: 6px;
@@ -511,21 +506,6 @@ useForegroundRefresh(() => {
   padding: 0;
   font: inherit;
   cursor: pointer;
-}
-.activity-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.activity-search {
-  width: min(100%, 20rem);
-  border-color: var(--rf-field-line);
-}
-.activity-filters select {
-  width: 9rem;
-  max-width: 100%;
 }
 .activity-empty {
   flex-direction: column;
@@ -702,13 +682,6 @@ useForegroundRefresh(() => {
 @container (max-width: 590px) {
   .activity-table tbody {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .activity-search {
-    width: 100%;
-  }
-  .activity-filters select {
-    flex: 1 1 calc(50% - 4px);
-    min-width: 0;
   }
 }
 </style>

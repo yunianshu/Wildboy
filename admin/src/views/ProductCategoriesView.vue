@@ -2,7 +2,7 @@
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { askConfirm } from "../confirm";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { onBeforeRouteLeave } from "vue-router";
+import { onBeforeRouteLeave, useRoute } from "vue-router";
 import { ApiError, currentUser, errorMessage, request } from "../api";
 import type { ProductCategory } from "../types";
 import FormModal from "../components/FormModal.vue";
@@ -11,8 +11,7 @@ import UiState from "../components/UiState.vue";
 import PaginationBar from "../components/PaginationBar.vue";
 import AppIcon from "../components/AppIcon.vue";
 
-defineProps<{ embedded?: boolean }>();
-const emit = defineEmits<{ changed: [] }>();
+const route = useRoute();
 const items = ref<ProductCategory[]>([]),
   loading = ref(false),
   busy = ref(false),
@@ -184,7 +183,6 @@ async function save() {
     form.value = emptyForm();
     baseline.value = JSON.stringify(form.value);
     notice.value = `分类「${result.name}」已保存。`;
-    emit("changed");
     busy.value = false;
     void load();
   } catch (reason) {
@@ -249,12 +247,11 @@ async function reloadCurrent() {
   }
 }
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (dirty.value) {
+  if (dirty.value || busy.value) {
     event.preventDefault();
     event.returnValue = "";
   }
 }
-defineExpose({ canLeave });
 onBeforeRouteLeave(async (to) => to.path === "/login" || (await canLeave()));
 onMounted(() => {
   void load();
@@ -270,27 +267,18 @@ useForegroundRefresh(() => {
 });
 </script>
 <template>
-  <component :is="embedded ? 'section' : 'main'" :class="embedded ? 'category-manager' : 'workspace'">
+  <main class="workspace">
     <header class="page-heading">
-      <component :is="embedded ? 'h2' : 'h1'">商品分类</component>
+      <h1>商品分类</h1>
       <div class="action-row">
+        <RouterLink class="secondary button" :to="{ path: '/shop', query: route.query }">
+          <AppIcon name="back" :size="16" />商城管理
+        </RouterLink>
         <button class="primary" :disabled="loading || busy" @click="open()">
-          <AppIcon name="plus" />新分类
+          <AppIcon name="plus" :size="16" />新分类
         </button>
       </div>
     </header>
-    <nav v-if="!embedded" class="task-tabs" aria-label="商城任务">
-      <RouterLink class="button secondary" to="/shop?tab=products"
-        >商品与库存</RouterLink
-      ><RouterLink class="button secondary" to="/shop?tab=orders"
-        >订单与发货</RouterLink
-      ><RouterLink
-        class="button primary"
-        to="/shop/categories"
-        aria-current="page"
-        >商品分类</RouterLink
-      >
-    </nav>
     <p v-if="notice" class="success-box" role="status">{{ notice }}</p>
     <p v-if="error && !editing" class="error-box" role="alert">
       {{ error
@@ -421,5 +409,5 @@ useForegroundRefresh(() => {
       @cancel="!busy && (reloadConfirmation = false)"
       @confirm="reloadCurrent"
     />
-  </component>
+  </main>
 </template>

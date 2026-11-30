@@ -5,6 +5,7 @@ import { renderPreviewMarkdown } from "../src/previewMarkdown";
 import { encodeWechatFence } from "../src/components/wechatFence";
 import ActivityDetailPreview from "../src/components/ActivityDetailPreview.vue";
 import ProductDetailPreview from "../src/components/ProductDetailPreview.vue";
+import ProductGallery from "../src/components/ProductGallery.vue";
 import ActivitiesView from "../src/views/ActivitiesView.vue";
 import ShopView from "../src/views/ShopView.vue";
 import ProductContentView from "../src/views/ProductContentView.vue";
@@ -114,6 +115,56 @@ describe("ActivityDetailPreview & ProductDetailPreview", () => {
     expect(wrapper.get(".mp-meta").text()).not.toContain("出发");
     expect(wrapper.findAll(".mp-fact-label").map((row) => row.text())).toEqual(["标准费用"]);
     expect(wrapper.text()).toContain("免费参与");
+  });
+
+  it("cycles cover-first product photos and syncs the selection after gallery or product changes", async () => {
+    const cover = "/assets/jacket-front.jpg";
+    const back = "/assets/jacket-back.jpg";
+    const pocket = "/assets/jacket-pocket.jpg";
+    const product = {
+      id: "jacket",
+      name: "冲锋衣",
+      description: "",
+      imageUrl: cover,
+      galleryUrls: [cover, back, "", pocket, back],
+      priceCents: 9900,
+      stock: 1,
+      status: "ON_SALE" as const,
+    };
+    const wrapper = mount(ProductDetailPreview, { props: { product } });
+    const current = () => wrapper.get(".mp-product-cover img");
+    const count = () => wrapper.get(".mp-gallery-controls [aria-live]").text();
+    expect(current().attributes("src")).toBe(cover);
+    expect(count()).toBe("1 / 3");
+    await wrapper.get('[aria-label="上一张商品图片"]').trigger("click");
+    expect(current().attributes("src")).toBe(pocket);
+    expect(count()).toBe("3 / 3");
+    await wrapper.get('[aria-label="下一张商品图片"]').trigger("click");
+    expect(current().attributes("src")).toBe(cover);
+
+    const pointer = { pointerId: 1, isPrimary: true, button: 0, clientY: 50 };
+    current().element.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, clientX: 170 }));
+    current().element.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientX: 70 }));
+    await flushPromises();
+    expect(current().attributes("src")).toBe(back);
+    await wrapper.setProps({ product: { ...product, galleryUrls: [pocket, back] } });
+    expect(count()).toBe("3 / 3");
+    expect(current().attributes("src")).toBe(back);
+    await wrapper.setProps({ product: { ...product, id: "another-jacket" } });
+    expect(current().attributes("src")).toBe(cover);
+    expect(count()).toBe("1 / 3");
+    await wrapper.get('[aria-label="下一张商品图片"]').trigger("click");
+    await wrapper.setProps({ product: { ...product, id: "another-jacket", galleryUrls: [pocket] } });
+    expect(current().attributes("src")).toBe(cover);
+    expect(count()).toBe("1 / 2");
+    await wrapper.setProps({ product: { ...product, galleryUrls: [] } });
+    expect(current().attributes("src")).toBe(cover);
+    expect(wrapper.find(".mp-gallery-controls").exists()).toBe(false);
+    expect(wrapper.findAll('[aria-label="分享商品"]')).toHaveLength(1);
+    await wrapper.setProps({ product: { ...product, imageUrl: "", galleryUrls: [] } });
+    expect(wrapper.text()).toContain("暂未上传商品图片");
+    expect(wrapper.find(".mp-product-cover img").exists()).toBe(false);
+    wrapper.unmount();
   });
 
   it("renders product details, strikethrough original price and interactive quantity stepper", async () => {
@@ -283,6 +334,7 @@ describe("Admin views miniprogram detail preview integration", () => {
       name: "轻量碳素登山杖",
       description: "双支装可折叠",
       imageUrl: "https://example.com/pole.jpg",
+      galleryUrls: ["/assets/pole-grip.jpg"],
       categoryId: "cat-1",
       categoryName: "徒步装备",
       priceCents: 18900,
@@ -343,7 +395,10 @@ describe("Admin views miniprogram detail preview integration", () => {
     expect(shopWrapper.text()).toContain("小程序详情预览 · 轻量碳素登山杖");
     expect(shopWrapper.text()).toContain("装备亮点");
     expect(shopWrapper.get(".mp-body-copy").text()).toBe(product.description);
-    expect(shopWrapper.text()).toContain("¥189.00");
+    expect(shopWrapper.get(".mp-price").text()).toBe("¥189.00");
+    expect(shopWrapper.get(".mp-original-price").text()).toBe("¥249.00");
+    await shopWrapper.get('[aria-label="下一张商品图片"]').trigger("click");
+    expect(shopWrapper.get(".mp-product-cover img").attributes("src")).toBe(product.galleryUrls[0]);
     shopWrapper.unmount();
 
     await router.push("/shop/products/prod-1/content");
@@ -359,6 +414,7 @@ describe("Admin views miniprogram detail preview integration", () => {
     const nameInput = contentWrapper.get("#shop-product-form input");
     await nameInput.setValue("轻量碳素登山杖 Pro");
     await contentWrapper.get("#shop-product-form textarea").setValue("折叠后 32 厘米");
+    contentWrapper.getComponent(ProductGallery).vm.$emit("update:images", ["/assets/draft-pole-tip.jpg"]);
     const editPreviewBtn = contentWrapper
       .findAll("button")
       .find((b) => b.text().includes("小程序详情预览"));
@@ -369,5 +425,16 @@ describe("Admin views miniprogram detail preview integration", () => {
     expect(contentWrapper.text()).toContain("小程序详情预览 · 轻量碳素登山杖 Pro");
     expect(contentWrapper.text()).toContain("装备亮点");
     expect(contentWrapper.get(".mp-body-copy").text()).toBe("折叠后 32 厘米");
+    expect(contentWrapper.get(".mp-original-price").text()).toBe("¥249.00");
+    await contentWrapper.get('[aria-label="下一张商品图片"]').trigger("click");
+    expect(contentWrapper.get(".mp-product-cover img").attributes("src")).toBe("/assets/draft-pole-tip.jpg");
+    await contentWrapper.get('button[aria-label="关闭弹窗"]').trigger("click");
+    await contentWrapper.get('[name="price"]').setValue("159.99");
+    await editPreviewBtn!.trigger("click");
+    await flushPromises();
+    expect(contentWrapper.get(".mp-price").text()).toBe("¥159.99");
+    expect(contentWrapper.find(".mp-original-price").exists()).toBe(false);
+    expect(contentWrapper.get(".mp-total-amount").text()).toBe("¥159.99");
+    contentWrapper.unmount();
   });
 });

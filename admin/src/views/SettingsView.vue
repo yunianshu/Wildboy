@@ -557,8 +557,8 @@ useForegroundRefresh(() => {
                 <RouterLink
                   v-if="row.merchant_trade_no"
                   :to="{
-                    path: '/shop',
-                    query: { tab: 'orders', orderQuery: row.merchant_trade_no },
+                    path: '/shop/orders',
+                    query: { orderQuery: row.merchant_trade_no },
                   }"
                   >{{ row.merchant_trade_no }}</RouterLink
                 >

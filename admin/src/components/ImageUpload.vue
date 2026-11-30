@@ -71,24 +71,36 @@ function drop(event: DragEvent) {
 async function upload(files: File[]) {
   if (busy.value || props.disabled) return;
   const limit = props.maxFiles ?? 1;
-  if (files.length > limit) { error.value = `本次最多上传 ${limit} 张图片。`; return; }
+  if (files.length > limit) {
+    error.value = `本次最多上传 ${limit} 张图片。`;
+    return;
+  }
   const actor = currentUser.value;
+  const failures: string[] = [];
   busy.value = true;
   emit("busy", true);
   error.value = "";
   try {
     for (const file of files) {
       if (!alive || currentUser.value !== actor || props.disabled) return;
-      const result = await uploadAdminImage(
-        file,
-        () => alive && currentUser.value === actor && !props.disabled,
-        props.category ? { category: props.category } : undefined,
-      );
-      if (result && alive && currentUser.value === actor && !props.disabled)
-        emit("uploaded", result.url);
+      try {
+        const result = await uploadAdminImage(
+          file,
+          () => alive && currentUser.value === actor && !props.disabled,
+          props.category ? { category: props.category } : undefined,
+        );
+        if (result && alive && currentUser.value === actor && !props.disabled)
+          emit("uploaded", result.url);
+      } catch (e) {
+        if (!alive || currentUser.value !== actor || props.disabled) return;
+        failures.push(
+          files.length > 1
+            ? `${file.name}（${errorMessage(e)}）`
+            : errorMessage(e),
+        );
+        error.value = failures.join("、");
+      }
     }
-  } catch (e) {
-    if (alive && currentUser.value === actor) error.value = errorMessage(e);
   } finally {
     if (alive) {
       busy.value = false;
@@ -151,10 +163,18 @@ async function upload(files: File[]) {
                 ? "已上传图片"
                 : disabled
                   ? "暂无图片"
-                  : "上传图片"
+                  : maxFiles !== undefined
+                    ? label || "添加图片"
+                    : "上传图片"
           }}</strong>
           <span v-if="!disabled && !dragging">
-            {{ preview ? "点击替换，或拖入新图片" : "拖入图片或点击选择文件" }}
+            {{
+              preview
+                ? "点击替换，或拖入新图片"
+                : maxFiles !== undefined && maxFiles > 1
+                  ? "点击选择或拖入多张图片"
+                  : "拖入图片或点击选择文件"
+            }}
           </span>
           <small v-if="!disabled && !preview"
             >JPG / PNG，超出上传限制会自动压缩</small

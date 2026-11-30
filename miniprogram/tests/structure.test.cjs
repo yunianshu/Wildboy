@@ -118,6 +118,15 @@ test("product description is independent of rich details", () => {
   assert.doesNotMatch(description[1], /markdown-view|content-view|wx:else/);
 });
 
+test("only a product with multiple images cycles through its gallery automatically", () => {
+  const markup = fs.readFileSync(path.join(root, "pages/product/index.wxml"), "utf8");
+  const gallery = markup.match(/<block wx:if="{{gallery\.length > 1}}">\s*<swiper\b([^>]*)>/);
+  assert.ok(gallery);
+  assert.match(gallery[1], /\bautoplay\b/);
+  assert.ok(gallery[1].includes('interval="{{5000}}"'));
+  assert.match(markup, /<image wx:else class="product-image"/);
+});
+
 test("the product cover has one accessible native share icon beside the image preview", () => {
   const markup = fs.readFileSync(path.join(root, "pages/product/index.wxml"), "utf8");
   const cover = markup.match(/<view class="product-gallery">([\s\S]*?)<\/view>\s*<view class="page product-content">/);

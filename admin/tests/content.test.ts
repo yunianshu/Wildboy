@@ -274,7 +274,7 @@ describe("product content page", () => {
       w.get<HTMLInputElement>("#shop-product-form input").element.value,
     ).toBe("轻量徒步背包");
     expect(
-      w.get<HTMLInputElement>('input[name="currentPrice"]').element.value,
+      w.get<HTMLInputElement>('input[name="price"]').element.value,
     ).toBe("199.00");
     expect(w.get<HTMLInputElement>('input[type="number"]').element.value).toBe(
       "8",

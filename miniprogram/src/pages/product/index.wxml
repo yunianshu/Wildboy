@@ -4,7 +4,7 @@
   <block wx:elif="{{product}}">
     <view class="product-gallery">
       <block wx:if="{{gallery.length > 1}}">
-        <swiper class="product-image" circular bindchange="changeGallery">
+        <swiper class="product-image" circular autoplay interval="{{5000}}" bindchange="changeGallery">
           <swiper-item wx:for="{{gallery}}" wx:key="*this"><image class="product-slide" src="{{item}}" data-index="{{index}}" mode="aspectFill" bindtap="previewImage" aria-label="查看商品图片 {{index + 1}}" /></swiper-item>
         </swiper>
         <text class="gallery-count">{{galleryIndex + 1}} / {{gallery.length}}</text>
