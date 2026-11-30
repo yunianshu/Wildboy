@@ -466,10 +466,13 @@ it("edits activity rich content inline, separately from activity details, and gu
       .findAll("button")
       .find((b) => b.text().startsWith(label))!;
   await section("活动详情").trigger("click");
-  await w
-    .findAll("button")
-    .find((b) => b.text() === "编辑图文详情")!
-    .trigger("click");
+  const precautions = w.get('textarea[maxlength="4000"]');
+  const detail = precautions.element.closest("section")!;
+  expect(precautions.isVisible()).toBe(true);
+  expect(detail.textContent).not.toContain("编辑图文详情");
+  expect(detail.querySelector(".activity-content-entry")).toBeNull();
+  expect(instances).toHaveLength(0);
+  await section("图文详情").trigger("click");
   await flushPromises();
   expect(instances).toHaveLength(1);
   instances[0].ready();

@@ -1074,26 +1074,6 @@ useForegroundRefresh(() => {
                 <small>留空时，小程序不显示「注意事项」。</small>
               </label>
             </fieldset>
-            <div class="activity-content-entry">
-              <div>
-                <strong>图文详情</strong>
-                <p>
-                  {{
-                    id
-                      ? "编排行程文字、路线图片和表格，与活动信息分别保存。"
-                      : "可先编写图文，保存草稿时一并保存。"
-                  }}
-                </p>
-              </div>
-              <button
-                type="button"
-                class="secondary"
-                :disabled="saving"
-                @click="jumpToContent"
-              >
-                <AppIcon name="document" :size="16" />编辑图文详情
-              </button>
-            </div>
           </section>
           <section
             v-if="contentVisible && (!id || current?.id === id)"
@@ -1635,31 +1615,6 @@ useForegroundRefresh(() => {
   }
 }
 
-.activity-content-entry {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 18px;
-  margin-top: 18px;
-  padding: 16px;
-  border: 1px solid var(--rf-line);
-  border-radius: 8px;
-  background: var(--rf-bg);
-}
-.activity-content-entry strong {
-  font-size: 15px;
-}
-.activity-content-entry p {
-  margin: 4px 0 0;
-  color: var(--rf-muted);
-  font-size: 13px;
-}
-.activity-content-entry button {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-}
 .activity-rich-card {
   min-width: 0;
   margin: 24px 0;
