@@ -95,12 +95,12 @@ public final class Models {
       OffsetDateTime createdAt,
       OffsetDateTime updatedAt, boolean identityRequired,
       int confirmedCount, int pendingPaymentCount, List<String> boardingPoints,
-      List<NavigationPoint> navigationPoints, String precautions) {
+      List<NavigationPoint> navigationPoints, String precautions, String categoryId, String categoryName) {
     public Activity withNavigationPoints(List<NavigationPoint> points) {
       return new Activity(id, title, category, coverUrl, galleryUrls, summary, description,
           location, meetingPoint, startAt, endAt, registrationDeadline, capacity,
           registeredCount, status, priceCents, currency, version, createdAt, updatedAt,
-          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions);
+          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions, categoryId, categoryName);
     }
 
     public Activity(
@@ -113,7 +113,7 @@ public final class Models {
       this(id, title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint,
           startAt, endAt, registrationDeadline, capacity, registeredCount, status, priceCents,
           currency, version, createdAt, updatedAt, identityRequired, confirmedCount,
-          pendingPaymentCount, boardingPoints, List.of(), "");
+          pendingPaymentCount, boardingPoints, List.of(), "", category.name(), null);
     }
   }
 
@@ -134,9 +134,14 @@ public final class Models {
       Long version, Boolean identityRequired,
       @Size(max = 20) List<@NotBlank @Size(max = 200) String> boardingPoints,
       @Size(max = 30) List<@Valid NavigationPoint> navigationPoints,
-      @Size(max = 4000) String precautions) {
+      @Size(max = 4000) String precautions,
+      @Size(max = 36) String categoryId) {
     @com.fasterxml.jackson.annotation.JsonCreator
     public ActivityInput {}
+
+    public ActivityInput(String title, Category category, String coverUrl, List<String> galleryUrls, String summary, String description, String location, String meetingPoint, OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime registrationDeadline, int capacity, int priceCents, Long version, Boolean identityRequired, List<String> boardingPoints, List<NavigationPoint> navigationPoints, String precautions) {
+      this(title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint, startAt, endAt, registrationDeadline, capacity, priceCents, version, identityRequired, boardingPoints, navigationPoints, precautions, null);
+    }
 
     public ActivityInput(String title, Category category, String coverUrl, List<String> galleryUrls, String summary, String description, String location, String meetingPoint, OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime registrationDeadline, int capacity, int priceCents, Long version, Boolean identityRequired, List<String> boardingPoints, List<NavigationPoint> navigationPoints) {
       this(title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint, startAt, endAt, registrationDeadline, capacity, priceCents, version, identityRequired, boardingPoints, navigationPoints, null);

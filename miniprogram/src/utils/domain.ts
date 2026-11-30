@@ -151,7 +151,7 @@ export function activityView(a: Activity) {
       a.status === "PUBLISHED" &&
       Date.parse(a.registrationDeadline) > Date.now() &&
       Date.parse(a.startAt) > Date.now(),
-    categoryName: categoryName(a.category),
+    categoryName: a.categoryName || categoryName(a.category),
     dateText: dateLabel(a.startAt),
     priceLabel: a.priceCents === 0 ? "免费参与" : price ? `${price} / 人` : "价格待确认",
     available: Math.max(0, a.capacity - a.registeredCount),

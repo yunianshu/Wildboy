@@ -103,8 +103,15 @@ class MembershipMergeMigrationTest {
       assertThat(beforePrecautions.migrate().migrationsExecuted).isEqualTo(3);
       var previousRelease = Flyway.configure().dataSource(source).target("43.1").load();
       assertThat(previousRelease.migrate().migrationsExecuted).isEqualTo(1);
+      var beforeCategories = Flyway.configure().dataSource(source).target("43.2").load();
+      assertThat(beforeCategories.migrate().migrationsExecuted).isEqualTo(1);
       var latest = Flyway.configure().dataSource(source).load();
       assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+      assertThat(db.queryForList("SELECT id FROM activity_category ORDER BY sort_order", String.class))
+          .containsExactly("WEEKLY", "DOMESTIC", "HOLIDAY", "LEISURE");
+      assertThat(db.queryForList("SELECT COALESCE(category_id,category) FROM activity ORDER BY id", String.class))
+          .containsExactly("WEEKLY", "WEEKLY");
+      assertThat(db.queryForObject("SELECT count(*) FROM activity WHERE category_id IS NOT NULL", Integer.class)).isZero();
       assertThat(db.queryForList("SELECT precautions FROM activity ORDER BY id", String.class))
           .hasSize(2).allSatisfy(value -> assertThat(value).startsWith("天气、路况可能变化"));
       assertThat(db.queryForObject("SELECT count(*) FROM media_asset", Integer.class)).isZero();

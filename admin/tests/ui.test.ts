@@ -11,6 +11,7 @@ async function mounted(component: any, path = "/login") {
     routes: [
       { path: "/login", component: LoginView },
       { path: "/activities", component: ActivitiesView },
+      { path: "/activities/categories", component: { template: "<div>CATEGORIES</div>" } },
       { path: "/activities/new", component: { template: "<div>NEW</div>" } },
     ],
   });
@@ -171,7 +172,7 @@ describe("real component flows", () => {
     expect(wrapper.text()).toContain("暂无匹配活动");
     expect(wrapper.text()).not.toContain("即将开始且满员");
     const url = new URL(
-      String(vi.mocked(fetch).mock.calls[0][0]),
+      String(vi.mocked(fetch).mock.calls.find(([path]) => String(path).includes("/admin/activities?"))?.[0]),
       "https://example.test",
     );
     expect(url.searchParams.get("upcomingFull")).toBeNull();
@@ -180,6 +181,7 @@ describe("real component flows", () => {
     expect(url.searchParams.get("page")).toBe("0");
     expect(wrapper.find(".workspace-note").exists()).toBe(false);
     expect(wrapper.find('a[href="/activities/new"]').exists()).toBe(true);
+    expect(wrapper.find('a[href="/activities/categories"]').text()).toBe("活动分类");
     expect(wrapper.find('[aria-label="活动分页"]').exists()).toBe(false);
     const actions = wrapper
       .findAll("button")

@@ -117,7 +117,7 @@ public class ActivityService {
           occupied-pending,pending,
           json.readValue(r.getString("boarding_points"), new TypeReference<List<String>>() {}),
           json.readValue(r.getString("navigation_points"), new TypeReference<List<NavigationPoint>>() {}),
-          r.getString("precautions"));
+          r.getString("precautions"), r.getString("effective_category"), r.getString("effective_category_name"));
     } catch (java.io.IOException e) {
       throw new IllegalStateException("Invalid persisted gallery", e);
     }
@@ -125,8 +125,10 @@ public class ActivityService {
 
   private static final String DEFAULT_PRECAUTIONS = "天气、路况可能变化，请量力报名、备齐装备、出发前核对安排，并听从领队、不留痕迹。取消规则以报名截止和活动开始时间为准。";
 
-  private static final String ACTIVITY_SELECT = """
-      SELECT a.*,COALESCE((SELECT SUM(o.party_size) FROM activity_order o
+  static final String ACTIVITY_SELECT = """
+      SELECT a.*,COALESCE(a.category_id,a.category) AS effective_category,
+        (SELECT c.name FROM activity_category c WHERE c.id=COALESCE(a.category_id,a.category)) AS effective_category_name,
+        COALESCE((SELECT SUM(o.party_size) FROM activity_order o
         WHERE o.activity_id=a.id AND o.status='PENDING_PAYMENT'),0) AS pending_payment_count FROM activity a
       """;
 
@@ -154,6 +156,12 @@ public class ActivityService {
   public Page<Activity> list(
       Category category, ActivityStatus status, String title, String keyword, int page, int size, boolean admin,
       boolean upcomingFull) {
+    return list(category, null, status, title, keyword, page, size, admin, upcomingFull);
+  }
+
+  public Page<Activity> list(
+      Category category, String categoryId, ActivityStatus status, String title, String keyword,
+      int page, int size, boolean admin, boolean upcomingFull) {
     pageCheck(page, size);
     var args = new ArrayList<Object>();
     String where = admin ? " WHERE 1=1" : " WHERE status='PUBLISHED'";
@@ -164,7 +172,10 @@ public class ActivityService {
     if (admin && upcomingFull) {
       where += " AND status='PUBLISHED' AND start_at>=CURRENT_TIMESTAMP AND " + FULL_CAPACITY_FILTER;
     }
-    if (category != null) {
+    if (categoryId != null) {
+      where += " AND COALESCE(category_id,category)=?";
+      args.add(categoryId);
+    } else if (category != null) {
       where += " AND category=?";
       args.add(category.name());
     }
@@ -403,8 +414,8 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "INSERT INTO"
-            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points,precautions)"
-            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?,?)",
+            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points,precautions,category_id)"
+            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?,?,?)",
         id,
         i.title().strip(),
         i.category().name(),
@@ -420,7 +431,8 @@ public class ActivityService {
         i.capacity(), Boolean.TRUE.equals(i.identityRequired()),
         pointsJson,
         navJson,
-        i.precautions() == null ? DEFAULT_PRECAUTIONS : i.precautions().strip());
+        i.precautions() == null ? DEFAULT_PRECAUTIONS : i.precautions().strip(),
+        selectedCategory(i, null));
     audit(actor, id, "ACTIVITY_CREATE");
     return get(id, true);
   }
@@ -431,6 +443,20 @@ public class ActivityService {
         SELECT EXISTS(SELECT 1 FROM registration WHERE activity_id=?)
             OR EXISTS(SELECT 1 FROM activity_order WHERE activity_id=?)
         """, Boolean.class, activityId, activityId));
+  }
+
+  private String selectedCategory(ActivityInput input, Activity existing) {
+    String id = input.categoryId();
+    if (id == null) {
+      // Edits by older clients must not erase a custom assignment.
+      return existing != null && existing.category() == input.category() ? existing.categoryId() : null;
+    }
+    if (id.isBlank() || id.length() > 36 ||
+        !Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS (SELECT 1 FROM activity_category WHERE id=?)", Boolean.class, id)))
+      throw new ApiException(400, "INVALID_ACTIVITY_CATEGORY", "请选择有效的活动分类");
+    if (Arrays.stream(Category.values()).anyMatch(c -> c.name().equals(id) && c != input.category()))
+      throw new ApiException(400, "INVALID_ACTIVITY_CATEGORY", "活动分类与兼容类别不一致");
+    return id;
   }
 
   @Transactional
@@ -467,7 +493,7 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "UPDATE activity SET"
-            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,precautions=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
+            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,precautions=?,category_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
             + " WHERE id=?",
         i.title().strip(),
         i.category().name(),
@@ -484,6 +510,7 @@ public class ActivityService {
         pointsJson,
         navJson,
         i.precautions() == null ? a.precautions() : i.precautions().strip(),
+        selectedCategory(i, a),
         id);
     audit(actor, id, "ACTIVITY_EDIT");
     Activity edited = get(id, true);

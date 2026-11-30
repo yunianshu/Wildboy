@@ -24,7 +24,14 @@ const base = {
   createdAt: "2026-10-01T00:00:00Z",
   updatedAt: "2026-10-01T00:00:00Z",
 };
-async function render(path: string) {
+async function render(path: string, customCategories?: unknown[]) {
+  const appRequests = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, options?: RequestInit) => {
+    if (url.endsWith("/activity-categories")) {
+      return Promise.resolve({ ok: true, status: 200, json: async () => customCategories || [] });
+    }
+    return appRequests(url, options);
+  });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -42,6 +49,25 @@ async function render(path: string) {
   return { wrapper, router };
 }
 beforeEach(() => vi.unstubAllGlobals());
+it("offers configured activity categories and saves a custom ID", async () => {
+  const custom = { id: "ac356474-b5a3-4278-88df-bd0cbd2cf431", name: "夜间徒步", sortOrder: 5, version: 0 };
+  const fetch = vi.fn(async (_url: string, options: RequestInit = {}) => ({
+    ok: true, status: 200,
+    json: async () => options.method === "PUT" ? { ...base, ...JSON.parse(String(options.body)) } : base,
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const { wrapper } = await render("/activities/activity-1/edit", [custom]);
+  try {
+    const category = wrapper.findAll("select").find(s => s.find(`option[value="${custom.id}"]`).exists())!;
+    await category.setValue(custom.id);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    const put = fetch.mock.calls.find(([, o]) => o?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ category: "WEEKLY", categoryId: custom.id });
+  } finally {
+    wrapper.unmount();
+  }
+});
 // 封面与更多图片走上传：向 ImageUpload 的文件输入注入 PNG 并打桩上传接口
 const pngBuffer = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",

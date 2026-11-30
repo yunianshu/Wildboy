@@ -75,6 +75,47 @@ class HomeLayoutAndActivityUpgradeTest {
   }
 
   @Test
+  @org.springframework.transaction.annotation.Transactional
+  void customActivityCategoryRemainsStableAcrossRenameLegacyEditAndCopy() throws Exception {
+    String path = "/api/v1/admin/activity-categories";
+    var category = json.createObjectNode().put("name", " 夜间徒步 ").put("sortOrder", 5);
+    mvc.perform(get("/api/v1/activity-categories")).andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value("WEEKLY")).andExpect(jsonPath("$[0].name").value("户外活动"));
+    mvc.perform(post(path).contentType("application/json").content(category.toString()))
+        .andExpect(status().isUnauthorized());
+    var created = mvc.perform(post(path).header("Authorization", adminHeader)
+        .contentType("application/json").content(category.toString())).andExpect(status().isCreated())
+        .andExpect(jsonPath("$.name").value("夜间徒步")).andReturn();
+    String categoryId = json.readTree(created.getResponse().getContentAsByteArray()).get("id").asText();
+    mvc.perform(post(path).header("Authorization", adminHeader)
+        .contentType("application/json").content(category.toString())).andExpect(status().isConflict());
+    var source = createPublished("夜走测试", 80, List.of());
+    var input = json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(copies.snapshot(source))
+        .put("version", source.version()).put("categoryId", categoryId);
+    var activityPath = "/api/v1/admin/activities/" + source.id();
+    mvc.perform(put(activityPath).header("Authorization", adminHeader).contentType("application/json")
+        .content(input.toString())).andExpect(status().isOk()).andExpect(jsonPath("$.categoryId").value(categoryId));
+    category.put("name", "夜行路线").put("version", 0);
+    mvc.perform(put(path + "/" + categoryId).header("Authorization", adminHeader)
+        .contentType("application/json").content(category.toString())).andExpect(status().isOk());
+    mvc.perform(put(path + "/" + categoryId).header("Authorization", adminHeader)
+        .contentType("application/json").content(category.toString())).andExpect(status().isConflict());
+    mvc.perform(get("/api/v1/activity-categories")).andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(categoryId)).andExpect(jsonPath("$[0].name").value("夜行路线"));
+    mvc.perform(get("/api/v1/activities").param("categoryId", categoryId))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.items[0].categoryName").value("夜行路线"));
+    mvc.perform(get("/api/v1/activities").param("categoryId", "WEEKLY").param("title", "夜走测试"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    var updated = activities.get(source.id(), true);
+    input.remove("categoryId");
+    input.put("version", updated.version()).put("title", "旧客户端编辑");
+    mvc.perform(put(activityPath).header("Authorization", adminHeader).contentType("application/json")
+        .content(input.toString())).andExpect(status().isOk()).andExpect(jsonPath("$.categoryId").value(categoryId));
+    assertThat(copies.snapshot(activities.get(source.id(), true)).categoryId()).isEqualTo(categoryId);
+  }
+
+  @Test
   void incompleteActivityDraftStaysPrivateUntilScheduleIsCompleted() throws Exception {
     var start = OffsetDateTime.now().plusDays(12).withNano(0);
     var input = json.createObjectNode()

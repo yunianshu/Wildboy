@@ -11,6 +11,7 @@ import {
   watch,
   nextTick,
 } from "vue";
+import { defaultActivityCategories, legacyActivityCategory, loadActivityCategories } from "../activityCategories";
 import {
   useRoute,
   useRouter,
@@ -99,6 +100,8 @@ watch(id, () => {
 const fields = reactive({
     title: "",
     category: "WEEKLY" as ActivityInput["category"],
+    categoryId: undefined as string | undefined,
+    categoryName: undefined as string | undefined,
     coverUrl: "",
     galleryUrls: [] as string[],
     summary: "",
@@ -206,6 +209,7 @@ const previewActivity = computed<ActivityPreviewData>(() => {
     id: id.value || undefined,
     title: fields.title,
     category: fields.category,
+    categoryName: selectedCategoryName.value,
     coverUrl: fields.coverUrl,
     galleryUrls: fields.galleryUrls,
     summary: fields.summary,
@@ -281,6 +285,8 @@ function assign(data: Activity) {
   Object.assign(fields, {
     title: data.title,
     category: data.category,
+    categoryId: data.categoryId,
+    categoryName: data.categoryName,
     coverUrl: data.coverUrl,
     galleryUrls: [...(data.galleryUrls || [])],
     summary: data.summary,
@@ -348,6 +354,7 @@ function input(): ActivityInput {
   return {
     title: fields.title.trim(),
     category: fields.category,
+    ...(fields.categoryId ? { categoryId: fields.categoryId } : {}),
     coverUrl: fields.coverUrl.trim(),
     galleryUrls: [...fields.galleryUrls],
     summary: fields.summary.trim(),
@@ -696,7 +703,27 @@ onBeforeRouteUpdate(
     (await canLeaveContent()) &&
     (!dirty.value || (await askConfirm("修改尚未保存，确定切换活动吗？"))),
 );
+const activityCatalog = ref(defaultActivityCategories);
+const categoryCatalogReady = ref(false);
+const selectedCategoryId = computed({
+  get: () => fields.categoryId || fields.category,
+  set: (id: string) => {
+    fields.categoryId = id;
+    fields.category = legacyActivityCategory(id);
+    fields.categoryName = activityCatalog.value.find(item => item.id === id)?.name;
+  },
+});
+const selectedCategoryName = computed(() =>
+  (categoryCatalogReady.value ? activityCatalog.value.find(item => item.id === selectedCategoryId.value)?.name : undefined)
+  || fields.categoryName || categories[fields.category],
+);
+const categoryOptions = computed(() => activityCatalog.value.some(item => item.id === selectedCategoryId.value)
+  ? activityCatalog.value
+  : [...activityCatalog.value, { id: selectedCategoryId.value, name: selectedCategoryName.value, sortOrder: 0, version: 0 }]);
 onMounted(() => {
+  void loadActivityCategories().then(items => {
+    if (alive) { activityCatalog.value = items; categoryCatalogReady.value = true; }
+  }).catch(() => {});
   void load();
   window.addEventListener("beforeunload", beforeUnload);
 });
@@ -830,13 +857,13 @@ useForegroundRefresh(() => {
               <div class="field-row">
                 <label
                   >活动分类 <span class="required-mark">*</span
-                  ><select v-model="fields.category">
+                  ><select v-model="selectedCategoryId">
                     <option
-                      v-for="(label, key) in categories"
-                      :key="key"
-                      :value="key"
+                      v-for="item in categoryOptions"
+                      :key="item.id"
+                      :value="item.id"
                     >
-                      {{ label }}
+                      {{ item.name }}
                     </option></select
                   ><small class="field-error">{{
                     errors.category
@@ -1170,7 +1197,7 @@ useForegroundRefresh(() => {
               </div>
               <div class="preview-copy">
                 <p class="card-category">
-                  {{ categories[fields.category]
+                  {{ selectedCategoryName
                   }}<span>{{ previewDate }}</span>
                 </p>
                 <h3>{{ fields.title || "活动名称" }}</h3>

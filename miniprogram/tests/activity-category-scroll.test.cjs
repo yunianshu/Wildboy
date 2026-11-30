@@ -1,6 +1,6 @@
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), ts = require('typescript');
-let context, modules, definition, storage, requests, renders, queries, updates, nativeLeft, viewportWidth, contentWidth, queryFailure;
+let context, modules, definition, storage, requests, catalogRequests, catalogResponse, renders, queries, updates, nativeLeft, viewportWidth, contentWidth, queryFailure;
 const slots = { all:[0,52], WEEKLY:[60,80], DOMESTIC:[148,80], HOLIDAY:[236,80], LEISURE:[324,80] };
 function source(relative) {
  const filename=path.resolve(__dirname,'../src',relative);if(modules.has(filename))return modules.get(filename).exports;
@@ -10,7 +10,10 @@ function source(relative) {
   for(const [suffix,file] of [['/domain','domain'],['/filter-scroll','filter-scroll'],['/capsule-header','capsule-header']])if(request.endsWith(suffix))return source('utils/'+file+'.ts');
   if(request.endsWith('/page-motion'))return {enterPage(){}};if(request.endsWith('/tab-bar'))return {syncTabBar(){}};
   if(request.endsWith('/tab-swipe'))return {resetTabSwipe(){}};
-  if(request.endsWith('/api'))return {request:async url=>{requests.push(url);return {items:[],page:0,hasMore:false}},mediaUrl:x=>x};return {};
+  if(request.endsWith('/api'))return {request:async url=>{
+    if(url==='/activity-categories'){catalogRequests.push(url);return catalogResponse}
+    requests.push(url);return {items:[],page:0,hasMore:false}
+  },mediaUrl:x=>x};return {};
  };
  vm.runInContext(`(function(require,module,exports){${code}\n})`,context,{filename})(loader,module,module.exports);return module.exports;
 }
@@ -21,7 +24,7 @@ function measured(query,override){const slot=slots[query.selected];query.done(ov
 function positioned(){rendered();while(queries.length){measured(queries.shift());rendered()}}
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 const offsetUpdates=start=>updates.slice(start).filter(x=>'filterScrollLeft'in x).map(x=>x.filterScrollLeft);
-beforeEach(()=>{modules=new Map();storage='';requests=[];renders=[];queries=[];updates=[];nativeLeft=0;viewportWidth=358;contentWidth=404;queryFailure=false;
+beforeEach(()=>{modules=new Map();storage='';requests=[];catalogRequests=[];catalogResponse=null;renders=[];queries=[];updates=[];nativeLeft=0;viewportWidth=358;contentWidth=404;queryFailure=false;
  context=vm.createContext({Page:d=>{definition=d},wx:{getStorageSync:()=>storage,removeStorageSync(){storage=''},createSelectorQuery(){if(queryFailure)throw Error('native query unavailable');const q={in(){return q},select(s){if(s.startsWith('#activity-category-'))q.selected=s.slice('#activity-category-'.length);return q},boundingClientRect(){return q},scrollOffset(){throw Error('raw offset is not a visual-frame measurement')},exec(done){q.done=done;queries.push(q)}};return q}}})
 });
 test('measured 404px strip reverses through middle categories rather than staying at its 46px end',async()=>{
@@ -96,4 +99,14 @@ test('empty or unavailable queries do not move or fetch and positioning can reco
 });
 test('invalid category does not reposition or fetch',async()=>{
  const p=page();p.onShow();positioned();await settle();const count=requests.length,start=updates.length;for(const code of ['NOT_A_CATEGORY','LEISURE?x=1','__proto__'])p.select(event(code));positioned();assert.equal(p.data.selected,'');assert.deepEqual(offsetUpdates(start),[]);assert.equal(requests.length,count);
+});
+test('admin-configured labels and custom filters replace the built-in tabs',async()=>{
+ catalogResponse=[{id:'WEEKLY',name:'周末活动'},{id:'ac356474-b5a3-4278-88df-bd0cbd2cf431',name:'夜行路线'}];
+ const p=page();p.onShow();await settle();positioned();
+ assert.equal(catalogRequests.length,1);
+ assert.equal(p.data.categories.map(c=>c.name).join(','),'周末活动,夜行路线');
+ p.select(event(catalogResponse[1].id));positioned();await settle();
+ assert.ok(requests.at(-1).endsWith('&categoryId='+catalogResponse[1].id));
+ p.select(event('WEEKLY'));positioned();await settle();
+ assert.ok(requests.at(-1).endsWith('&categoryId=WEEKLY'));
 });

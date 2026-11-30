@@ -20,6 +20,8 @@ export interface BoardingPointLocation {
 export interface ActivityInput {
   title: string;
   category: Category;
+  categoryId?: string;
+  categoryName?: string;
   coverUrl: string;
   galleryUrls: string[];
   summary: string;

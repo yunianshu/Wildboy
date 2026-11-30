@@ -21,6 +21,8 @@ export interface AttendeeSummary {
   totalUsers: number;
 }
 export interface Activity {
+  categoryId?: string;
+  categoryName?: string;
   boardingPoints?: string[];
   navigationPoints?: NavigationPoint[];
   id: string;

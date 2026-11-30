@@ -13,8 +13,19 @@ import UiState from "../components/UiState.vue";
 import FormModal from "../components/FormModal.vue";
 import ActivityDetailPreview from "../components/ActivityDetailPreview.vue";
 import ActivityOrdersView from "./ActivityOrdersView.vue";
+import { defaultActivityCategories, loadActivityCategories } from "../activityCategories";
 import RosterView from "./RosterView.vue";
 const orderScope = ref<{ id: string; title: string } | null>(null);
+const catalog = ref(defaultActivityCategories);
+const categoryCatalogReady = ref(false);
+async function refreshCategories() {
+  try {
+    const first = !categoryCatalogReady.value;
+    catalog.value = await loadActivityCategories();
+    categoryCatalogReady.value = true;
+    if (first && category.value && Object.hasOwn(categories, category.value)) void load();
+  } catch { /* existing filters remain available when the catalog fails */ }
+}
 const orderDrawer = ref<InstanceType<typeof ActivityOrdersView>>();
 const rosterScope = ref<{ id: string; title: string } | null>(null);
 const previewTarget = ref<Activity | null>(null);
@@ -118,7 +129,7 @@ function restoreFilters() {
   const values = route?.query;
   if (!values) return;
   category.value =
-    typeof values.category === "string" && values.category in categories
+    typeof values.category === "string" && /^(?:WEEKLY|DOMESTIC|HOLIDAY|LEISURE|[a-f0-9-]{36})$/.test(values.category)
       ? values.category
       : "";
   status.value =
@@ -162,7 +173,7 @@ async function load(background = false) {
       page: String(page.value),
       size: "8",
     });
-    if (category.value) params.set("category", category.value);
+    if (category.value) params.set(categoryCatalogReady.value || !Object.hasOwn(categories, category.value) ? "categoryId" : "category", category.value);
     if (status.value) params.set("status", status.value);
     if (appliedQuery.value) params.set("title", appliedQuery.value);
     const data = await request<Page<Activity>>(`/admin/activities?${params}`, {
@@ -204,6 +215,7 @@ watch(page, () => {
   void load();
 });
 onMounted(() => {
+  void refreshCategories();
   if (route?.query.upcomingFull !== undefined) rememberFilters();
   void load();
 });
@@ -221,6 +233,7 @@ useForegroundRefresh(() => {
     <header class="page-heading">
       <h1>活动管理</h1>
       <div class="heading-actions">
+        <RouterLink class="secondary button" to="/activities/categories">活动分类</RouterLink>
         <RouterLink class="primary button" to="/activities/new">
           <AppIcon name="plus" :size="16" />新建活动
         </RouterLink>
@@ -246,8 +259,8 @@ useForegroundRefresh(() => {
       />
       <select v-model="category" aria-label="活动分类" @change="applyFilters">
         <option value="">全部分类</option>
-        <option v-for="(label, key) in categories" :key="key" :value="key">
-          {{ label }}
+        <option v-for="item in catalog" :key="item.id" :value="item.id">
+          {{ item.name }}
         </option>
       </select>
       <select v-model="status" aria-label="活动状态" @change="applyFilters">
@@ -324,7 +337,7 @@ useForegroundRefresh(() => {
                 <p class="activity-location">{{ item.location }}</p>
               </div>
             </td>
-            <td data-label="分类">{{ categories[item.category] }}</td>
+            <td data-label="分类">{{ item.categoryName || categories[item.category] }}</td>
             <td data-label="出发时间" class="activity-date">
               {{ displayDate(item.startAt, true) }}
             </td>

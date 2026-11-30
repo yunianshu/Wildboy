@@ -2,7 +2,6 @@ import { request, mediaUrl } from "../../utils/api";
 import { Activity, PageResult } from "../../utils/models";
 import {
   categories,
-  validCategory,
   activityView,
   mergeUnique,
   RequestEpoch,
@@ -32,7 +31,8 @@ Page({
   data: {
     pageMotionClass: "",
     topInset: 48,
-    categories,
+    categories: categories as { code: string; name: string }[],
+    categoryCatalogReady: false,
     selected: "",
     searchOpen: false,
     searchInput: "",
@@ -50,6 +50,7 @@ Page({
   _loaded: false,
   _searchTimer: null as ReturnType<typeof setTimeout> | null,
   filterEpoch: 0,
+  categoryEpoch: 0,
   filterActive: true,
   onLoad() {
     const layout = measureCapsuleHeader();
@@ -63,7 +64,7 @@ Page({
     if (category) {
       this._loaded = false;
       wx.removeStorageSync("wildboy-category");
-      const selected = validCategory(category) ? category : "";
+      const selected = this.data.categories.some(c => c.code === category) ? category : "";
       this.filterEpoch++;
       // Consume the stored selection before measuring so the strip frames the
       // restored category, not the one rendered before hiding.
@@ -72,17 +73,35 @@ Page({
       this.revealSelectedFilter();
     }
     if (!this._loaded) void this.load(true);
+    void this.loadCategoryCatalog();
+  },
+  async loadCategoryCatalog() {
+    const generation = ++this.categoryEpoch;
+    try {
+      const entries = await request<{ id: string; name: string }[]>("/activity-categories");
+      if (generation !== this.categoryEpoch || !this.filterActive || !Array.isArray(entries) || !entries.length) return;
+      const catalog = entries.filter(c => c && safeId(c.id) && typeof c.name === "string" && c.name.trim())
+        .map(c => ({ code: c.id, name: c.name }));
+      if (!catalog.length) return;
+      const first = !this.data.categoryCatalogReady;
+      const selected = this.data.selected;
+      const changed = JSON.stringify(catalog) !== JSON.stringify(this.data.categories.map(({ code, name }) => ({ code, name })));
+      this.setData({ categories: catalog, categoryCatalogReady: true }, changed ? () => this.revealSelectedFilter() : undefined);
+      if (first && selected) void this.load(true);
+    } catch (_) { /* built-in tabs stay available for older APIs or an offline request */ }
   },
   onHide() {
     this.closeSearch();
     resetTabSwipe(this);
     this.filterActive = false;
+    this.categoryEpoch++;
     this.filterEpoch++;
   },
   onUnload() {
     this.cancelSearchTimer();
     resetTabSwipe(this);
     this.filterActive = false;
+    this.categoryEpoch++;
     this.filterEpoch++;
     epoch.invalidate();
   },
@@ -102,7 +121,7 @@ Page({
   select(e: WechatMiniprogram.TouchEvent) {
     if (!this.filterActive) return;
     const v = (e.currentTarget.dataset.code as string) || "";
-    if (v !== "" && !validCategory(v)) return;
+    if (v !== "" && !this.data.categories.some(c => c.code === v)) return;
     if (v === this.data.selected && !this.data.searchTitle) {
       if (this.data.searchInput) this.setData({ searchInput: "" });
       // Re-tapping the active category only re-frames the strip; no refetch.
@@ -223,7 +242,7 @@ Page({
     });
     try {
       const p = await request<PageResult<Activity>>(
-        `/activities?page=${reset ? 0 : this.data.page + 1}&size=10${this.data.selected ? "&category=" + this.data.selected : ""}${this.data.searchTitle ? "&title=" + encodeURIComponent(this.data.searchTitle) : ""}`,
+        `/activities?page=${reset ? 0 : this.data.page + 1}&size=10${this.data.selected ? (this.data.categoryCatalogReady ? "&categoryId=" : "&category=") + encodeURIComponent(this.data.selected) : ""}${this.data.searchTitle ? "&title=" + encodeURIComponent(this.data.searchTitle) : ""}`,
       );
       if (epoch.valid(n)) {
         this._loaded = true;

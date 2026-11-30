@@ -17,6 +17,7 @@ export interface ActivityPreviewData {
   id?: string;
   title: string;
   category: Category;
+  categoryName?: string;
   coverUrl: string;
   galleryUrls: string[];
   summary: string;
@@ -66,7 +67,7 @@ const deadlineText = computed(() =>
 );
 
 const categoryName = computed(
-  () => categories[props.activity.category] || "活动",
+  () => props.activity.categoryName || categories[props.activity.category] || "活动",
 );
 
 const priceLabel = computed(() => {
