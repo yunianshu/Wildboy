@@ -34,7 +34,8 @@ public final class ShopModels {
       String status,
       long version,
       OffsetDateTime createdAt,
-      OffsetDateTime updatedAt) {}
+      OffsetDateTime updatedAt,
+      List<String> sizes, List<String> colors, List<String> galleryUrls) {}
 
   public record ProductInput(
       @NotBlank @Size(max = 120) String name,
@@ -45,7 +46,14 @@ public final class ShopModels {
       @Min(1) @Max(100000000) @JsonDeserialize(using = StrictIntegerDeserializer.class) Integer originalPriceCents,
       @Min(0) @Max(1000000) @JsonDeserialize(using = StrictIntegerDeserializer.class) int stock,
       @NotNull ProductStatus status,
-      Long version) {
+      Long version,
+      @Size(max = 5) List<@NotBlank @Size(max = 3) String> sizes,
+      @Size(max = 20) List<@NotBlank @Size(max = 32) String> colors,
+      @Size(max = 8) List<@NotBlank @Size(max = 2048) String> galleryUrls) {
+    public ProductInput(String name, String description, String imageUrl, String categoryId, int priceCents,
+        Integer originalPriceCents, int stock, ProductStatus status, Long version) {
+      this(name, description, imageUrl, categoryId, priceCents, originalPriceCents, stock, status, version, null, null, null);
+    }
     // Legacy shape used by demo seeding: no category, strikethrough price defaults to the price.
     public ProductInput(String name, String description, String imageUrl, int priceCents,
         int stock, ProductStatus status, Long version) {
@@ -54,7 +62,10 @@ public final class ShopModels {
   }
 
   public record OrderItemInput(
-      @NotBlank String productId, @Min(1) @Max(99) int quantity) {}
+      @NotBlank String productId, @Min(1) @Max(99) int quantity,
+      @Size(max = 3) String size, @Size(max = 32) String color) {
+    public OrderItemInput(String productId, int quantity) { this(productId, quantity, null, null); }
+  }
 
   public record OrderInput(
       @NotEmpty List<@Valid OrderItemInput> items,
@@ -83,7 +94,12 @@ public final class ShopModels {
       int priceCents,
       int quantity,
       int originalPriceCents,
-      String tierName) {}
+      String tierName, String size, String color) {
+    public OrderItem(String id, String productId, String productName, String imageUrl,
+        int priceCents, int quantity, int originalPriceCents, String tierName) {
+      this(id, productId, productName, imageUrl, priceCents, quantity, originalPriceCents, tierName, null, null);
+    }
+  }
 
   public record Order(
       String id,

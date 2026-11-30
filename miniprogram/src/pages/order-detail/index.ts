@@ -245,6 +245,8 @@ Page({
       items: (order.items || []).map((item) => ({
         id: item.id,
         productName: item.productName,
+        size: item.size,
+        color: item.color,
         productId: item.productId,
         imageUrl: mediaUrl(item.imageUrl || ""),
         quantityText: `× ${item.quantity}`,

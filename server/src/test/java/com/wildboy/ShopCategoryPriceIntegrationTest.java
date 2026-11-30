@@ -205,6 +205,57 @@ class ShopCategoryPriceIntegrationTest {
     assertThat(shop.product(p.id(),true).stock()).isEqualTo(8);
   }
 
+  @Test void optionsAndGalleryAreOptionalCompatibleAndOrdersKeepTheirSelectedValues() throws Exception {
+    var p = create(100, 500, null, "ON_SALE");
+    assertThat(p.sizes()).isEmpty(); assertThat(p.colors()).isEmpty(); assertThat(p.galleryUrls()).isEmpty();
+    var bad = productBody(100, 500, null, p.version(), "ON_SALE");
+    bad.put("sizes", List.of("XS"));
+    edit(p, bad).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PRODUCT_OPTIONS"));
+    bad = productBody(100, 500, null, p.version(), "ON_SALE");
+    bad.put("galleryUrls", List.of("javascript:alert(1)"));
+    edit(p, bad).andExpect(status().isBadRequest());
+    var update = productBody(100, 500, null, p.version(), "ON_SALE");
+    update.put("sizes", List.of("XL", "S")); update.put("colors", List.of(" 沙色 ", "黑色", "沙色"));
+    update.put("galleryUrls", List.of("/assets/equipment.jpg", "https://example.com/front.jpg", "https://example.com/back.jpg"));
+    edit(p, update).andExpect(status().isOk());
+    var product = shop.product(p.id(), true);
+    assertThat(product.sizes()).containsExactly("S", "XL");
+    assertThat(product.colors()).containsExactly("沙色", "黑色");
+    assertThat(product.galleryUrls()).containsExactly("https://example.com/front.jpg", "https://example.com/back.jpg");
+    edit(product, productBody(100, 500, null, product.version(), "ON_SALE")).andExpect(status().isOk());
+    mvc.perform(get("/api/v1/shop/products/" + p.id())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.imageUrl").value("/assets/equipment.jpg")).andExpect(jsonPath("$.galleryUrls.length()").value(2))
+        .andExpect(jsonPath("$.sizes[1]").value("XL")).andExpect(jsonPath("$.colors[0]").value("沙色"));
+    var first = new ShopModels.OrderItemInput(p.id(), 2, "S", "沙色");
+    var second = new ShopModels.OrderItemInput(p.id(), 1, "XL", "黑色");
+    var missing = new ShopModels.OrderItemInput(p.id(), 2);
+    var stale = new ShopModels.OrderItemInput(p.id(), 2, "M", "沙色");
+    for (var item : List.of(missing, stale)) {
+      assertThatThrownBy(() -> shop.createOrder(owner.id(), variantOrder(List.of(item))))
+          .isInstanceOf(ApiException.class).hasMessageContaining("规格");
+      assertThat(shop.product(p.id(), true).stock()).isEqualTo(10);
+    }
+    var order = shop.createOrder(owner.id(), variantOrder(List.of(first, second)));
+    assertThat(order.totalCents()).isEqualTo(300);
+    assertThat(order.items()).extracting(ShopModels.OrderItem::size, ShopModels.OrderItem::color, ShopModels.OrderItem::quantity)
+        .containsExactlyInAnyOrder(tuple("S", "沙色", 2), tuple("XL", "黑色", 1));
+    assertThat(shop.product(p.id(), true).stock()).isEqualTo(7);
+    var after = shop.product(p.id(), true);
+    var clear = productBody(100, 500, null, after.version(), "ON_SALE"); clear.put("stock", 7);
+    clear.put("sizes", List.of()); clear.put("colors", List.of()); clear.put("galleryUrls", List.of());
+    edit(after, clear).andExpect(status().isOk()).andExpect(jsonPath("$.galleryUrls.length()").value(0));
+    assertThat(shop.createOrder(owner.id(), variantOrder(List.of(second, first))).id()).isEqualTo(order.id());
+    var changed = new ShopModels.OrderItemInput(p.id(), 2, "S", "黑色");
+    assertThatThrownBy(() -> shop.createOrder(owner.id(), variantOrder(List.of(changed, second))))
+        .isInstanceOf(ApiException.class).hasMessageContaining("订单内容已改变");
+    shop.cancelOrder(order.id(), owner.id()); shop.cancelOrder(order.id(), owner.id());
+    assertThat(shop.product(p.id(), true).stock()).isEqualTo(10);
+  }
+
+  private ShopModels.OrderInput variantOrder(List<ShopModels.OrderItemInput> items) {
+    return new ShopModels.OrderInput(items, "QA buyer", "13800000000", "Synthetic street", 1L, 1L, "variant-test-request");
+  }
+
   @Test void categoryAuditFailureRollsBackNameVersionAndVisibleProductLabel() throws Exception {
     var c=category("Gear",1);var p=create(100,100,c.id(),"ON_SALE");
     db.execute("CREATE FUNCTION fail_category_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='PRODUCT_CATEGORY_EDIT' THEN RAISE EXCEPTION 'synthetic rollback'; END IF; RETURN NEW; END $$");

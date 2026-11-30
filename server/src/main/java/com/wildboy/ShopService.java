@@ -14,6 +14,7 @@ import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -76,7 +77,8 @@ public class ShopService {
               r.getString("status"),
               r.getLong("version"),
               r.getObject("created_at", OffsetDateTime.class),
-              r.getObject("updated_at", OffsetDateTime.class));
+              r.getObject("updated_at", OffsetDateTime.class),
+              readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"));
 
   private final RowMapper<Order> orderMapper =
       (r, n) ->
@@ -155,6 +157,41 @@ public class ShopService {
       throw new ApiException(400, "INVALID_STOCK", "商品库存超出范围");
   }
 
+  private static final List<String> SIZE_OPTIONS = List.of("S", "M", "L", "XL", "XXL");
+
+  private static List<String> readOptions(ResultSet row, String field) throws SQLException {
+    var array = row.getArray(field);
+    try { return List.of((String[]) array.getArray()); } finally { array.free(); }
+  }
+
+  private static SqlArrayValue asArray(List<String> values) {
+    return new SqlArrayValue("text", values.toArray());
+  }
+
+  private List<String> options(List<String> input, List<String> current, int maxCount, int maxSize) {
+    if (input == null) return current;
+    if (input.size() > maxCount) throw new ApiException(400, "INVALID_PRODUCT_OPTIONS", "商品选项太多");
+    var result = new LinkedHashSet<String>();
+    for (String value : input) {
+      if (value == null || value.isBlank() || value.strip().length() > maxSize || value.codePoints().anyMatch(Character::isISOControl))
+        throw new ApiException(400, "INVALID_PRODUCT_OPTIONS", "商品选项格式不正确");
+      result.add(value.strip());
+    }
+    return List.copyOf(result);
+  }
+
+  private List<String> sizes(ProductInput input, List<String> current) {
+    var chosen = options(input.sizes(), current, 5, 3);
+    if (!SIZE_OPTIONS.containsAll(chosen)) throw new ApiException(400, "INVALID_PRODUCT_OPTIONS", "规格只能选择 S、M、L、XL、XXL");
+    return SIZE_OPTIONS.stream().filter(chosen::contains).toList();
+  }
+
+  private List<String> gallery(ProductInput input, List<String> current) {
+    var urls = options(input.galleryUrls(), current, 8, 2048);
+    urls.forEach(activities::validateUrl);
+    return urls.stream().filter(url -> !url.equals(input.imageUrl())).toList();
+  }
+
   // A blank category on create means the default bucket; on edit it keeps the current one.
   private String categoryId(ProductInput input, Product current) {
     String id =
@@ -172,8 +209,8 @@ public class ShopService {
     int originalPrice =
         input.originalPriceCents() == null ? input.priceCents() : input.originalPriceCents();
     db.update(
-        "INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status)"
-            + " VALUES(?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status,sizes,colors,gallery_urls)"
+            + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         id,
         input.name().strip(),
         input.description(),
@@ -182,7 +219,8 @@ public class ShopService {
         input.priceCents(),
         originalPrice,
         input.stock(),
-        input.status().name());
+        input.status().name(),
+        asArray(sizes(input, List.of())), asArray(options(input.colors(), List.of(), 20, 32)), asArray(gallery(input, List.of())));
     activities.audit(actor, id, "PRODUCT_CREATE");
     return product(id, true);
   }
@@ -203,7 +241,7 @@ public class ShopService {
             ? Math.max(current.originalPriceCents(), input.priceCents())
             : input.originalPriceCents();
     db.update(
-        "UPDATE product SET name=?,description=?,image_url=?,category_id=?,price_cents=?,original_price_cents=?,stock=?,status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE product SET name=?,description=?,image_url=?,category_id=?,price_cents=?,original_price_cents=?,stock=?,status=?,sizes=?,colors=?,gallery_urls=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
         input.name().strip(),
         input.description(),
         input.imageUrl(),
@@ -212,6 +250,7 @@ public class ShopService {
         originalPrice,
         input.stock(),
         input.status().name(),
+        asArray(sizes(input, current.sizes())), asArray(options(input.colors(), current.colors(), 20, 32)), asArray(gallery(input, current.galleryUrls())),
         id);
     activities.audit(actor, id, "PRODUCT_EDIT");
     return product(id, true);
@@ -230,7 +269,7 @@ public class ShopService {
                     r.getInt("price_cents"),
                     r.getInt("quantity"),
                     r.getInt("original_price_cents"),
-                    r.getString("membership_tier_name")),
+                    r.getString("membership_tier_name"), r.getString("product_size"), r.getString("product_color")),
             order.id());
     return new Order(
         order.id(),
@@ -345,19 +384,22 @@ public class ShopService {
     if (address.length() < 5 || address.length() > 300)
       throw new ApiException(400, "INVALID_ADDRESS", "请填写完整收货地址");
     var quantities = new LinkedHashMap<String, Integer>();
+    var lines = new TreeMap<Selection, Integer>(Comparator.comparing(Selection::productId)
+        .thenComparing(Selection::size).thenComparing(Selection::color));
     for (OrderItemInput item : input.items()) {
       if (item == null || item.productId() == null || item.quantity() < 1 || item.quantity() > 99)
         throw new ApiException(400, "INVALID_ORDER_ITEM", "商品数量无效");
       int quantity = quantities.getOrDefault(item.productId(), 0) + item.quantity();
       if (quantity > 99) throw new ApiException(400, "INVALID_ORDER_ITEM", "单种商品最多购买 99 件");
       quantities.put(item.productId(), quantity);
+      lines.merge(new Selection(item.productId(), choice(item.size()), choice(item.color())), item.quantity(), Integer::sum);
     }
     // A per-owner lock serializes retries and the pending-order limit, including concurrent requests.
     db.queryForObject("SELECT id FROM app_user WHERE id=? FOR NO KEY UPDATE", String.class, userId);
     String requestId = input.requestId();
     if (requestId != null && (!requestId.matches("[A-Za-z0-9_-]{8,80}")))
       throw new ApiException(400, "INVALID_REQUEST_ID", "下单请求号格式无效");
-    String fingerprint = fingerprint(quantities, recipient, phone, address, input);
+    String fingerprint = fingerprint(quantities, lines, recipient, phone, address, input);
     if (requestId != null) {
       var previous = db.query("SELECT * FROM shop_order WHERE user_id=? AND request_id=?", orderMapper, userId, requestId);
       if (!previous.isEmpty()) {
@@ -383,6 +425,11 @@ public class ShopService {
       if (product.stock() < quantity)
         throw ApiException.conflict("INSUFFICIENT_STOCK", "商品库存不足，请调整数量后重试");
       products.put(productId, product);
+    }
+    for (var selection : lines.keySet()) {
+      var product = products.get(selection.productId());
+      validateSelection(product.sizes(), selection.size(), "规格");
+      validateSelection(product.colors(), selection.color(), "颜色");
     }
     long total = 0, originalTotal = 0;
     var prices = new HashMap<String, MembershipModels.Pricing>();
@@ -410,11 +457,13 @@ public class ShopService {
         requestId,
         fingerprint,
         (int) originalTotal);
-    for (String productId : productIds) {
+    for (var line : lines.entrySet()) {
+      Selection selection = line.getKey();
+      String productId = selection.productId();
       Product product = products.get(productId);
-      int quantity = quantities.get(productId);
+      int quantity = line.getValue();
       db.update(
-          "INSERT INTO shop_order_item(id,order_id,product_id,product_name,image_url,price_cents,quantity,original_price_cents,membership_tier_id,membership_tier_name,membership_tier_version,pricing_mode,pricing_value) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO shop_order_item(id,order_id,product_id,product_name,image_url,price_cents,quantity,original_price_cents,membership_tier_id,membership_tier_name,membership_tier_version,pricing_mode,pricing_value,product_size,product_color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           UUID.randomUUID().toString(),
           id,
           productId,
@@ -427,7 +476,11 @@ public class ShopService {
           prices.get(productId).tierName(),
           prices.get(productId).tierVersion(),
           prices.get(productId).pricingMode(),
-          prices.get(productId).pricingValue());
+          prices.get(productId).pricingValue(),
+          selection.size().isEmpty() ? null : selection.size(), selection.color().isEmpty() ? null : selection.color());
+    }
+    for (String productId : productIds) {
+      int quantity = quantities.get(productId);
       db.update("UPDATE product SET stock=stock-?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?", quantity, productId);
     }
     legal.accept(userId, input.privacyVersion(), input.termsVersion(), "ORDER");
@@ -435,13 +488,25 @@ public class ShopService {
     return order(id, userId, false);
   }
 
-  private String fingerprint(Map<String, Integer> quantities, String recipient, String phone,
+  private record Selection(String productId, String size, String color) {}
+  private static String choice(String value) { return value == null ? "" : value.strip(); }
+  private static void validateSelection(List<String> options, String selected, String label) {
+    if (options.isEmpty() ? !selected.isEmpty() : !options.contains(selected))
+      throw ApiException.conflict("INVALID_PRODUCT_SELECTION", "商品" + label + "未选或已变更，请返回详情重新选择");
+  }
+
+  private String fingerprint(Map<String, Integer> quantities, Map<Selection, Integer> lines, String recipient, String phone,
       String address, OrderInput input) {
     try {
       // Length-prefixed fields avoid delimiter collisions and do not retain extra address copies.
       var fields = new ArrayList<String>();
       new TreeMap<>(quantities).forEach((id, quantity) -> { fields.add(id); fields.add(quantity.toString()); });
       fields.addAll(List.of(recipient, phone, address, String.valueOf(input.privacyVersion()), String.valueOf(input.termsVersion())));
+      // Preserve fingerprints of orders created by older clients without options.
+      if (lines.keySet().stream().anyMatch(line -> !line.size().isEmpty() || !line.color().isEmpty())) {
+        fields.add("product-options-v1");
+        lines.forEach((line, quantity) -> fields.addAll(List.of(line.productId(), line.size(), line.color(), quantity.toString())));
+      }
       StringBuilder canonical = new StringBuilder();
       fields.forEach(value -> canonical.append(value.length()).append(':').append(value));
       return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));

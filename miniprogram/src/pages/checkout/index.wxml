@@ -13,6 +13,7 @@
       <view wx:if="{{order.originalTotalCents > order.totalCents}}" class="muted">优惠前 {{orderOriginalTotalText}}</view>
       <view class="muted">{{order.recipientName}} · {{order.phone}}</view>
       <view class="muted">{{order.address}}</view>
+      <block wx:for="{{order.items}}" wx:key="id"><view wx:if="{{item.size || item.color}}" class="muted">{{item.productName}} · {{item.size}}{{item.size && item.color ? ' / ' : ''}}{{item.color}} × {{item.quantity}}</view></block>
     </view>
     <view wx:if="{{order.status === 'PENDING_PAYMENT' && orderDeadlineText}}" class="notice">付款截止 {{orderDeadlineText}}，超时后核实关单并释放库存。</view>
     <view wx:if="{{order.reconciliationRequired}}" class="notice">支付状态待核对，库存暂时保留。请勿重复下单。</view>
@@ -26,7 +27,7 @@
   </block>
   <block wx:elif="{{product}}">
     <view class="title">确认订单</view>
-    <view class="order-product"><image src="{{product.imageUrl}}" mode="aspectFill" /><view class="order-product-info"><view class="product-name">{{product.name}}</view><view class="action-row">
+    <view class="order-product"><image src="{{product.imageUrl}}" mode="aspectFill" /><view class="order-product-info"><view class="product-name">{{product.name}}</view><view wx:if="{{size || color}}" class="muted">{{size}}{{size && color ? ' / ' : ''}}{{color}}</view><view class="action-row">
       <button class="secondary" size="mini" data-delta="-1" bindtap="changeQuantity" disabled="{{busy || quantity <= 1 || recoveringOrder || !!recoveryError}}" aria-label="减少数量">减少</button>
       <text>数量 × {{quantity}}</text>
       <button class="secondary" size="mini" data-delta="1" bindtap="changeQuantity" disabled="{{busy || quantity >= product.stock || quantity >= 99 || recoveringOrder || !!recoveryError}}" aria-label="增加数量">增加</button>

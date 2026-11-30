@@ -360,6 +360,47 @@ describe("activity content blocks", () => {
 });
 
 describe("image upload guard", () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const file = (name: string) => new File([png], name, { type: "image/png" });
+
+  it("opens the file picker and inserts the uploaded picture in the simplified product editor", async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ url: "/assets/story.png" }) });
+    vi.stubGlobal("fetch", fetch);
+    const w = await mountEditor({ path: undefined });
+    instances[0].ready();
+    await w.vm.$nextTick();
+    const editable = document.createElement("pre");
+    editable.className = "vditor-sv";
+    w.get(".md-canvas").element.append(editable);
+    instances[0].getCurrentMode = () => "sv";
+    instances[0].focus = () => {};
+    instances[0].insertMD = (markdown: string) => { instances[0].value += markdown; };
+
+    const input = w.get<HTMLInputElement>('input[type="file"]');
+    const picker = vi.spyOn(input.element, "click").mockImplementation(() => {});
+    await w.get(".editor-upload-action button").trigger("click");
+    expect(picker).toHaveBeenCalledOnce();
+    Object.defineProperty(input.element, "files", { value: [file("story.png")] });
+    await input.trigger("change");
+    await vi.waitFor(() => expect(instances[0].value).toContain("](/assets/story.png)"));
+    expect(fetch.mock.calls.some(([url]) => url === "/api/v1/admin/media")).toBe(true);
+    w.unmount();
+  });
+
+  it("uploads selected gallery files in order and enables multi-select only when configured", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ url: "/assets/first.png" }) })
+      .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ url: "/assets/second.png" }) });
+    vi.stubGlobal("fetch", fetch);
+    const w = mount(ImageUpload, { props: { maxFiles: 2, category: "SHOP" } });
+    const input = w.get('input[type="file"]');
+    expect(input.attributes("multiple")).toBeDefined();
+    Object.defineProperty(input.element, "files", { value: [file("first.png"), file("second.png")] });
+    await input.trigger("change");
+    await vi.waitFor(() => expect(w.emitted("uploaded")).toEqual([["/assets/first.png"], ["/assets/second.png"]]));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    w.unmount();
+  });
   it("uploads a dropped image through the same media endpoint as the picker", async () => {
     const fetch = vi.fn().mockResolvedValue({
       ok: true,

@@ -30,7 +30,7 @@
       <ui-state wx:elif="{{!items.length}}" kind="empty">当前分类暂无订单</ui-state>
       <view class="order-card" hover-class="card-pressed" aria-role="button" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="openDetail">
         <view class="order-head"><text class="badge {{item.status === 'CANCELLED' ? 'cancelled' : ''}}">{{item.statusText}}</text><text class="muted small">{{item.dateText}}</text></view>
-        <view class="order-line" wx:for="{{item.items}}" wx:for-item="product" wx:key="id"><view class="product-name">{{product.productName}}<text wx:if="{{product.tierName}}" class="muted small"> · {{product.tierName}}会员价</text></view><view class="muted small">x {{product.quantity}}</view></view>
+        <view class="order-line" wx:for="{{item.items}}" wx:for-item="product" wx:key="id"><view class="product-name">{{product.productName}}<text wx:if="{{product.size || product.color}}" class="muted small"> · {{product.size}}{{product.size && product.color ? ' / ' : ''}}{{product.color}}</text><text wx:if="{{product.tierName}}" class="muted small"> · {{product.tierName}}会员价</text></view><view class="muted small">x {{product.quantity}}</view></view>
         <view wx:if="{{item.originalTotalCents > item.totalCents}}" class="muted small">优惠前 {{item.originalTotalText}}</view>
         <view class="order-total"><text>合计</text><text class="amount-strong">{{item.totalText}}</text></view>
         <view wx:if="{{item.status === 'PENDING_PAYMENT' && item.deadlineText}}" class="muted small">付款截止 {{item.deadlineText}}</view>

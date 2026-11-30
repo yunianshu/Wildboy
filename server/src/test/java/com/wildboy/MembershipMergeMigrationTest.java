@@ -105,8 +105,15 @@ class MembershipMergeMigrationTest {
       assertThat(previousRelease.migrate().migrationsExecuted).isEqualTo(1);
       var beforeCategories = Flyway.configure().dataSource(source).target("43.2").load();
       assertThat(beforeCategories.migrate().migrationsExecuted).isEqualTo(1);
+      var beforeEarlyBird = Flyway.configure().dataSource(source).target("43.3").load();
+      assertThat(beforeEarlyBird.migrate().migrationsExecuted).isEqualTo(1);
+      var beforeProductOptions = Flyway.configure().dataSource(source).target("44").load();
+      assertThat(beforeProductOptions.migrate().migrationsExecuted).isEqualTo(1);
       var latest = Flyway.configure().dataSource(source).load();
-      assertThat(latest.migrate().migrationsExecuted).isEqualTo(2);
+      assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+      assertThat(db.queryForObject("SELECT cardinality(sizes)+cardinality(colors)+cardinality(gallery_urls) FROM product WHERE id='gear'", Integer.class)).isZero();
+      assertThat(db.queryForMap("SELECT product_size, product_color FROM shop_order_item WHERE id='item'"))
+          .containsEntry("product_size", null).containsEntry("product_color", null);
       assertThat(db.queryForList("SELECT id FROM activity_category ORDER BY sort_order", String.class))
           .containsExactly("WEEKLY", "DOMESTIC", "HOLIDAY", "LEISURE");
       assertThat(db.queryForList("SELECT COALESCE(category_id,category) FROM activity ORDER BY id", String.class))

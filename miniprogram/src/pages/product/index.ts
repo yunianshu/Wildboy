@@ -2,6 +2,7 @@ import { loadContent, ContentBlock } from "../../utils/content";
 import type { MarkdownNode } from "../../utils/articles";
 import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
 import { Product } from "../../utils/models";
+import { selectionError } from "../../utils/product-options";
 import { message, safeId, RequestEpoch } from "../../utils/domain";
 import { priceText, originalPriceText } from "../../utils/product-prices";
 import { ShopQuote, validShopQuote } from "../../utils/membership";
@@ -13,6 +14,7 @@ Page({
   _contentGeneration: 0,
   _quoteGeneration: 0,
   _visible: true,
+  _returnFromCheckout: false,
   _quoteTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   data: {
     pageMotionClass: "",
@@ -21,6 +23,10 @@ Page({
     contentNodes: [] as MarkdownNode[],
     contentError: "",
     product: null as Product | null,
+    gallery: [] as string[],
+    galleryIndex: 0,
+    selectedSize: "",
+    selectedColor: "",
     priceText: "",
     originalPriceText: "",
     totalText: "",
@@ -38,7 +44,8 @@ Page({
     enterPage(this);
     this._visible = true;
     this.setData({ loggedIn: hasSession() });
-    if (this.data.product) void this.refreshQuote();
+    if (this._returnFromCheckout) { this._returnFromCheckout = false; void this.load(); }
+    else if (this.data.product) void this.refreshQuote();
   },
   onLoad(options: Record<string, string>) {
     const id = safeId(options.id);
@@ -88,7 +95,11 @@ Page({
       const product = await request<Product>(`/shop/products/${this.data.id}`);
       if (epoch.valid(current)) {
         this.setData({
-          product: { ...product, imageUrl: mediaUrl(product.imageUrl) },
+          product: { ...product, sizes: product.sizes || [], colors: product.colors || [], imageUrl: mediaUrl(product.imageUrl) },
+          gallery: [...new Set([product.imageUrl, ...(product.galleryUrls || [])].filter(Boolean).map(mediaUrl))],
+          galleryIndex: 0,
+          selectedSize: product.sizes?.includes(this.data.selectedSize) ? this.data.selectedSize : "",
+          selectedColor: product.colors?.includes(this.data.selectedColor) ? this.data.selectedColor : "",
           // Quantity math uses the current price only; the higher original is display-only.
           priceText: priceText(product.priceCents),
           originalPriceText: originalPriceText(
@@ -140,9 +151,18 @@ Page({
     this.clearQuote();
     this._quoteTimer = setTimeout(() => void this.refreshQuote(), 250);
   },
-  previewImage() {
-    const url = this.data.product?.imageUrl;
-    if (url) wx.previewImage({ urls: [url] });
+  changeGallery(event: WechatMiniprogram.SwiperChange) {
+    this.setData({ galleryIndex: event.detail.current });
+  },
+  previewImage(event: WechatMiniprogram.TouchEvent) {
+    const urls = this.data.gallery;
+    const index = Number(event.currentTarget.dataset.index || 0);
+    if (urls[index]) wx.previewImage({ current: urls[index], urls });
+  },
+  selectOption(event: WechatMiniprogram.TouchEvent) {
+    const { kind, value } = event.currentTarget.dataset;
+    if (kind === "size" && this.data.product?.sizes?.includes(value)) this.setData({ selectedSize: value });
+    if (kind === "color" && this.data.product?.colors?.includes(value)) this.setData({ selectedColor: value });
   },
   onShareAppMessage() {
     return {
@@ -152,9 +172,13 @@ Page({
     };
   },
   buy() {
-    if (this.data.product?.stock)
-      wx.navigateTo({
-        url: `/pages/checkout/index?id=${this.data.id}&quantity=${this.data.quantity}`,
-      });
+    const { product, selectedSize, selectedColor, id, quantity } = this.data;
+    if (!product?.stock) return;
+    const error = selectionError(product, selectedSize, selectedColor);
+    if (error) { wx.showToast({ title: error, icon: "none" }); return; }
+    const options = (selectedSize ? "&size=" + encodeURIComponent(selectedSize) : "")
+      + (selectedColor ? "&color=" + encodeURIComponent(selectedColor) : "");
+    wx.navigateTo({ url: "/pages/checkout/index?id=" + id + "&quantity=" + quantity + options,
+      success: () => { this._returnFromCheckout = true; } });
   },
 });

@@ -27,6 +27,7 @@ import {
   LegalCurrent,
 } from "../../utils/legal";
 
+import { checkoutProductKey, parseProductChoice, selectionError } from "../../utils/product-options";
 import { ShopQuote, validShopQuote } from "../../utils/membership";
 const quoteEpoch = new RequestEpoch();
 const epoch = new RequestEpoch();
@@ -41,6 +42,8 @@ Page({
     id: "",
     session: -1,
     quantity: 1,
+    size: "",
+    color: "",
     product: null as Product | null,
     totalText: "",
     originalTotalText: "",
@@ -80,7 +83,7 @@ Page({
       ? Math.min(99, Math.max(1, parsed))
       : 1;
     this._hadSession = hasSession();
-    this.setData({ id, quantity, session: sessionVersion() });
+    this.setData({ id, quantity, size: parseProductChoice(options.size, 3), color: parseProductChoice(options.color, 32), session: sessionVersion() });
     if (!id) this.setData({ loading: false, error: "商品链接无效" });
   },
   _showGeneration: 0,
@@ -151,6 +154,8 @@ Page({
         currentLegal(),
       ]);
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
+      const invalid = selectionError(product, this.data.size, this.data.color);
+      if (invalid) { this.setData({ product: null, error: invalid + "，请返回商品详情重新选择" }); return; }
       if (this.data.quantity > product.stock) {
         this.setData({
           error: "购买数量超过当前库存；如之前已提交，请先核对我的订单",
@@ -177,10 +182,11 @@ Page({
   },
   async recoverIntent(current: () => boolean): Promise<boolean> {
     if (!hasSession()) return false;
-    const { id, quantity } = this.data;
+    const { id, quantity, size, color } = this.data;
+    const intentProduct = checkoutProductKey(id, size, color);
     const user = await getCurrentUser();
     if (!current()) return false;
-    const key = pendingCheckoutRequestId(user.id, id, quantity);
+    const key = pendingCheckoutRequestId(user.id, intentProduct, quantity);
     if (!key) return false;
     let order: Order;
     try {
@@ -195,7 +201,7 @@ Page({
     addressEpoch.invalidate();
     this.showOrder(order);
     this.setData({ recoveredOrder: true, awaitingConfirmation: false, recoveryError: "", quoteLoading: false, addressLoading: false });
-    finishCheckoutIntent(user.id, id, quantity, key);
+    finishCheckoutIntent(user.id, intentProduct, quantity, key);
     return true;
   },
   changeQuantity(event: WechatMiniprogram.TouchEvent) {
@@ -389,6 +395,8 @@ Page({
       return;
     }
     const expectedTotalCents = this.data.quote.totalCents;
+    const { size, color } = this.data;
+    const intentProduct = checkoutProductKey(this.data.id, size, color);
     this.setData({ busy: true, error: "" });
     const current = epoch.next();
     const session = sessionVersion();
@@ -412,7 +420,7 @@ Page({
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
       const requestId = checkoutRequestId(
         user.id,
-        this.data.id,
+        intentProduct,
         this.data.quantity,
       );
       // Resolve any previous timeout before sending changed form data or paying.
@@ -425,7 +433,7 @@ Page({
         this.setData({ recoveredOrder: true, awaitingConfirmation: false });
         finishCheckoutIntent(
           user.id,
-          this.data.id,
+          intentProduct,
           this.data.quantity,
           requestId,
         );
@@ -466,7 +474,7 @@ Page({
       const order = await request<Order>("/orders", "POST", {
         requestId,
         expectedTotalCents,
-        items: [{ productId: this.data.id, quantity: this.data.quantity }],
+        items: [{ productId: this.data.id, quantity: this.data.quantity, ...(size ? { size } : {}), ...(color ? { color } : {}) }],
         recipientName: this.data.recipientName.trim(),
         phone: this.data.phone.trim(),
         address: this.data.address.trim(),
@@ -477,7 +485,7 @@ Page({
       this.showOrder(order);
       finishCheckoutIntent(
         user.id,
-        this.data.id,
+        intentProduct,
         this.data.quantity,
         requestId,
       );

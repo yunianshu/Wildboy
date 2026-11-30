@@ -7,7 +7,9 @@ import { useSaveShortcut } from "../saveShortcut";
 import AppIcon from "../components/AppIcon.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import FormModal from "../components/FormModal.vue";
-import ImageUpload from "../components/ImageUpload.vue";
+import ProductGallery from "../components/ProductGallery.vue";
+import ProductOptions from "../components/ProductOptions.vue";
+import { productColors } from "../product-options";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
 import ProductDetailPreview, {
   type ProductPreviewData,
@@ -45,6 +47,7 @@ const categories = ref<ProductCategory[]>([]);
 const categoriesError = ref("");
 const loading = ref(false);
 const savingBasic = ref(false);
+const galleryBusy = ref(false);
 const error = ref("");
 const formError = ref("");
 const formErrorElement = ref<HTMLElement>();
@@ -67,6 +70,9 @@ const form = ref({
   name: "",
   description: "",
   imageUrl: "",
+  sizes: [] as string[],
+  colorsText: "",
+  galleryUrls: [] as string[],
   categoryId: "",
   originalPriceYuan: "99.00",
   currentPriceYuan: "99.00",
@@ -86,7 +92,7 @@ const basicDirty = computed(
 const contentDirty = computed(() => Boolean(editor.value?.dirty));
 const anyDirty = computed(() => basicDirty.value || contentDirty.value);
 const anyBusy = computed(
-  () => savingBasic.value || Boolean(editor.value?.busy),
+  () => savingBasic.value || galleryBusy.value || Boolean(editor.value?.busy),
 );
 
 function syncFormFromProduct(p: Product) {
@@ -94,6 +100,9 @@ function syncFormFromProduct(p: Product) {
     name: p.name,
     description: p.description,
     imageUrl: p.imageUrl,
+    sizes: [...(p.sizes || [])],
+    colorsText: (p.colors || []).join("\n"),
+    galleryUrls: [...(p.galleryUrls || [])],
     categoryId: p.categoryId ?? "",
     originalPriceYuan: ((p.originalPriceCents ?? p.priceCents) / 100).toFixed(
       2,
@@ -132,6 +141,7 @@ async function loadCategories() {
 }
 
 async function loadProduct() {
+  galleryBusy.value = false;
   generation++;
   controller?.abort();
   product.value = null;
@@ -299,6 +309,9 @@ function validateBasicPayload(): (ProductInput & { version: number }) | null {
     name,
     description: form.value.description,
     imageUrl,
+    sizes: form.value.sizes,
+    colors: productColors(form.value.colorsText),
+    galleryUrls: form.value.galleryUrls,
     categoryId: form.value.categoryId,
     priceCents,
     originalPriceCents,
@@ -336,6 +349,7 @@ async function submitBasic(
 }
 
 async function saveAll(onlyBasic = false) {
+  if (galleryBusy.value) return;
   if (anyBusy.value || pendingPayload.value) return;
   saveNotice.value = "";
   const needBasic = onlyBasic || basicDirty.value;
@@ -419,7 +433,7 @@ const saveStatusText = computed(() => {
 });
 
 async function canLeave() {
-  if (savingBasic.value || editor.value?.writeBusy) return false;
+  if (savingBasic.value || galleryBusy.value || editor.value?.writeBusy) return false;
   if (basicDirty.value) {
     const ok = await askConfirm("商品信息有未保存修改，确定离开吗？");
     if (!ok) return false;
@@ -436,7 +450,7 @@ async function loadLatest() {
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (!basicDirty.value && !savingBasic.value && !editor.value?.dirty && !editor.value?.busy) {
+  if (!basicDirty.value && !savingBasic.value && !galleryBusy.value && !editor.value?.dirty && !editor.value?.busy) {
     return;
   }
   event.preventDefault();
@@ -625,15 +639,8 @@ onUnmounted(() => {
                 :disabled="savingBasic"
               />
             </label>
-            <ImageUpload
-              class="full-field"
-              label="上传商品图片"
-              category="SHOP"
-              :preview="form.imageUrl"
-              preview-alt="商品图片预览"
-              :disabled="savingBasic"
-              @uploaded="form.imageUrl = $event"
-            />
+            <ProductOptions v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" :disabled="savingBasic" />
+            <ProductGallery :key="productId" v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="savingBasic" @busy="galleryBusy = $event" />
           </form>
         </section>
 

@@ -126,6 +126,9 @@ export interface AuthResult {
   user: User;
 }
 export interface Product {
+  sizes?: string[];
+  colors?: string[];
+  galleryUrls?: string[];
   id: string;
   name: string;
   description: string;
@@ -142,6 +145,8 @@ export interface Product {
 }
 export type OrderStatus = "PENDING_PAYMENT" | "PAID" | "CONFIRMED_FREE" | "CANCELLED" | "SHIPPED" | "REFUNDED";
 export interface OrderItem {
+  size?: string | null;
+  color?: string | null;
   originalPriceCents?: number;
   tierName?: string | null;
   id: string;

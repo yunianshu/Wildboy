@@ -820,15 +820,20 @@ onUnmounted(() => {
             </button>
           </div>
         </details>
-        <input
-          ref="imageInput"
-          type="file"
-          hidden
-          accept="image/png,image/jpeg"
-          @change="pickImage"
-          @cancel="cancelImage"
-        />
       </aside>
+      <div v-if="!components && !arranged" class="editor-upload-action">
+        <button type="button" class="component-button" :disabled="!canInsert()" @click="insertComponent('image')">
+          <AppIcon name="upload" :size="16" />上传图片
+        </button>
+      </div>
+      <input
+        ref="imageInput"
+        type="file"
+        hidden
+        accept="image/png,image/jpeg"
+        @change="pickImage"
+        @cancel="cancelImage"
+      />
       <div
         v-show="!arranged"
         ref="body"

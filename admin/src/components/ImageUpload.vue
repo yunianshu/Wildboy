@@ -13,6 +13,7 @@ const props = defineProps<{
   compact?: boolean;
   category?: MediaCategory;
   hideLibrary?: boolean;
+  maxFiles?: number;
 }>();
 const emit = defineEmits<{ uploaded: [url: string]; busy: [value: boolean] }>();
 const busy = ref(false),
@@ -40,9 +41,9 @@ onUnmounted(() => {
 });
 function pick(event: Event) {
   const target = event.target as HTMLInputElement,
-    file = target.files?.[0];
+    files = Array.from(target.files || []);
   target.value = "";
-  if (file) void upload(file);
+  if (files.length) void upload(files);
 }
 function dragOver(event: DragEvent) {
   if (!event.dataTransfer?.types.includes("Files")) return;
@@ -65,26 +66,27 @@ function drop(event: DragEvent) {
   event.preventDefault();
   event.stopPropagation();
   if (busy.value || props.disabled || !files?.length) return;
-  if (files.length !== 1) {
-    error.value = "请一次上传一张图片。";
-    return;
-  }
-  void upload(files[0]);
+  void upload(Array.from(files));
 }
-async function upload(file: File) {
+async function upload(files: File[]) {
   if (busy.value || props.disabled) return;
+  const limit = props.maxFiles ?? 1;
+  if (files.length > limit) { error.value = `本次最多上传 ${limit} 张图片。`; return; }
   const actor = currentUser.value;
   busy.value = true;
   emit("busy", true);
   error.value = "";
   try {
-    const result = await uploadAdminImage(
-      file,
-      () => alive && currentUser.value === actor && !props.disabled,
-      props.category ? { category: props.category } : undefined,
-    );
-    if (result && alive && currentUser.value === actor && !props.disabled)
-      emit("uploaded", result.url);
+    for (const file of files) {
+      if (!alive || currentUser.value !== actor || props.disabled) return;
+      const result = await uploadAdminImage(
+        file,
+        () => alive && currentUser.value === actor && !props.disabled,
+        props.category ? { category: props.category } : undefined,
+      );
+      if (result && alive && currentUser.value === actor && !props.disabled)
+        emit("uploaded", result.url);
+    }
   } catch (e) {
     if (alive && currentUser.value === actor) error.value = errorMessage(e);
   } finally {
@@ -173,6 +175,7 @@ async function upload(file: File) {
     <input
       ref="input"
       type="file"
+      :multiple="maxFiles !== undefined && maxFiles > 1"
       hidden
       accept="image/png,image/jpeg"
       :disabled="disabled || busy"

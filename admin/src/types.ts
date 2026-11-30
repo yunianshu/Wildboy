@@ -98,6 +98,9 @@ export interface Registration {
 }
 export type ProductStatus = "ON_SALE" | "OFF_SHELF";
 export interface ProductInput {
+  sizes?: string[];
+  colors?: string[];
+  galleryUrls?: string[];
   name: string;
   description: string;
   imageUrl: string;
@@ -184,6 +187,8 @@ export type OrderStatus =
   | "SHIPPED"
   | "REFUNDED";
 export interface OrderItem {
+  size?: string | null;
+  color?: string | null;
   originalPriceCents?: number;
   tierName?: string | null;
   id: string;

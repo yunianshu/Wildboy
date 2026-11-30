@@ -16,7 +16,9 @@ import { displayDate } from "../forms";
 import { shopOrderTone } from "../statusTone";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import FormModal from "../components/FormModal.vue";
-import ImageUpload from "../components/ImageUpload.vue";
+import ProductGallery from "../components/ProductGallery.vue";
+import ProductOptions from "../components/ProductOptions.vue";
+import { productColors } from "../product-options";
 import PaginationBar from "../components/PaginationBar.vue";
 import UiState from "../components/UiState.vue";
 import AppIcon from "../components/AppIcon.vue";
@@ -32,6 +34,7 @@ import type {
 } from "../types";
 
 const formOpen = ref(false);
+const galleryBusy = ref(false);
 const previewTarget = ref<Product | null>(null);
 const previewMarkdown = ref("");
 const previewContentLoading = ref(false);
@@ -66,6 +69,9 @@ const products = ref<Product[]>([]),
     name: "",
     description: "",
     imageUrl: "",
+    sizes: [] as string[],
+    colorsText: "",
+    galleryUrls: [] as string[],
     categoryId: "",
     originalPriceYuan: "99.00",
     currentPriceYuan: "99.00",
@@ -337,6 +343,9 @@ function openNew() {
     name: "",
     description: "",
     imageUrl: "",
+    sizes: [] as string[],
+    colorsText: "",
+    galleryUrls: [] as string[],
     categoryId: "",
     originalPriceYuan: "99.00",
     currentPriceYuan: "99.00",
@@ -355,6 +364,9 @@ function edit(product: Product) {
     name: product.name,
     description: product.description,
     imageUrl: product.imageUrl,
+    sizes: [...(product.sizes || [])],
+    colorsText: (product.colors || []).join("\n"),
+    galleryUrls: [...(product.galleryUrls || [])],
     categoryId: product.categoryId ?? "",
     originalPriceYuan: (
       (product.originalPriceCents ?? product.priceCents) / 100
@@ -372,6 +384,7 @@ function edit(product: Product) {
   formOpen.value = true;
 }
 async function reset(saved = false) {
+  if (galleryBusy.value) return;
   if (
     !saved &&
     formOpen.value &&
@@ -389,6 +402,9 @@ async function reset(saved = false) {
     name: "",
     description: "",
     imageUrl: "",
+    sizes: [] as string[],
+    colorsText: "",
+    galleryUrls: [] as string[],
     categoryId: "",
     originalPriceYuan: "99.00",
     currentPriceYuan: "99.00",
@@ -420,6 +436,7 @@ function showFormError(message: string) {
   void nextTick(() => formErrorElement.value?.focus());
 }
 async function save() {
+  if (galleryBusy.value) return;
   if (busy.value || pendingPayload.value) return;
   formError.value = "";
   const name = form.value.name.trim(),
@@ -470,6 +487,9 @@ async function save() {
     name,
     description: form.value.description,
     imageUrl,
+    sizes: form.value.sizes,
+    colors: productColors(form.value.colorsText),
+    galleryUrls: form.value.galleryUrls,
     categoryId: form.value.categoryId,
     priceCents,
     originalPriceCents,
@@ -955,7 +975,7 @@ useForegroundRefresh(() => {
         </div>
         <div v-if="detailed.has(order.id)" class="order-detail">
           <p v-for="item in order.items" :key="item.id" class="muted">
-            {{ item.productName }} × {{ item.quantity }} ·
+            {{ item.productName }}<template v-if="item.size || item.color">（{{ [item.size, item.color].filter(Boolean).join(" / ") }}）</template> × {{ item.quantity }} ·
             {{ money(item.priceCents * item.quantity) }}
             <span v-if="item.tierName">
               · {{ item.tierName }}优惠价 {{ money(item.priceCents) }} /
@@ -1019,7 +1039,7 @@ useForegroundRefresh(() => {
           <dt>商品</dt>
           <dd>
             <span v-for="item in shipping.items" :key="item.id">
-              {{ item.productName }} × {{ item.quantity }}
+              {{ item.productName }}<template v-if="item.size || item.color">（{{ [item.size, item.color].filter(Boolean).join(" / ") }}）</template> × {{ item.quantity }}
             </span>
           </dd>
         </div>
@@ -1080,7 +1100,7 @@ useForegroundRefresh(() => {
       @cancel="cancelSave"
       @confirm="confirmSave"
     />
-    <FormModal :busy="busy" v-if="formOpen" size="lg" @close="reset()"
+    <FormModal :busy="busy || galleryBusy" v-if="formOpen" size="lg" @close="reset()"
       ><template #title
         ><h2>{{ editingId ? "编辑商品信息" : "创建商品" }}</h2></template
       >
@@ -1163,15 +1183,8 @@ useForegroundRefresh(() => {
             :disabled="busy"
           />
         </label>
-        <ImageUpload
-          class="full-field"
-          label="上传商品图片"
-          category="SHOP"
-          :preview="form.imageUrl"
-          preview-alt="商品图片预览"
-          :disabled="busy"
-          @uploaded="form.imageUrl = $event"
-        />
+        <ProductOptions v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" :disabled="busy" />
+        <ProductGallery v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="busy" @busy="galleryBusy = $event" />
       </form>
       <template #footer>
         <div class="dialog-actions">
@@ -1179,7 +1192,7 @@ useForegroundRefresh(() => {
             class="primary"
             type="submit"
             form="shop-product-form"
-            :disabled="busy || !!categoriesError"
+            :disabled="busy || galleryBusy || !!categoriesError"
           >
             {{ busy ? "正在保存…" : "确认并保存" }}
           </button>

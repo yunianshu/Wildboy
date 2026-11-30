@@ -2,7 +2,13 @@
   <ui-state wx:if="{{loading}}" kind="loading">正在读取商品…</ui-state>
   <ui-state wx:elif="{{error}}" kind="error">{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
   <block wx:elif="{{product}}">
-    <image class="product-image" src="{{product.imageUrl}}" mode="aspectFill" bindtap="previewImage" aria-label="查看商品大图" />
+    <view wx:if="{{gallery.length > 1}}" class="product-gallery">
+      <swiper class="product-image" circular bindchange="changeGallery">
+        <swiper-item wx:for="{{gallery}}" wx:key="*this"><image class="product-slide" src="{{item}}" data-index="{{index}}" mode="aspectFill" bindtap="previewImage" aria-label="查看商品图片 {{index + 1}}" /></swiper-item>
+      </swiper>
+      <text class="gallery-count">{{galleryIndex + 1}} / {{gallery.length}}</text>
+    </view>
+    <image wx:else class="product-image" src="{{product.imageUrl}}" mode="aspectFill" bindtap="previewImage" aria-label="查看商品大图" />
     <view class="page product-content">
       <view class="product-title">{{product.name}}</view>
       <view class="price-line"><view class="price-wrap"><text class="price">{{priceText}}</text><text wx:if="{{originalPriceText}}" class="original-price">{{originalPriceText}}</text></view><text class="stock">{{product.stock ? '库存 ' + product.stock + ' 件' : '暂时售罄'}}</text></view>
@@ -15,6 +21,14 @@
       <text wx:else class="body-copy">{{product.description}}</text>
       <view wx:if="{{contentError}}" class="muted" bindtap="loadRichContent">{{contentError}} · 重试</view>
       <view class="notice">价格与库存以下单确认为准。</view>
+      <view wx:if="{{product.sizes.length}}" class="product-options" aria-label="商品规格">
+        <view class="section-title small-title">规格</view>
+        <view class="option-list"><button wx:for="{{product.sizes}}" wx:key="*this" class="product-option {{selectedSize === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedSize === item ? '，已选' : ''}}" data-kind="size" data-value="{{item}}" bindtap="selectOption">{{item}}</button></view>
+      </view>
+      <view wx:if="{{product.colors.length}}" class="product-options" aria-label="商品颜色">
+        <view class="section-title small-title">颜色</view>
+        <view class="option-list"><button wx:for="{{product.colors}}" wx:key="*this" class="product-option {{selectedColor === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedColor === item ? '，已选' : ''}}" data-kind="color" data-value="{{item}}" bindtap="selectOption">{{item}}</button></view>
+      </view>
       <view class="quantity-row"><view><view class="section-title small-title">购买数量</view><view class="muted">单种商品最多 99 件</view></view><view class="stepper"><button data-delta="-1" bindtap="changeQuantity" disabled="{{quantity <= 1}}" aria-label="减少购买数量"><image class="step-icon" src="/assets/icons-slate/minus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button><text>{{quantity}}</text><button data-delta="1" bindtap="changeQuantity" disabled="{{quantity >= product.stock || quantity >= 99}}" aria-label="增加购买数量"><image class="step-icon" src="/assets/icons-slate/plus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button></view></view>
       <view class="product-share">
         <view wx:if="{{!loggedIn}}" class="muted">登录后查看会员价</view>
