@@ -38,7 +38,7 @@ const choices = computed(() => {
     );
     rows.set(name, {
       name,
-      displayName: row?.displayName,
+      displayName: point?.displayName || row?.displayName,
       address: point?.address || row?.address || name,
       latitude: point?.latitude ?? row?.latitude ?? null,
       longitude: point?.longitude ?? row?.longitude ?? null,
@@ -95,6 +95,7 @@ function toggle(row: BoardingPointLocation) {
         `nav-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       kind: "BOARDING",
       label: row.name,
+      ...(row.displayName?.trim() ? { displayName: row.displayName.trim() } : {}),
       address: row.address || row.name,
       latitude: row.latitude,
       longitude: row.longitude,

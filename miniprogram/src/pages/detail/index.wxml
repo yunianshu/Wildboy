@@ -89,24 +89,25 @@
       <text class="nav-sheet-title">{{navPickerTitle}}</text>
       <view class="nav-sheet-close" hover-class="tap-pressed" aria-role="button" aria-label="关闭导航列表" bindtap="closeNavPicker">关闭</view>
     </view>
-    <scroll-view scroll-y class="nav-sheet-list">
-      <view
-        class="nav-sheet-item"
-        hover-class="tap-pressed"
-        wx:for="{{navPickerItems}}"
-        wx:key="id"
-        data-index="{{index}}"
-        aria-role="button"
-        bindtap="selectNavItem"
-      >
-        <view class="nav-sheet-item-info">
-          <view class="nav-sheet-item-top">
-            <text class="nav-kind-pill">{{item.kindLabel}}</text>
-            <text class="nav-sheet-name">{{item.label}}</text>
+    <scroll-view scroll-y="{{navPickerScrollable}}" class="nav-sheet-list">
+      <view class="nav-sheet-list-content">
+        <view
+          class="nav-sheet-item"
+          hover-class="tap-pressed"
+          wx:for="{{navPickerItems}}"
+          wx:key="id"
+          data-index="{{index}}"
+          aria-role="button"
+          bindtap="selectNavItem"
+        >
+          <view class="nav-sheet-item-info">
+            <view class="nav-sheet-item-top">
+              <text class="nav-kind-pill">{{item.kindLabel}}</text>
+              <text class="nav-sheet-name">{{item.label}}</text>
+            </view>
           </view>
-          <text wx:if="{{item.address !== item.label}}" class="nav-sheet-addr">{{item.address}}</text>
+          <text class="nav-action-tag">去这里</text>
         </view>
-        <text class="nav-action-tag">去这里</text>
       </view>
     </scroll-view>
   </view>

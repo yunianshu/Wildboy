@@ -58,6 +58,7 @@ const kindTextMap: Record<NavDisplayItem["kind"], string> = {
 function extractNavItems(points?: NavigationPoint[]): NavDisplayItem[] {
   if (!Array.isArray(points)) return [];
   const out: NavDisplayItem[] = [];
+  let boardingIndex = 0;
   points.forEach((p, idx) => {
     if (
       p &&
@@ -73,12 +74,19 @@ function extractNavItems(points?: NavigationPoint[]): NavDisplayItem[] {
         p.kind === "DESTINATION" || p.kind === "MEETING" || p.kind === "BOARDING"
           ? p.kind
           : "MEETING";
+      const label = p.label.trim();
+      const address = p.address?.trim() || "";
+      if (kind === "BOARDING") boardingIndex += 1;
+      const fallback = kind === "BOARDING" && address &&
+        (label === address || (/…\d*$/.test(label) && address.startsWith(label.replace(/…\d*$/, ""))))
+        ? `上车点 ${boardingIndex}`
+        : label === "示例集合点" ? "集合点" : label;
       out.push({
         id: p.id || `nav-${idx}`,
         kind,
         kindLabel: kindTextMap[kind],
-        label: (kind === "BOARDING" || p.label === "示例集合点") && p.address?.trim() ? p.address.trim() : p.label.trim(),
-        address: (p.address || p.label).trim(),
+        label: p.displayName?.trim() || fallback,
+        address: address || label,
         latitude: p.latitude,
         longitude: p.longitude,
       });
@@ -89,6 +97,7 @@ function extractNavItems(points?: NavigationPoint[]): NavDisplayItem[] {
 
 Page({
   _contentGeneration: 0,
+  _navMeasurement: 0,
   _attendeeGeneration: 0,
   data: {
     pageMotionClass: "",
@@ -101,6 +110,7 @@ Page({
     showCapacity: false,
     showFee: false,
     navPickerOpen: false,
+    navPickerScrollable: false,
     navPickerTitle: "选择导航地点",
     navPickerItems: [] as NavDisplayItem[],
     attendees: [] as AttendeeChip[],
@@ -145,8 +155,12 @@ Page({
   },
   onUnload() {
     this._contentGeneration++;
+    this._navMeasurement++;
     this._attendeeGeneration++;
     epoch.invalidate();
+  },
+  onResize() {
+    if (this.data.navPickerOpen) this.measureNavPicker();
   },
   onPullDownRefresh() {
     void Promise.all([this.load(), this.loadAttendees(), this.loadRichContent()]).finally(() =>
@@ -312,11 +326,7 @@ Page({
       return;
     }
     if (dests.length > 1) {
-      this.setData({
-        navPickerOpen: true,
-        navPickerTitle: "选择目的地导航",
-        navPickerItems: dests,
-      });
+      this.showNavPicker("选择目的地导航", dests);
       return;
     }
     this.copyPlainAddress(this.data.activity?.location || "");
@@ -328,11 +338,7 @@ Page({
       return;
     }
     if (meets.length > 1) {
-      this.setData({
-        navPickerOpen: true,
-        navPickerTitle: "选择集合地点导航",
-        navPickerItems: meets,
-      });
+      this.showNavPicker("选择集合地点导航", meets);
       return;
     }
     this.copyPlainAddress(this.data.activity?.meetingPoint || "");
@@ -343,19 +349,37 @@ Page({
       this.openWxMap(this.data.navPoints[0]);
       return;
     }
+    this.showNavPicker("选择导航地点", this.data.navPoints);
+  },
+  showNavPicker(title: string, items: NavDisplayItem[]) {
+    this._navMeasurement++;
     this.setData({
       navPickerOpen: true,
-      navPickerTitle: "选择导航地点",
-      navPickerItems: this.data.navPoints,
+      navPickerScrollable: false,
+      navPickerTitle: title,
+      navPickerItems: items,
+    }, () => this.measureNavPicker());
+  },
+  measureNavPicker() {
+    if (!this.data.navPickerOpen || typeof wx.createSelectorQuery !== "function") return;
+    const measurement = ++this._navMeasurement;
+    const query = wx.createSelectorQuery().in(this);
+    query.select(".nav-sheet-list").boundingClientRect();
+    query.select(".nav-sheet-list-content").boundingClientRect();
+    query.exec(([list, content]) => {
+      if (measurement !== this._navMeasurement || !this.data.navPickerOpen || !list || !content) return;
+      const scrollable = content.height > list.height + 1;
+      if (scrollable !== this.data.navPickerScrollable) this.setData({ navPickerScrollable: scrollable });
     });
   },
   selectNavItem(e: WechatMiniprogram.TouchEvent) {
     const idx = Number(e.currentTarget.dataset.index);
     const item = this.data.navPickerItems[idx];
-    this.setData({ navPickerOpen: false });
+    this.closeNavPicker();
     if (item) this.openWxMap(item);
   },
   closeNavPicker() {
+    this._navMeasurement++;
     this.setData({ navPickerOpen: false });
   },
   keepNavPicker() {},

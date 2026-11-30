@@ -755,6 +755,7 @@ describe("editor workflow", () => {
         expect.objectContaining({
           kind: "BOARDING",
           label: "厦门北站南广场",
+          displayName: "厦门北站",
           address: "厦门北站南广场",
           latitude: 24.6,
           longitude: 118.1,

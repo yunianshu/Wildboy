@@ -461,6 +461,27 @@ class HomeLayoutAndActivityUpgradeTest {
   }
 
   @Test
+  @org.springframework.transaction.annotation.Transactional
+  void publicDetailSeparatesBoardingNamesFromAddressesWithoutMovingThePin() throws Exception {
+    var legacy = new NavigationPoint("legacy", "BOARDING", "公交线路一览", "公交线路一览", 24.5, 118.1);
+    var named = new NavigationPoint("named", "BOARDING", "报名识别名称", "某街道详细地址", 24.6, 118.2, "  北门  ");
+    var moved = new NavigationPoint("moved", "BOARDING", "旧站地址", "旧站地址", 24.7, 118.3);
+    activities.saveBoardingPointLocation(new BoardingPointLocation("公交线路一览", "公交线路一览", 24.5, 118.1, "公园公交站"));
+    activities.saveBoardingPointLocation(new BoardingPointLocation("旧站地址", "旧站地址", 24.71, 118.3, "已移站点"));
+    var activity = createPublished("导航名称回归", 94, List.of(legacy, named, moved));
+    mvc.perform(get("/api/v1/activities/" + activity.id())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.navigationPoints[0].displayName").value("公园公交站"))
+        .andExpect(jsonPath("$.navigationPoints[0].label").value("公交线路一览"))
+        .andExpect(jsonPath("$.navigationPoints[0].address").value("公交线路一览"))
+        .andExpect(jsonPath("$.navigationPoints[0].latitude").value(24.5))
+        .andExpect(jsonPath("$.navigationPoints[1].displayName").value("北门"))
+        .andExpect(jsonPath("$.navigationPoints[1].address").value("某街道详细地址"))
+        .andExpect(jsonPath("$.navigationPoints[2].displayName").doesNotExist())
+        .andExpect(jsonPath("$.navigationPoints[2].latitude").value(24.7));
+    assertThat(activities.lock(activity.id()).navigationPoints().getFirst()).isEqualTo(legacy);
+  }
+
+  @Test
   void navigationPointsAttendeesCancelledEditAndOneClickCopyPublishWork() throws Exception {
     var navs =
         List.of(

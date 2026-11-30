@@ -203,7 +203,38 @@ public class ActivityService {
             this::map,
             id);
     if (items.isEmpty()) throw ApiException.notFound();
-    return items.getFirst();
+    Activity activity = items.getFirst();
+    return activity.withNavigationPoints(addLegacyBoardingDisplayNames(activity.navigationPoints()));
+  }
+
+  private static boolean needsBoardingDisplayName(NavigationPoint point) {
+    return "BOARDING".equals(point.kind())
+        && (point.displayName() == null || point.displayName().isBlank())
+        && point.address() != null && !point.address().isBlank()
+        && point.latitude() != null && point.longitude() != null;
+  }
+
+  private List<NavigationPoint> addLegacyBoardingDisplayNames(List<NavigationPoint> points) {
+    var addresses = points.stream().filter(ActivityService::needsBoardingDisplayName)
+        .map(NavigationPoint::address).distinct().toList();
+    if (addresses.isEmpty()) return points;
+    var catalog = db.query("""
+        SELECT name, address, latitude, longitude, display_name FROM activity_boarding_point
+        WHERE NULLIF(BTRIM(display_name),'') IS NOT NULL AND address IN (
+        """ + String.join(",", Collections.nCopies(addresses.size(), "?")) + ")",
+        (r, n) -> new BoardingPointLocation(r.getString("name"), r.getString("address"),
+            r.getObject("latitude", Double.class), r.getObject("longitude", Double.class),
+            r.getString("display_name")), addresses.toArray());
+    // A catalog edit must never move the pin of an already saved activity.
+    return points.stream().map(point -> {
+      if (!needsBoardingDisplayName(point)) return point;
+      var names = catalog.stream().filter(row -> row.address().equals(point.address())
+              && Objects.equals(row.latitude(), point.latitude())
+              && Objects.equals(row.longitude(), point.longitude()))
+          .map(row -> row.displayName().strip()).distinct().toList();
+      return names.size() == 1 ? new NavigationPoint(point.id(), point.kind(), point.label(),
+          point.address(), point.latitude(), point.longitude(), names.getFirst()) : point;
+    }).toList();
   }
 
   Activity lock(String id) {
@@ -340,7 +371,11 @@ public class ActivityService {
           ? UUID.randomUUID().toString()
           : p.id().strip();
       if (pid.length() > 64) pid = pid.substring(0, 64);
-      result.add(new NavigationPoint(pid, p.kind(), label, address, p.latitude(), p.longitude()));
+      String displayName = p.displayName() == null ? "" : p.displayName().strip();
+      if (displayName.length() > 200)
+        throw new ApiException(400, "INVALID_NAVIGATION_POINT", "导航地点显示名称最多 200 字");
+      result.add(new NavigationPoint(pid, p.kind(), label, address, p.latitude(), p.longitude(),
+          displayName.isEmpty() ? null : displayName));
     }
     return result;
   }

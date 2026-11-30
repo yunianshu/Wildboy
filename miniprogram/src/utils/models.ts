@@ -4,6 +4,7 @@ export interface NavigationPoint {
   id: string;
   kind: NavigationPointKind;
   label: string;
+  displayName?: string | null;
   address: string;
   latitude: number | null;
   longitude: number | null;

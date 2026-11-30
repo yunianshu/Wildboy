@@ -43,7 +43,13 @@ public final class Models {
       @NotBlank @Size(max = 200) String label,
       @Size(max = 300) String address,
       @DecimalMin("-90.0") @DecimalMax("90.0") Double latitude,
-      @DecimalMin("-180.0") @DecimalMax("180.0") Double longitude) {}
+      @DecimalMin("-180.0") @DecimalMax("180.0") Double longitude,
+      @Size(max = 200) String displayName) {
+    public NavigationPoint(String id, String kind, String label, String address,
+        Double latitude, Double longitude) {
+      this(id, kind, label, address, latitude, longitude, null);
+    }
+  }
 
   public record BoardingPointLocation(
       @NotBlank @Size(max = 200) String name,
@@ -90,6 +96,13 @@ public final class Models {
       OffsetDateTime updatedAt, boolean identityRequired,
       int confirmedCount, int pendingPaymentCount, List<String> boardingPoints,
       List<NavigationPoint> navigationPoints, String precautions) {
+    public Activity withNavigationPoints(List<NavigationPoint> points) {
+      return new Activity(id, title, category, coverUrl, galleryUrls, summary, description,
+          location, meetingPoint, startAt, endAt, registrationDeadline, capacity,
+          registeredCount, status, priceCents, currency, version, createdAt, updatedAt,
+          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions);
+    }
+
     public Activity(
         String id, String title, Category category, String coverUrl, List<String> galleryUrls,
         String summary, String description, String location, String meetingPoint,

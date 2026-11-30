@@ -334,6 +334,66 @@ test("activity detail omits boarding list and gates unset facts without turning 
   assert.equal(mountPage("detail").toggleBoardingStops, undefined);
 });
 
+test("navigation picker displays boarding POI names, never address rows, and opens the saved pin", async () => {
+  const address = "厦门市湖里区嘉禾路468号";
+  const routeList = "890路,807路,841路等11条线路";
+  api.request = async (path) => path === "/activities/nav-place-name" ? {
+    id: "nav-place-name", title: "导航位置", category: "WEEKLY", priceCents: 0,
+    coverUrl: "/assets/hero-hiking.jpg", galleryUrls: [],
+    navigationPoints: [
+      { id: "saved", kind: "BOARDING", label: address, address, displayName: " SM城市广场北门 ", latitude: 24.5, longitude: 118.1 },
+      { id: "legacy", kind: "BOARDING", label: routeList, address: routeList, latitude: 24.4, longitude: 118.2 },
+      { id: "named", kind: "BOARDING", label: "会展中心东门", address: "会展路 1 号", latitude: 24.6, longitude: 118.3 },
+    ],
+  } : { blocks: [], version: 0 };
+  const detail = mountPage("detail");
+  detail.onLoad({ id: "nav-place-name" });
+  await detail.load();
+  detail.openAllNavPicker();
+  assert.deepEqual(detail.data.navPickerItems.map((point) => point.label), ["SM城市广场北门", "上车点 2", "会展中心东门"]);
+  const markup = require("node:fs").readFileSync("dist/pages/detail/index.wxml", "utf8");
+  assert.doesNotMatch(markup, /nav-sheet-addr|{{item.address}}/);
+  detail.selectNavItem({ currentTarget: { dataset: { index: 0 } } });
+  assert.deepEqual(openedLocations[0], {
+    name: "SM城市广场北门", address, latitude: 24.5, longitude: 118.1, scale: 16,
+  });
+});
+
+test("navigation sheet only scrolls overflowing content and discards stale measurements", () => {
+  const measure = [];
+  wx.createSelectorQuery = () => ({
+    in() { return this; },
+    select() { return this; },
+    boundingClientRect() { return this; },
+    exec(cb) { measure.push((height, contentHeight) => cb([{ height }, { height: contentHeight }])); },
+  });
+  const page = mountPage("detail");
+  page.setData({ navPoints: [{ id: "a" }, { id: "b" }] });
+  page.openAllNavPicker();
+  assert.equal(page.data.navPickerScrollable, false);
+  measure.shift()(144, 144);
+  assert.equal(page.data.navPickerScrollable, false);
+  page.onResize();
+  measure.shift()(110, 144);
+  assert.equal(page.data.navPickerScrollable, true);
+  page.onResize();
+  measure.shift()(144, 144);
+  assert.equal(page.data.navPickerScrollable, false);
+  page.onResize();
+  const stale = measure.shift();
+  page.closeNavPicker();
+  page.openAllNavPicker();
+  stale(80, 144);
+  assert.equal(page.data.navPickerScrollable, false);
+  measure.shift()(144, 144);
+  assert.equal(page.data.navPickerScrollable, false);
+  const fs = require("node:fs");
+  assert.match(fs.readFileSync("dist/pages/detail/index.wxml", "utf8"), /scroll-y="{{navPickerScrollable}}"/);
+  const style = fs.readFileSync("dist/pages/detail/index.wxss", "utf8");
+  assert.match(style, /animation: nav-mask-in[\s\S]*animation: nav-sheet-in/);
+  assert.match(style, /prefers-reduced-motion: reduce/);
+});
+
 test("plain destination and meeting addresses copy their own text when only boarding has coordinates", () => {
   const copied = [];
   wx.setClipboardData = ({ data }) => copied.push(data);
