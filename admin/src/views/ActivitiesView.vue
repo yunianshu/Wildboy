@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "../styles/catalog-split.css";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { computed, inject, ref, onMounted, onUnmounted, watch } from "vue";
 import { routeLocationKey, routerKey } from "vue-router";
@@ -253,17 +254,17 @@ useForegroundRefresh(() => {
     <p v-if="reopenNotice" role="status" class="success-box">
       {{ reopenNotice }}
     </p>
-    <div class="activity-layout">
-      <aside class="activity-category-rail" aria-labelledby="activity-category-heading">
+    <div class="activity-layout catalog-split">
+      <aside class="activity-category-rail catalog-category-rail" aria-labelledby="activity-category-heading">
         <h2 id="activity-category-heading">活动分类</h2>
-        <div class="activity-category-options" role="group" aria-label="按活动分类筛选">
+        <div class="activity-category-options catalog-category-options" role="group" aria-label="按活动分类筛选">
           <button type="button" :aria-pressed="!category" @click="selectCategory('')">全部活动</button>
           <button v-for="item in catalog" :key="item.id" type="button"
             :aria-pressed="category === item.id" @click="selectCategory(item.id)">{{ item.name }}</button>
         </div>
       </aside>
-      <section class="activity-results" aria-labelledby="activity-results-heading">
-        <h2 id="activity-results-heading" class="activity-results-heading">{{ activeCategoryName }}</h2>
+      <section class="activity-results catalog-results" aria-labelledby="activity-results-heading">
+        <h2 id="activity-results-heading" class="activity-results-heading catalog-results-heading">{{ activeCategoryName }}</h2>
     <form
       class="activity-filters"
       role="search"
@@ -525,23 +526,6 @@ useForegroundRefresh(() => {
 .activity-filters select {
   width: 9rem;
   max-width: 100%;
-}
-.activity-layout { display: grid; grid-template-columns: clamp(156px, 17%, 208px) minmax(0, 1fr); gap: 20px; align-items: start; }
-.activity-category-rail { min-width: 0; padding: 14px 12px; border-radius: 12px; background: var(--rf-surface); }
-.activity-category-rail h2 { font-size: 14px; margin: 0 8px 10px; }
-.activity-category-options { display: grid; gap: 4px; }
-.activity-category-options button {
-  width: 100%; min-height: 40px; padding: 8px 10px; justify-content: flex-start; text-align: left; overflow-wrap: anywhere;
-  border: 0; border-radius: 8px; color: var(--rf-ink); background: transparent;
-}
-.activity-category-options button:hover { background: var(--rf-surface-subtle); }
-.activity-category-options button[aria-pressed="true"] { color: var(--rf-primary-text); background: var(--rf-soft); font-weight: 700; }
-.activity-results { min-width: 0; container-type: inline-size; }
-.activity-results-heading { font-size: 17px; margin: 2px 0 12px; }
-@media (max-width: 720px) {
-  .activity-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .activity-category-options { display: flex; gap: 4px; overflow-x: auto; }
-  .activity-category-options button { flex: 0 0 auto; width: auto; max-width: min(220px, 75vw); }
 }
 .activity-empty {
   flex-direction: column;

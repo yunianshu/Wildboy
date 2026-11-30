@@ -157,7 +157,7 @@ describe("single-level product categories", () => {
     await panel.get("form").trigger("submit");
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/shop");
-    expect(wrapper.get("#shop-products > .table-scroll").text()).toContain("登山装备");
+    expect(wrapper.get("#shop-products .catalog-results > .table-scroll").text()).toContain("登山装备");
     await button(wrapper, "收起商品分类").trigger("click");
     expect(panel.attributes("hidden")).toBeDefined();
   });
@@ -398,16 +398,26 @@ describe("product category and original/current prices", () => {
     const fetcher = vi.fn(async (path: string) =>
       readShop(path, [product, discounted]),
     );
-    const { wrapper } = await render(fetcher, "/shop");
+    const { wrapper, router } = await render(fetcher, "/shop");
     expect(wrapper.findAll("del")).toHaveLength(1);
     expect(wrapper.get("del").text()).toBe("¥249.00");
     expect(wrapper.get("table").text()).toContain("原价 / 现价");
     const calls = fetcher.mock.calls.length;
-    await wrapper.get('[name="categoryFilter"]').setValue(gear.id);
+    const category = wrapper.findAll(".catalog-category-options button").find((item) => item.text() === gear.name)!;
+    expect(wrapper.get("#shop-results-heading").text()).toBe("全部商品");
+    await category.trigger("click");
+    await flushPromises();
+    expect(category.attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get("#shop-results-heading").text()).toBe(gear.name);
+    expect(router.currentRoute.value.query.category).toBe(gear.id);
     expect(wrapper.get("tbody").findAll("tr")).toHaveLength(1);
     expect(wrapper.get("table").text()).toContain(discounted.name);
     expect(wrapper.get("table").text()).not.toContain(product.name);
     expect(fetcher).toHaveBeenCalledTimes(calls);
+    await wrapper.get(".catalog-category-options button").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("tbody").findAll("tr")).toHaveLength(2);
+    expect(router.currentRoute.value.query.category).toBeUndefined();
   });
   it("sends category and two integer-cent prices while retaining product version and historical order totals", async () => {
     let catalog = product;

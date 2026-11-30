@@ -572,7 +572,7 @@ describe("shop administration", () => {
       await flushPromises();
       expect(wrapper.get("#shop-orders").isVisible()).toBe(true);
       expect(wrapper.get("#shop-products").isVisible()).toBe(false);
-      expect(wrapper.get('[name="categoryFilter"]').isVisible()).toBe(false);
+      expect(wrapper.get('#shop-products .catalog-category-rail').isVisible()).toBe(false);
       await click(wrapper, "商品与库存");
       await flushPromises();
       expect(router.currentRoute.value.query.tab).toBe("products");

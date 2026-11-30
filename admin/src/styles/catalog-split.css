@@ -1,0 +1,17 @@
+.catalog-split { display: grid; grid-template-columns: clamp(156px, 17%, 208px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.catalog-category-rail { min-width: 0; padding: 14px 12px; border-radius: 12px; background: var(--rf-surface); }
+.catalog-category-rail h2 { font-size: 14px; margin: 0 8px 10px; }
+.catalog-category-options { display: grid; gap: 4px; }
+.catalog-category-options button {
+  width: 100%; min-height: 40px; padding: 8px 10px; justify-content: flex-start; text-align: left; overflow-wrap: anywhere;
+  border: 0; border-radius: 8px; color: var(--rf-ink); background: transparent;
+}
+.catalog-category-options button:hover { background: var(--rf-surface-subtle); }
+.catalog-category-options button[aria-pressed="true"] { color: var(--rf-primary-text); background: var(--rf-soft); font-weight: 700; }
+.catalog-results { min-width: 0; container-type: inline-size; }
+.catalog-results-heading { font-size: 17px; margin: 2px 0 12px; }
+@media (max-width: 720px) {
+  .catalog-split { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .catalog-category-options { display: flex; gap: 4px; overflow-x: auto; }
+  .catalog-category-options button { flex: 0 0 auto; width: auto; max-width: min(220px, 75vw); }
+}

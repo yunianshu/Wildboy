@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import "../styles/catalog-split.css";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import {
   computed,
@@ -167,6 +168,14 @@ const filteredProducts = computed(() =>
         .includes(productQuery.value.trim().toLocaleLowerCase()),
   ),
 );
+const activeCategory = computed(() => categories.value.find((item) => item.id === appliedCategory.value));
+const activeCategoryName = computed(() => !appliedCategory.value ? "全部商品" : activeCategory.value?.name
+  || products.value.find((item) => item.categoryId === appliedCategory.value)?.categoryName || "当前分类");
+function selectCategory(id: string) {
+  if (appliedCategory.value === id) return;
+  appliedCategory.value = id;
+  rememberFilters();
+}
 const hasProductFilters = computed(() =>
   Boolean(
     appliedCategory.value || productStatus.value || productQuery.value.trim(),
@@ -675,173 +684,162 @@ useForegroundRefresh(() => {
           @changed="loadCategories"
         />
       </div>
-      <form
-        class="list-filters"
-        role="search"
-        aria-label="筛选商品"
-        @submit.prevent="rememberFilters"
-      >
-        <input
-          v-model="productQuery"
-          type="search"
-          aria-label="搜索商品名称"
-          placeholder="搜索商品名称"
-          @input="rememberFilters"
-        />
-        <select
-          v-model="appliedCategory"
-          name="categoryFilter"
-          aria-label="商品分类"
-          @change="rememberFilters"
-        >
-          <option value="">全部分类</option>
-          <option
-            v-if="
-              appliedCategory &&
-              !categories.some((category) => category.id === appliedCategory)
-            "
-            :value="appliedCategory"
-          >
-            当前分类
-          </option>
-          <option
-            v-for="category in categories"
-            :key="category.id"
-            :value="category.id"
-          >
-            {{ category.name }}
-          </option>
-        </select>
-        <select
-          v-model="productStatus"
-          aria-label="销售状态"
-          @change="rememberFilters"
-        >
-          <option value="">全部销售状态</option>
-          <option value="ON_SALE">上架</option>
-          <option value="OFF_SHELF">下架</option>
-        </select>
-        <RouterLink v-if="route?.query.productId" class="text-button" to="/shop"
-          >查看全部商品</RouterLink
-        >
-        <button
-          v-else-if="hasProductFilters && (filteredProducts.length || error)"
-          class="text-button"
-          type="button"
-          @click="clearProductFilters"
-        >
-          清除筛选
-        </button>
-      </form>
-      <UiState v-if="categoriesError" kind="error" compact>
-        商品分类加载失败。<button
-          class="text-button"
-          type="button"
-          @click="loadCategories"
-        >
-          重试
-        </button>
-      </UiState>
-      <UiState v-if="busy && !products.length" kind="loading" compact
-        >正在加载商品…</UiState
-      >
-      <UiState v-else-if="!busy && !error && !filteredProducts.length" compact>
-        {{
-          hasProductFilters || route?.query.productId
-            ? "没有符合条件的商品"
-            : "暂无商品"
-        }}
-        <button
-          v-if="hasProductFilters && !route?.query.productId"
-          class="text-button"
-          type="button"
-          @click="clearProductFilters"
-        >
-          清除筛选
-        </button>
-      </UiState>
-      <div v-if="filteredProducts.length" class="table-scroll">
-        <table class="record-table" role="table">
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader">商品</th>
-              <th role="columnheader">分类</th>
-              <th role="columnheader">原价 / 现价</th>
-              <th role="columnheader">库存</th>
-              <th role="columnheader">状态</th>
-              <th role="columnheader" scope="col">操作</th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            <tr
-              role="row"
-              v-for="product in filteredProducts"
-              :key="product.id"
+      <div class="catalog-split">
+        <aside class="catalog-category-rail" aria-labelledby="shop-category-heading">
+          <h2 id="shop-category-heading">商品分类</h2>
+          <div class="catalog-category-options" role="group" aria-label="按商品分类筛选">
+            <button type="button" :aria-pressed="!appliedCategory" @click="selectCategory('')">全部商品</button>
+            <button v-for="category in categories" :key="category.id" type="button" :aria-pressed="appliedCategory === category.id" @click="selectCategory(category.id)">{{ category.name }}</button>
+            <button v-if="appliedCategory && !activeCategory" type="button" aria-pressed="true">{{ activeCategoryName }}</button>
+          </div>
+          <UiState v-if="categoriesError" kind="error" compact>
+            商品分类加载失败。<button
+              class="text-button"
+              type="button"
+              @click="loadCategories"
             >
-              <td role="cell" data-cell="title">
-                <strong>{{ product.name }}</strong>
-              </td>
-              <td role="cell" data-label="分类">
-                {{ categories.find((category) => category.id === product.categoryId)?.name || product.categoryName || "未分类" }}
-              </td>
-              <td role="cell" data-label="原价 / 现价">
-                <del
-                  v-if="
-                    (product.originalPriceCents ?? product.priceCents) >
-                    product.priceCents
-                  "
-                  >{{
-                    money(product.originalPriceCents ?? product.priceCents)
-                  }}</del
+              重试
+            </button>
+          </UiState>
+        </aside>
+        <section class="catalog-results" aria-labelledby="shop-results-heading">
+          <h2 id="shop-results-heading" class="catalog-results-heading">{{ activeCategoryName }}</h2>
+          <form
+            class="list-filters shop-product-filters"
+            role="search"
+            aria-label="筛选商品"
+            @submit.prevent="rememberFilters"
+          >
+            <input
+              v-model="productQuery"
+              type="search"
+              aria-label="搜索商品名称"
+              placeholder="搜索商品名称"
+              @input="rememberFilters"
+            />
+            <select
+              v-model="productStatus"
+              aria-label="销售状态"
+              @change="rememberFilters"
+            >
+              <option value="">全部销售状态</option>
+              <option value="ON_SALE">上架</option>
+              <option value="OFF_SHELF">下架</option>
+            </select>
+            <RouterLink v-if="route?.query.productId" class="text-button" to="/shop"
+              >查看全部商品</RouterLink
+            >
+            <button
+              v-else-if="hasProductFilters && (filteredProducts.length || error)"
+              class="text-button"
+              type="button"
+              @click="clearProductFilters"
+            >
+              清除筛选
+            </button>
+          </form>
+          <UiState v-if="busy && !products.length" kind="loading" compact
+            >正在加载商品…</UiState
+          >
+          <UiState v-else-if="!busy && !error && !filteredProducts.length" compact>
+            {{
+              hasProductFilters || route?.query.productId
+                ? "没有符合条件的商品"
+                : "暂无商品"
+            }}
+            <button
+              v-if="hasProductFilters && !route?.query.productId"
+              class="text-button"
+              type="button"
+              @click="clearProductFilters"
+            >
+              清除筛选
+            </button>
+          </UiState>
+          <div v-if="filteredProducts.length" class="table-scroll">
+            <table class="record-table shop-product-table" role="table" aria-label="商品列表">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader">商品</th>
+                  <th role="columnheader">分类</th>
+                  <th role="columnheader">原价 / 现价</th>
+                  <th role="columnheader">库存</th>
+                  <th role="columnheader">状态</th>
+                  <th role="columnheader" scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                <tr
+                  role="row"
+                  v-for="product in filteredProducts"
+                  :key="product.id"
                 >
-                {{ money(product.priceCents) }}
-              </td>
-              <td role="cell" data-label="库存">
-                <span
-                  :class="{
-                    'stock-warning':
-                      product.status === 'ON_SALE' && !product.stock,
-                  }"
-                  >{{ product.stock }}</span
-                >
-                <small
-                  v-if="product.status === 'ON_SALE' && !product.stock"
-                  class="stock-hint"
-                  >缺货，无法下单</small
-                >
-              </td>
-              <td role="cell" data-label="销售状态">
-                {{ product.status === "ON_SALE" ? "上架" : "下架" }}
-              </td>
-              <td role="cell" data-cell="actions">
-                <div class="product-actions">
-                  <RouterLink
-                    class="button text-button"
-                    :to="{
-                      path: `/shop/products/${encodeURIComponent(product.id)}/content`,
-                      query: route?.query,
-                    }"
-                    >编辑商品</RouterLink
-                  >
-                  <button
-                    type="button"
-                    class="text-button"
-                    aria-haspopup="dialog"
-                    :aria-expanded="previewTarget?.id === product.id"
-                    title="预览小程序商品详情页"
-                    @click="openPreview(product, $event)"
-                  >
-                    预览
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                  <td role="cell" data-cell="title">
+                    <strong>{{ product.name }}</strong>
+                  </td>
+                  <td role="cell" data-label="分类">
+                    {{ categories.find((category) => category.id === product.categoryId)?.name || product.categoryName || "未分类" }}
+                  </td>
+                  <td role="cell" data-label="原价 / 现价">
+                    <del
+                      v-if="
+                        (product.originalPriceCents ?? product.priceCents) >
+                        product.priceCents
+                      "
+                      >{{
+                        money(product.originalPriceCents ?? product.priceCents)
+                      }}</del
+                    >
+                    {{ money(product.priceCents) }}
+                  </td>
+                  <td role="cell" data-label="库存">
+                    <span
+                      :class="{
+                        'stock-warning':
+                          product.status === 'ON_SALE' && !product.stock,
+                      }"
+                      >{{ product.stock }}</span
+                    >
+                    <small
+                      v-if="product.status === 'ON_SALE' && !product.stock"
+                      class="stock-hint"
+                      >缺货，无法下单</small
+                    >
+                  </td>
+                  <td role="cell" data-label="销售状态">
+                    {{ product.status === "ON_SALE" ? "上架" : "下架" }}
+                  </td>
+                  <td role="cell" data-cell="actions">
+                    <div class="product-actions">
+                      <RouterLink
+                        class="button text-button"
+                        :to="{
+                          path: `/shop/products/${encodeURIComponent(product.id)}/content`,
+                          query: route?.query,
+                        }"
+                        >编辑商品</RouterLink
+                      >
+                      <button
+                        type="button"
+                        class="text-button"
+                        aria-haspopup="dialog"
+                        :aria-expanded="previewTarget?.id === product.id"
+                        title="预览小程序商品详情页"
+                        @click="openPreview(product, $event)"
+                      >
+                        预览
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-if="filteredProducts.length" class="pagination-count">
+            共 {{ filteredProducts.length }} 件商品
+          </p>
+        </section>
       </div>
-      <p v-if="filteredProducts.length" class="pagination-count">
-        共 {{ filteredProducts.length }} 件商品
-      </p>
     </section>
     <section v-show="tab === 'orders'" id="shop-orders">
       <form
@@ -1225,6 +1223,21 @@ useForegroundRefresh(() => {
   border: 1px solid var(--rf-line);
   border-radius: 12px;
   background: var(--rf-surface);
+}
+.shop-product-filters { margin-top: 0; }
+.shop-product-table { min-width: 0; width: 100%; }
+.shop-product-table th { white-space: nowrap; }
+.shop-product-table td { overflow-wrap: anywhere; }
+.catalog-category-rail :deep(.ui-state) { margin-top: 8px; }
+@container (max-width: 690px) {
+  .shop-product-table, .shop-product-table tbody { display: block; }
+  .shop-product-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .shop-product-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px 12px; padding: 14px; }
+  .shop-product-table tbody tr + tr { border-top: 1px solid var(--rf-line); }
+  .shop-product-table tbody td { min-width: 0; padding: 0; border: 0; }
+  .shop-product-table td[data-label]::before { display: block; margin-bottom: 3px; color: var(--rf-muted); font-size: 12px; content: attr(data-label); }
+  .shop-product-table td[data-cell] { grid-column: 1 / -1; }
+  .shop-product-table td[data-cell="actions"] { display: flex; justify-content: flex-end; }
 }
 .product-actions {
   display: flex;
