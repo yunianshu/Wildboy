@@ -51,20 +51,23 @@ test("custom headers and shared status tabs retain native layout and touch targe
       fs.readFileSync(path.join(root, "pages", name, "index.json"), "utf8"),
     );
     assert.equal(config.navigationStyle, "custom");
-    assert.equal(config.navigationBarTitleText, undefined);
+    assert.equal(config.navigationBarTitleText, name === "activities" ? "活动" : undefined);
   }
   const styles = fs.readFileSync(path.join(root, "styles/section-tabs.wxss"), "utf8");
   assert.match(styles, /button\.section-tab\s*\{[^}]*min-height:\s*44px/s);
   assert.match(styles, /button\.section-tab\s*\{[^}]*align-items:\s*center/s);
   assert.match(styles, /button\.section-tab-current\s*\{[^}]*background:\s*var\(--rf-primary-text\)/s);
   assert.match(styles, /\.section-tab-panel\s*\{[^}]*border-top:\s*3px solid var\(--rf-primary-text\)/s);
-  for (const page of ["activities", "shop", "orders", "activity-orders", "registrations"]) {
+  for (const page of ["shop", "orders", "activity-orders", "registrations"]) {
     const pageStyles = fs.readFileSync(path.join(root, "pages", page, "index.wxss"), "utf8");
     const markup = fs.readFileSync(path.join(root, "pages", page, "index.wxml"), "utf8");
     assert.match(pageStyles, /styles\/section-tabs\.wxss/, page);
     assert.match(markup, /section-tab-current/, page);
     assert.match(markup, /section-tab-panel/, page);
   }
+  const activityStyles = fs.readFileSync(path.join(root, "pages/activities/index.wxss"), "utf8");
+  assert.match(activityStyles, /\.activity-rail-button\s*\{[^}]*min-height:\s*48px/);
+  assert.match(activityStyles, /\.activity-rail-current\s*\{[^}]*border-left-color:\s*var\(--rf-primary\)/);
 });
 test("production configuration uses the public HTTPS API and keeps domain validation enabled", () => {
   const config = require("../dist/config.js").config;

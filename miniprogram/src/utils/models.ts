@@ -4,6 +4,7 @@ export interface NavigationPoint {
   id: string;
   kind: NavigationPointKind;
   label: string;
+  displayName?: string | null;
   address: string;
   latitude: number | null;
   longitude: number | null;
@@ -28,6 +29,8 @@ export interface EarlyBirdOffer {
 }
 export interface Activity {
   earlyBird?: EarlyBirdOffer | null;
+  categoryId?: string;
+  categoryName?: string;
   boardingPoints?: string[];
   navigationPoints?: NavigationPoint[];
   id: string;
@@ -37,6 +40,7 @@ export interface Activity {
   galleryUrls: string[];
   summary: string;
   description: string;
+  precautions?: string;
   location: string;
   meetingPoint: string;
   startAt: string;

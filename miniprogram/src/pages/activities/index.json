@@ -1,6 +1,7 @@
 {
   "navigationStyle": "custom",
-  "enablePullDownRefresh": true,
+  "navigationBarTitleText": "活动",
+  "enablePullDownRefresh": false,
   "backgroundColor": "#F6F8F3",
   "backgroundTextStyle": "dark",
   "navigationBarBackgroundColor": "#F6F8F3",

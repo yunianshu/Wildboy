@@ -25,6 +25,12 @@ import { enterPage } from "../../utils/page-motion";
 
 const epoch = new RequestEpoch();
 
+function activityTimeText(value: unknown): string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value))
+    ? dateLabel(value, "cn")
+    : "";
+}
+
 type NavDisplayItem = {
   id: string;
   kind: "DESTINATION" | "MEETING" | "BOARDING";
@@ -52,6 +58,7 @@ const kindTextMap: Record<NavDisplayItem["kind"], string> = {
 function extractNavItems(points?: NavigationPoint[]): NavDisplayItem[] {
   if (!Array.isArray(points)) return [];
   const out: NavDisplayItem[] = [];
+  let boardingIndex = 0;
   points.forEach((p, idx) => {
     if (
       p &&
@@ -67,12 +74,19 @@ function extractNavItems(points?: NavigationPoint[]): NavDisplayItem[] {
         p.kind === "DESTINATION" || p.kind === "MEETING" || p.kind === "BOARDING"
           ? p.kind
           : "MEETING";
+      const label = p.label.trim();
+      const address = p.address?.trim() || "";
+      if (kind === "BOARDING") boardingIndex += 1;
+      const fallback = kind === "BOARDING" && address &&
+        (label === address || (/…\d*$/.test(label) && address.startsWith(label.replace(/…\d*$/, ""))))
+        ? `上车点 ${boardingIndex}`
+        : label === "示例集合点" ? "集合点" : label;
       out.push({
         id: p.id || `nav-${idx}`,
         kind,
         kindLabel: kindTextMap[kind],
-        label: (kind === "BOARDING" || p.label === "示例集合点") && p.address?.trim() ? p.address.trim() : p.label.trim(),
-        address: (p.address || p.label).trim(),
+        label: p.displayName?.trim() || fallback,
+        address: address || label,
         latitude: p.latitude,
         longitude: p.longitude,
       });
@@ -83,6 +97,7 @@ function extractNavItems(points?: NavigationPoint[]): NavDisplayItem[] {
 
 Page({
   _contentGeneration: 0,
+  _navMeasurement: 0,
   _attendeeGeneration: 0,
   data: {
     pageMotionClass: "",
@@ -91,14 +106,11 @@ Page({
     contentError: "",
     activity: null as ReturnType<typeof activityView> | null,
     navPoints: [] as NavDisplayItem[],
-    destHasCoord: false,
-    meetHasCoord: false,
     showSchedule: false,
-    showDeparture: false,
-    showDestination: false,
     showCapacity: false,
     showFee: false,
     navPickerOpen: false,
+    navPickerScrollable: false,
     navPickerTitle: "选择导航地点",
     navPickerItems: [] as NavDisplayItem[],
     attendees: [] as AttendeeChip[],
@@ -112,8 +124,8 @@ Page({
     error: "",
     registrationError: "",
     registrationSyncing: false,
+    departureTime: "",
     deadline: "",
-    endDate: "",
     cancelling: false,
   },
   onLoad(options) {
@@ -143,8 +155,12 @@ Page({
   },
   onUnload() {
     this._contentGeneration++;
+    this._navMeasurement++;
     this._attendeeGeneration++;
     epoch.invalidate();
+  },
+  onResize() {
+    if (this.data.navPickerOpen) this.measureNavPicker();
   },
   onPullDownRefresh() {
     void Promise.all([this.load(), this.loadAttendees(), this.loadRichContent()]).finally(() =>
@@ -167,26 +183,19 @@ Page({
       if (!epoch.valid(n)) return;
       const navPoints = extractNavItems(a.navigationPoints);
       const facts = activityView({ ...a, coverUrl: mediaUrl(a.coverUrl), galleryUrls: a.galleryUrls.map(mediaUrl) });
-      const date = (value: string) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? dateLabel(value) : "";
-      const departure = date(a.startAt);
-      const endDate = date(a.endAt);
-      const deadline = date(a.registrationDeadline);
-      const showDestination = Boolean(a.location?.trim());
+      const departureTime = activityTimeText(a.startAt);
+      const deadline = activityTimeText(a.registrationDeadline);
       const showCapacity = Number.isFinite(a.capacity) && a.capacity > 0;
       const showFee = Number.isFinite(a.priceCents) && a.priceCents >= 0;
       const meetingPoint = facts.meetingPoint?.trim() || "";
       this.setData({
-        activity: { ...facts, meetingPoint, showMeeting: Boolean(meetingPoint) },
-        showSchedule: Boolean(departure || endDate || deadline || showDestination || showCapacity || showFee || meetingPoint || navPoints.length),
-        showDeparture: Boolean(departure),
-        showDestination,
+        activity: { ...facts, meetingPoint, precautions: a.precautions?.trim() || "" },
+        showSchedule: Boolean(deadline || showCapacity || showFee || navPoints.length),
         showCapacity,
         showFee,
         navPoints,
-        destHasCoord: navPoints.some((p) => p.kind === "DESTINATION"),
-        meetHasCoord: navPoints.some((p) => p.kind === "MEETING"),
+        departureTime,
         deadline,
-        endDate,
       });
       if (hasSession()) {
         const session = sessionVersion();
@@ -317,11 +326,7 @@ Page({
       return;
     }
     if (dests.length > 1) {
-      this.setData({
-        navPickerOpen: true,
-        navPickerTitle: "选择目的地导航",
-        navPickerItems: dests,
-      });
+      this.showNavPicker("选择目的地导航", dests);
       return;
     }
     this.copyPlainAddress(this.data.activity?.location || "");
@@ -333,11 +338,7 @@ Page({
       return;
     }
     if (meets.length > 1) {
-      this.setData({
-        navPickerOpen: true,
-        navPickerTitle: "选择集合地点导航",
-        navPickerItems: meets,
-      });
+      this.showNavPicker("选择集合地点导航", meets);
       return;
     }
     this.copyPlainAddress(this.data.activity?.meetingPoint || "");
@@ -348,19 +349,37 @@ Page({
       this.openWxMap(this.data.navPoints[0]);
       return;
     }
+    this.showNavPicker("选择导航地点", this.data.navPoints);
+  },
+  showNavPicker(title: string, items: NavDisplayItem[]) {
+    this._navMeasurement++;
     this.setData({
       navPickerOpen: true,
-      navPickerTitle: "选择导航地点",
-      navPickerItems: this.data.navPoints,
+      navPickerScrollable: false,
+      navPickerTitle: title,
+      navPickerItems: items,
+    }, () => this.measureNavPicker());
+  },
+  measureNavPicker() {
+    if (!this.data.navPickerOpen || typeof wx.createSelectorQuery !== "function") return;
+    const measurement = ++this._navMeasurement;
+    const query = wx.createSelectorQuery().in(this);
+    query.select(".nav-sheet-list").boundingClientRect();
+    query.select(".nav-sheet-list-content").boundingClientRect();
+    query.exec(([list, content]) => {
+      if (measurement !== this._navMeasurement || !this.data.navPickerOpen || !list || !content) return;
+      const scrollable = content.height > list.height + 1;
+      if (scrollable !== this.data.navPickerScrollable) this.setData({ navPickerScrollable: scrollable });
     });
   },
   selectNavItem(e: WechatMiniprogram.TouchEvent) {
     const idx = Number(e.currentTarget.dataset.index);
     const item = this.data.navPickerItems[idx];
-    this.setData({ navPickerOpen: false });
+    this.closeNavPicker();
     if (item) this.openWxMap(item);
   },
   closeNavPicker() {
+    this._navMeasurement++;
     this.setData({ navPickerOpen: false });
   },
   keepNavPicker() {},

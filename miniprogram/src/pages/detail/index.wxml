@@ -8,7 +8,7 @@
     </view>
     <view class="article-head">
       <view class="article-title">{{activity.title}}</view>
-      <view class="article-meta">{{activity.categoryName}} · {{activity.dateText}} 出发</view>
+      <view class="article-meta">{{activity.categoryName}}<text wx:if="{{departureTime}}"> · {{departureTime}} 出发</text></view>
     </view>
     <view class="article-intro">{{activity.summary}}</view>
     <view class="notice" wx:if="{{activity.status === 'CANCELLED'}}">该活动已被主理人取消，请勿按原计划前往。</view>
@@ -21,22 +21,6 @@
         </view>
       </view>
       <view class="section-body facts">
-        <view wx:if="{{showDeparture}}" class="fact-row"><text class="fact-label">出发时间</text><text>{{activity.dateText}}</text></view>
-        <view wx:if="{{endDate}}" class="fact-row"><text class="fact-label">结束时间</text><text>{{endDate}}</text></view>
-        <view wx:if="{{showDestination}}" class="fact-row nav-fact-row" aria-role="button" hover-class="action-pressed" bindtap="tapDestinationNav">
-          <text class="fact-label">活动地点</text>
-          <view class="nav-fact-value">
-            <text class="address-text">{{activity.location}}</text>
-            <text class="nav-action-tag">{{destHasCoord ? '导航' : '复制'}}</text>
-          </view>
-        </view>
-        <view wx:if="{{activity.showMeeting}}" class="fact-row nav-fact-row" aria-role="button" hover-class="action-pressed" bindtap="tapMeetingNav">
-          <text class="fact-label">集合地点</text>
-          <view class="nav-fact-value">
-            <text class="address-text">{{activity.meetingPoint}}</text>
-            <text class="nav-action-tag">{{meetHasCoord ? '导航' : '复制'}}</text>
-          </view>
-        </view>
         <view wx:if="{{deadline}}" class="fact-row"><text class="fact-label">报名截止</text><text>{{deadline}}</text></view>
         <view wx:if="{{showCapacity}}" class="fact-row"><text class="fact-label">同行名额</text><text>共 {{activity.capacity}} 位，已占 {{activity.registeredCount}} 位<text wx:if="{{activity.pendingPaymentCount}}">（含 {{activity.pendingPaymentCount}} 位待付款）</text></text></view>
         <view wx:if="{{showFee}}" class="fact-row"><text class="fact-label">标准费用</text><view><text class="fact-price">{{activity.priceLabel}}</text><text wx:if="{{activity.priceCents > 0}}" class="fee-note">会员优惠以报名报价为准</text></view></view>
@@ -75,7 +59,7 @@
     </view>
 
     <view class="article-section">
-      <view class="section-bar">线路与流程</view>
+      <view class="section-bar">活动详情</view>
       <view class="section-body"><content-view wx:if="{{contentBlocks.length}}" blocks="{{contentBlocks}}" preview-images="{{true}}" activity-layout="{{true}}"/><text wx:else class="body-copy">{{activity.description}}</text><view wx:if="{{contentError}}" class="muted" bindtap="loadRichContent">{{contentError}} · 重试</view></view>
     </view>
     <view class="article-section" wx:if="{{registration && registration.status === 'CONFIRMED'}}">
@@ -86,9 +70,9 @@
       </view>
     </view>
     <view class="notice error" wx:if="{{registrationError}}">报名状态暂未同步：{{registrationError}}</view>
-    <view class="article-section">
+    <view wx:if="{{activity.precautions}}" class="article-section">
       <view class="section-bar">注意事项</view>
-      <view class="section-body signup-copy">天气、路况可能变化，请量力报名、备齐装备、出发前核对安排，并听从领队、不留痕迹。取消规则以报名截止和活动开始时间为准。</view>
+      <text class="section-body signup-copy">{{activity.precautions}}</text>
     </view>
     <view class="sticky-action">
       <button wx:if="{{registrationSyncing}}" class="secondary" loading disabled>正在查询报名状态</button>
@@ -106,24 +90,25 @@
       <text class="nav-sheet-title">{{navPickerTitle}}</text>
       <view class="nav-sheet-close" hover-class="tap-pressed" aria-role="button" aria-label="关闭导航列表" bindtap="closeNavPicker">关闭</view>
     </view>
-    <scroll-view scroll-y class="nav-sheet-list">
-      <view
-        class="nav-sheet-item"
-        hover-class="tap-pressed"
-        wx:for="{{navPickerItems}}"
-        wx:key="id"
-        data-index="{{index}}"
-        aria-role="button"
-        bindtap="selectNavItem"
-      >
-        <view class="nav-sheet-item-info">
-          <view class="nav-sheet-item-top">
-            <text class="nav-kind-pill">{{item.kindLabel}}</text>
-            <text class="nav-sheet-name">{{item.label}}</text>
+    <scroll-view scroll-y="{{navPickerScrollable}}" class="nav-sheet-list">
+      <view class="nav-sheet-list-content">
+        <view
+          class="nav-sheet-item"
+          hover-class="tap-pressed"
+          wx:for="{{navPickerItems}}"
+          wx:key="id"
+          data-index="{{index}}"
+          aria-role="button"
+          bindtap="selectNavItem"
+        >
+          <view class="nav-sheet-item-info">
+            <view class="nav-sheet-item-top">
+              <text class="nav-kind-pill">{{item.kindLabel}}</text>
+              <text class="nav-sheet-name">{{item.label}}</text>
+            </view>
           </view>
-          <text wx:if="{{item.address !== item.label}}" class="nav-sheet-addr">{{item.address}}</text>
+          <text class="nav-action-tag">去这里</text>
         </view>
-        <text class="nav-action-tag">去这里</text>
       </view>
     </scroll-view>
   </view>

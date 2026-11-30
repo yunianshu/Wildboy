@@ -13,6 +13,11 @@ import {
   nextTick,
 } from "vue";
 import {
+  defaultActivityCategories,
+  legacyActivityCategory,
+  loadActivityCategories,
+} from "../activityCategories";
+import {
   useRoute,
   useRouter,
   onBeforeRouteLeave,
@@ -105,10 +110,14 @@ watch(id, () => {
 const fields = reactive({
     title: "",
     category: "WEEKLY" as ActivityInput["category"],
+    categoryId: undefined as string | undefined,
+    categoryName: undefined as string | undefined,
     coverUrl: "",
     galleryUrls: [] as string[],
     summary: "",
     description: "",
+    precautions:
+      "天气、路况可能变化，请量力报名、备齐装备、出发前核对安排，并听从领队、不留痕迹。取消规则以报名截止和活动开始时间为准。",
     location: "",
     meetingPoint: "",
     boardingPoints: [] as string[],
@@ -147,7 +156,6 @@ const sectionFields: Record<SectionId, readonly string[]> = {
     "galleryUrls",
     "summary",
     "capacity",
-    "earlyBird",
   ],
   schedule: [
     "startAt",
@@ -158,7 +166,7 @@ const sectionFields: Record<SectionId, readonly string[]> = {
     "boardingPoints",
   ],
   pricing: ["priceCents", "earlyBird"],
-  detail: ["description"],
+  detail: ["description", "precautions"],
   rich: [],
 };
 const currentSectionIndex = computed(() =>
@@ -221,10 +229,12 @@ const previewActivity = computed<ActivityPreviewData>(() => {
     id: id.value || undefined,
     title: fields.title,
     category: fields.category,
+    categoryName: selectedCategoryName.value,
     coverUrl: fields.coverUrl,
     galleryUrls: fields.galleryUrls,
     summary: fields.summary,
     description: fields.description,
+    precautions: fields.precautions,
     location: fields.location,
     meetingPoint: fields.meetingPoint,
     boardingPoints: fields.boardingPoints,
@@ -296,10 +306,13 @@ function assign(data: Activity) {
   Object.assign(fields, {
     title: data.title,
     category: data.category,
+    categoryId: data.categoryId,
+    categoryName: data.categoryName,
     coverUrl: data.coverUrl,
     galleryUrls: [...(data.galleryUrls || [])],
     summary: data.summary,
     description: data.description,
+    precautions: data.precautions ?? "",
     location: data.location,
     meetingPoint: stops.meetingPoint,
     boardingPoints: stops.boardingPoints,
@@ -355,19 +368,23 @@ async function load(background = false) {
     else if (alive) loading.value = false;
   }
 }
-function activityDateInput(value: string, original?: string) {
+function activityDateInput(value: string, original?: string | null) {
   return original && toShanghaiInput(original) === value
     ? original
-    : fromShanghaiInput(value);
+    : value
+      ? fromShanghaiInput(value)
+      : null;
 }
 function input(): ActivityInput {
   return {
     title: fields.title.trim(),
     category: fields.category,
+    ...(fields.categoryId ? { categoryId: fields.categoryId } : {}),
     coverUrl: fields.coverUrl.trim(),
     galleryUrls: [...fields.galleryUrls],
     summary: fields.summary.trim(),
     description: fields.description.trim(),
+    precautions: fields.precautions.trim(),
     location: fields.location.trim(),
     meetingPoint:
       fields.meetingPoint.trim() ||
@@ -410,6 +427,9 @@ function writeError(e: unknown) {
       ? e.message
       : errorMessage(e);
 }
+const requiresSavedSchedule = computed(
+  () => !!current.value && current.value.status !== "DRAFT",
+);
 async function save() {
   // 图文编辑器位于表单内，已保存活动的图文板块不触发活动信息保存。
   if (editSection.value === "rich" && id.value) return;
@@ -428,7 +448,11 @@ async function save() {
   }
   const draftContent = draftEditor?.dirty ? draftEditor.readContent() : null;
   const priceCents = parseDraftPrice(priceYuan.value);
-  errors.value = validateActivity(input(), current.value?.registeredCount || 0);
+  errors.value = validateActivity(
+    input(),
+    current.value?.registeredCount || 0,
+    requiresSavedSchedule.value,
+  );
   if (pricingDirty.value && priceCents === null)
     errors.value.priceCents = "价格需为 0–1000000 元，最多两位小数";
   const earlyBirdError = validateEarlyBird(
@@ -666,6 +690,22 @@ function requestAction(action: "publish" | "cancel") {
     error.value = "请先保存当前修改，再执行发布或取消。";
     return;
   }
+  if (
+    action === "publish" &&
+    current.value &&
+    (!current.value.startAt ||
+      !current.value.endAt ||
+      !current.value.registrationDeadline)
+  ) {
+    errors.value = validateActivity(
+      input(),
+      current.value.registeredCount,
+      true,
+    );
+    editSection.value = "schedule";
+    error.value = "请先补齐开始时间、结束时间和报名截止时间，保存后再发布。";
+    return;
+  }
   dialog.value = action;
 }
 async function confirmAction() {
@@ -738,7 +778,50 @@ onBeforeRouteUpdate(
     (await canLeaveContent()) &&
     (!dirty.value || (await askConfirm("修改尚未保存，确定切换活动吗？"))),
 );
+const activityCatalog = ref(defaultActivityCategories);
+const categoryCatalogReady = ref(false);
+const selectedCategoryId = computed({
+  get: () => fields.categoryId || fields.category,
+  set: (id: string) => {
+    fields.categoryId = id;
+    fields.category = legacyActivityCategory(id);
+    fields.categoryName = activityCatalog.value.find(
+      (item) => item.id === id,
+    )?.name;
+  },
+});
+const selectedCategoryName = computed(
+  () =>
+    (categoryCatalogReady.value
+      ? activityCatalog.value.find(
+          (item) => item.id === selectedCategoryId.value,
+        )?.name
+      : undefined) ||
+    fields.categoryName ||
+    categories[fields.category],
+);
+const categoryOptions = computed(() =>
+  activityCatalog.value.some((item) => item.id === selectedCategoryId.value)
+    ? activityCatalog.value
+    : [
+        ...activityCatalog.value,
+        {
+          id: selectedCategoryId.value,
+          name: selectedCategoryName.value,
+          sortOrder: 0,
+          version: 0,
+        },
+      ],
+);
 onMounted(() => {
+  void loadActivityCategories()
+    .then((items) => {
+      if (alive) {
+        activityCatalog.value = items;
+        categoryCatalogReady.value = true;
+      }
+    })
+    .catch(() => {});
   void load();
   window.addEventListener("beforeunload", beforeUnload);
 });
@@ -898,13 +981,13 @@ useForegroundRefresh(() => {
                 <div class="field-row">
                   <label
                     >活动分类 <span class="required-mark">*</span
-                    ><select v-model="fields.category">
+                    ><select v-model="selectedCategoryId">
                       <option
-                        v-for="(label, key) in categories"
-                        :key="key"
-                        :value="key"
+                        v-for="item in categoryOptions"
+                        :key="item.id"
+                        :value="item.id"
                       >
-                        {{ label }}
+                        {{ item.name }}
                       </option></select
                     ><small class="field-error">{{
                       errors.category
@@ -1060,7 +1143,9 @@ useForegroundRefresh(() => {
               <div class="section-title">
                 <div>
                   <h2>时间与地点</h2>
-                  <p>时间均为北京时间；上车点在「上车点设置」中维护。</p>
+                  <p>
+                    时间均为北京时间；草稿可暂不填时间，发布前需补齐。地点可选填，上车点在「上车点设置」中维护。
+                  </p>
                 </div>
               </div>
               <fieldset :disabled="saving || readonly">
@@ -1071,7 +1156,7 @@ useForegroundRefresh(() => {
                     label="开始时间"
                     :presets="['09:00', '14:00', '19:00']"
                     :error="errors.startAt"
-                    required
+                    :required="requiresSavedSchedule"
                   />
                   <DateTimeField
                     id="activity-end"
@@ -1079,7 +1164,7 @@ useForegroundRefresh(() => {
                     label="结束时间"
                     :presets="['12:00', '17:00', '21:00']"
                     :error="errors.endAt"
-                    required
+                    :required="requiresSavedSchedule"
                   />
                   <DateTimeField
                     id="activity-deadline"
@@ -1087,12 +1172,11 @@ useForegroundRefresh(() => {
                     label="报名截止时间"
                     :presets="['18:00', '20:00', '22:00']"
                     :error="errors.registrationDeadline"
-                    required
+                    :required="requiresSavedSchedule"
                   />
                 </div>
                 <label
-                  >活动目的地 <span class="required-mark">*</span
-                  ><input
+                  >活动目的地<input
                     v-model="fields.location"
                     maxlength="200"
                     placeholder="城市 / 路线 / 目的地"
@@ -1102,8 +1186,7 @@ useForegroundRefresh(() => {
                 ><label
                   v-if="!fields.boardingPoints.length || fields.meetingPoint"
                 >
-                  具体集合地点 <span class="required-mark">*</span
-                  ><input
+                  具体集合地点<input
                     v-model="fields.meetingPoint"
                     maxlength="200"
                     placeholder="写明集合位置、交通指引"
@@ -1329,27 +1412,17 @@ useForegroundRefresh(() => {
                     errors.description
                   }}</small></label
                 >
+                <label>
+                  注意事项
+                  <textarea
+                    v-model="fields.precautions"
+                    rows="4"
+                    maxlength="4000"
+                    placeholder="填写活动安全、装备等提醒"
+                  />
+                  <small>留空时，小程序不显示「注意事项」。</small>
+                </label>
               </fieldset>
-              <div class="activity-content-entry">
-                <div>
-                  <strong>图文详情</strong>
-                  <p>
-                    {{
-                      id
-                        ? "编排行程文字、路线图片和表格，与活动信息分别保存。"
-                        : "可先编写图文，保存草稿时一并保存。"
-                    }}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  class="secondary"
-                  :disabled="saving"
-                  @click="jumpToContent"
-                >
-                  <AppIcon name="document" :size="16" />编辑图文详情
-                </button>
-              </div>
             </section>
             <section
               v-if="contentVisible && (!id || current?.id === id)"
@@ -2120,31 +2193,6 @@ useForegroundRefresh(() => {
   }
 }
 
-.activity-content-entry {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 18px;
-  margin-top: 18px;
-  padding: 16px;
-  border: 1px solid var(--rf-line);
-  border-radius: 8px;
-  background: var(--rf-bg);
-}
-.activity-content-entry strong {
-  font-size: 15px;
-}
-.activity-content-entry p {
-  margin: 4px 0 0;
-  color: var(--rf-muted);
-  font-size: 13px;
-}
-.activity-content-entry button {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-}
 .activity-rich-card {
   min-width: 0;
   margin: 24px 0;

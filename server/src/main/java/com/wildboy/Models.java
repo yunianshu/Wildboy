@@ -44,7 +44,13 @@ public final class Models {
       @NotBlank @Size(max = 200) String label,
       @Size(max = 300) String address,
       @DecimalMin("-90.0") @DecimalMax("90.0") Double latitude,
-      @DecimalMin("-180.0") @DecimalMax("180.0") Double longitude) {}
+      @DecimalMin("-180.0") @DecimalMax("180.0") Double longitude,
+      @Size(max = 200) String displayName) {
+    public NavigationPoint(String id, String kind, String label, String address,
+        Double latitude, Double longitude) {
+      this(id, kind, label, address, latitude, longitude, null);
+    }
+  }
 
   public record BoardingPointLocation(
       @NotBlank @Size(max = 200) String name,
@@ -101,7 +107,14 @@ public final class Models {
       OffsetDateTime createdAt,
       OffsetDateTime updatedAt, boolean identityRequired,
       int confirmedCount, int pendingPaymentCount, List<String> boardingPoints,
-      List<NavigationPoint> navigationPoints, EarlyBirdOffer earlyBird) {
+      List<NavigationPoint> navigationPoints, String precautions, String categoryId, String categoryName,
+      EarlyBirdOffer earlyBird) {
+    public Activity withNavigationPoints(List<NavigationPoint> points) {
+      return new Activity(id, title, category, coverUrl, galleryUrls, summary, description,
+          location, meetingPoint, startAt, endAt, registrationDeadline, capacity,
+          registeredCount, status, priceCents, currency, version, createdAt, updatedAt,
+          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions, categoryId, categoryName, earlyBird);
+    }
     public Activity(
         String id, String title, Category category, String coverUrl, List<String> galleryUrls,
         String summary, String description, String location, String meetingPoint,
@@ -112,7 +125,7 @@ public final class Models {
       this(id, title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint,
           startAt, endAt, registrationDeadline, capacity, registeredCount, status, priceCents,
           currency, version, createdAt, updatedAt, identityRequired, confirmedCount,
-          pendingPaymentCount, boardingPoints, List.of(), null);
+          pendingPaymentCount, boardingPoints, List.of(), "", category.name(), null, null);
     }
   }
 
@@ -123,19 +136,28 @@ public final class Models {
       @Size(max = 12) List<@NotBlank @Size(max = 2048) String> galleryUrls,
       @NotBlank @Size(max = 300) String summary,
       @NotBlank @Size(max = 20000) String description,
-      @NotBlank @Size(max = 200) String location,
-      @NotBlank @Size(max = 200) String meetingPoint,
-      @NotNull OffsetDateTime startAt,
-      @NotNull OffsetDateTime endAt,
-      @NotNull OffsetDateTime registrationDeadline,
+      @Size(max = 200) String location,
+      @Size(max = 200) String meetingPoint,
+      OffsetDateTime startAt,
+      OffsetDateTime endAt,
+      OffsetDateTime registrationDeadline,
       @Min(1) @Max(10000) int capacity,
       @Min(0) @Max(0) int priceCents,
       Long version, Boolean identityRequired,
       @Size(max = 20) List<@NotBlank @Size(max = 200) String> boardingPoints,
-      @Size(max = 30) List<@Valid NavigationPoint> navigationPoints) {
+      @Size(max = 30) List<@Valid NavigationPoint> navigationPoints,
+      @Size(max = 4000) String precautions,
+      @Size(max = 36) String categoryId) {
     @com.fasterxml.jackson.annotation.JsonCreator
     public ActivityInput {}
 
+    public ActivityInput(String title, Category category, String coverUrl, List<String> galleryUrls, String summary, String description, String location, String meetingPoint, OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime registrationDeadline, int capacity, int priceCents, Long version, Boolean identityRequired, List<String> boardingPoints, List<NavigationPoint> navigationPoints, String precautions) {
+      this(title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint, startAt, endAt, registrationDeadline, capacity, priceCents, version, identityRequired, boardingPoints, navigationPoints, precautions, null);
+    }
+
+    public ActivityInput(String title, Category category, String coverUrl, List<String> galleryUrls, String summary, String description, String location, String meetingPoint, OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime registrationDeadline, int capacity, int priceCents, Long version, Boolean identityRequired, List<String> boardingPoints, List<NavigationPoint> navigationPoints) {
+      this(title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint, startAt, endAt, registrationDeadline, capacity, priceCents, version, identityRequired, boardingPoints, navigationPoints, null);
+    }
     public ActivityInput(String title, Category category, String coverUrl, List<String> galleryUrls, String summary, String description, String location, String meetingPoint, OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime registrationDeadline, int capacity, int priceCents, Long version, Boolean identityRequired, List<String> boardingPoints) {
       this(title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint, startAt, endAt, registrationDeadline, capacity, priceCents, version, identityRequired, boardingPoints, null);
     }

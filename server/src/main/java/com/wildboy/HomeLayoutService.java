@@ -90,10 +90,7 @@ public class HomeLayoutService {
 
   List<Models.Activity> activitySuggestions() {
     return db.query(
-        """
-        SELECT a.*, COALESCE((SELECT SUM(o.party_size) FROM activity_order o
-          WHERE o.activity_id=a.id AND o.status='PENDING_PAYMENT'), 0) AS pending_payment_count
-        FROM activity a
+        ActivityService.ACTIVITY_SELECT + """
         WHERE a.status='PUBLISHED'
         ORDER BY (a.start_at < CURRENT_TIMESTAMP) ASC, a.start_at ASC, a.id ASC
         LIMIT 24

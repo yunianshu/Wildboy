@@ -44,11 +44,14 @@ export function categoryName(code: string): string {
 export function validCategory(code: string): code is Category {
   return categories.some((c) => c.code === code);
 }
-export function dateLabel(value: string): string {
+export function dateLabel(value: string, format: "compact" | "cn" = "compact"): string {
   const d = new Date(value);
   if (!Number.isFinite(d.getTime())) return "时间待确认";
   const n = new Date(d.getTime() + 8 * 3600000);
-  return `${n.getUTCMonth() + 1}.${String(n.getUTCDate()).padStart(2, "0")} ${String(n.getUTCHours()).padStart(2, "0")}:${String(n.getUTCMinutes()).padStart(2, "0")}`;
+  const month = n.getUTCMonth() + 1;
+  const day = String(n.getUTCDate()).padStart(2, "0");
+  const time = `${String(n.getUTCHours()).padStart(2, "0")}:${String(n.getUTCMinutes()).padStart(2, "0")}`;
+  return format === "cn" ? `${month}月${day}日 ${time}` : `${month}.${day} ${time}`;
 }
 export function registrationState(
   a: Activity,
@@ -155,7 +158,7 @@ export function activityView(a: Activity) {
       a.status === "PUBLISHED" &&
       Date.parse(a.registrationDeadline) > Date.now() &&
       Date.parse(a.startAt) > Date.now(),
-    categoryName: categoryName(a.category),
+    categoryName: a.categoryName || categoryName(a.category),
     dateText: dateLabel(a.startAt),
     priceLabel: a.priceCents === 0 ? "免费参与" : price ? `${price} / 人` : "价格待确认",
     earlyBirdLabel: earlyBirdLabel(a.earlyBird),

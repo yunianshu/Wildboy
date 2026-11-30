@@ -24,7 +24,18 @@ const base = {
   createdAt: "2026-10-01T00:00:00Z",
   updatedAt: "2026-10-01T00:00:00Z",
 };
-async function render(path: string) {
+async function render(path: string, customCategories?: unknown[]) {
+  const appRequests = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, options?: RequestInit) => {
+    if (url.endsWith("/activity-categories")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => customCategories || [],
+      });
+    }
+    return appRequests(url, options);
+  });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -42,6 +53,39 @@ async function render(path: string) {
   return { wrapper, router };
 }
 beforeEach(() => vi.unstubAllGlobals());
+it("offers configured activity categories and saves a custom ID", async () => {
+  const custom = {
+    id: "ac356474-b5a3-4278-88df-bd0cbd2cf431",
+    name: "夜间徒步",
+    sortOrder: 5,
+    version: 0,
+  };
+  const fetch = vi.fn(async (_url: string, options: RequestInit = {}) => ({
+    ok: true,
+    status: 200,
+    json: async () =>
+      options.method === "PUT"
+        ? { ...base, ...JSON.parse(String(options.body)) }
+        : base,
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const { wrapper } = await render("/activities/activity-1/edit", [custom]);
+  try {
+    const category = wrapper
+      .findAll("select")
+      .find((s) => s.find(`option[value="${custom.id}"]`).exists())!;
+    await category.setValue(custom.id);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    const put = fetch.mock.calls.find(([, o]) => o?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+      category: "WEEKLY",
+      categoryId: custom.id,
+    });
+  } finally {
+    wrapper.unmount();
+  }
+});
 // 封面与更多图片走上传：向 ImageUpload 的文件输入注入 PNG 并打桩上传接口
 const pngBuffer = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -335,6 +379,9 @@ describe("editor workflow", () => {
     expect(isActive(description.element as HTMLElement)).toBe(true);
     expect(isActive(end.element as HTMLElement)).toBe(false);
     await description.setValue("请在出发前检查装备。");
+    await wrapper
+      .get('textarea[maxlength="4000"]')
+      .setValue("  穿防滑鞋\n自备饮水  ");
     await section("基本信息").trigger("click");
     expect((title.element as HTMLInputElement).value).toBe("更新后的活动");
     await wrapper.get("form").trigger("submit");
@@ -347,6 +394,7 @@ describe("editor workflow", () => {
       title: "更新后的活动",
       endAt: expect.stringContaining("T18:00"),
       description: "请在出发前检查装备。",
+      precautions: "穿防滑鞋\n自备饮水",
       coverUrl: published.coverUrl,
       galleryUrls: published.galleryUrls,
       boardingPoints: published.boardingPoints,
@@ -443,7 +491,10 @@ describe("editor workflow", () => {
       {
         title: "活动详情",
         groups: [],
-        controls: ["textarea|textarea||填写行程、路线难度、装备及安全提示"],
+        controls: [
+          "textarea|textarea||填写行程、路线难度、装备及安全提示",
+          "textarea|textarea||填写活动安全、装备等提醒",
+        ],
       },
     ]);
     created.wrapper.unmount();
@@ -536,6 +587,70 @@ describe("editor workflow", () => {
     wrapper.unmount();
   });
 
+  it("saves a new draft without dates or places and points publication to the missing schedule", async () => {
+    const draft = {
+      ...base,
+      id: "draft-no-dates",
+      status: "DRAFT",
+      startAt: null,
+      endAt: null,
+      registrationDeadline: null,
+      location: "",
+      meetingPoint: "",
+    };
+    const fetch = vi.fn();
+    withMedia(fetch, (url) => ({
+      ok: true,
+      status: 201,
+      json: async () =>
+        url.endsWith("/activity-boarding-point-locations") ? [] : draft,
+    }));
+    vi.stubGlobal("fetch", fetch);
+    const { wrapper, router } = await render("/activities/new");
+    for (const [selector, value] of [
+      ['input[placeholder="活动名称"]', base.title],
+      ['textarea[placeholder="活动简介"]', base.summary],
+      ['textarea[maxlength="20000"]', base.description],
+    ])
+      await wrapper.get(selector!).setValue(value);
+    await uploadCover(wrapper);
+    await wrapper.get("#activity-start-time").setValue("09:00");
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.text()).toContain("请选择有效开始时间");
+    expect(
+      fetch.mock.calls.some(([url]) => url.endsWith("/admin/activities")),
+    ).toBe(false);
+    await wrapper.get("#activity-start-time").setValue("");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    const post = fetch.mock.calls.find(
+      ([url, opts]) =>
+        url.endsWith("/admin/activities") && opts?.method === "POST",
+    );
+    expect(JSON.parse(post?.[1].body)).toMatchObject({
+      startAt: null,
+      endAt: null,
+      registrationDeadline: null,
+      location: "",
+      meetingPoint: "",
+    });
+    expect(router.currentRoute.value.path).toBe(
+      "/activities/draft-no-dates/edit",
+    );
+    const publish = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "发布活动")!;
+    await publish.trigger("click");
+    expect(wrapper.text()).toContain(
+      "请先补齐开始时间、结束时间和报名截止时间",
+    );
+    expect(wrapper.get("#activity-start").isVisible()).toBe(true);
+    expect(fetch.mock.calls.some(([url]) => url.endsWith("/publish"))).toBe(
+      false,
+    );
+    wrapper.unmount();
+  });
+
   it("mirrors departure time, price and seats in the on-demand preview", async () => {
     vi.stubGlobal("fetch", vi.fn());
     const { wrapper } = await render("/activities/new");
@@ -548,7 +663,7 @@ describe("editor workflow", () => {
     await wrapper.get("#activity-start-time").setValue("09:00");
     await wrapper.get('[aria-label="活动报名原价"]').setValue("99.5");
     await wrapper.get('input[type="number"]').setValue(8);
-    expect(preview()).toContain("05/02 09:00 出发");
+    expect(preview()).toContain("5月02日 09:00 出发");
     expect(preview()).toContain("¥99.50 / 人");
     expect(preview()).toContain("共 8 位，已占 0 位");
     await wrapper.get('[aria-label="活动报名原价"]').setValue("12.345");
@@ -756,6 +871,7 @@ describe("editor workflow", () => {
         expect.objectContaining({
           kind: "BOARDING",
           label: "厦门北站南广场",
+          displayName: "厦门北站",
           address: "厦门北站南广场",
           latitude: 24.6,
           longitude: 118.1,

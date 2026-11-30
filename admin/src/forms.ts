@@ -3,7 +3,7 @@ import type { ActivityInput } from "./types";
 export const maxBoardingPoints = 20;
 export const maxBoardingPointLength = 200;
 
-export function toShanghaiInput(value: string) {
+export function toShanghaiInput(value: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return "";
   const parts = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Shanghai",
@@ -34,7 +34,7 @@ export function imageUrlValid(value: string) {
     return false;
   }
 }
-export function validateActivity(input: ActivityInput, registered = 0) {
+export function validateActivity(input: ActivityInput, registered = 0, requireSchedule = true) {
   const errors: Record<string, string> = {};
   if (input.title.trim().length < 2 || input.title.trim().length > 100)
     errors.title = "请输入 2–100 字的活动标题";
@@ -44,10 +44,8 @@ export function validateActivity(input: ActivityInput, registered = 0) {
     errors.summary = "请输入不超过 300 字的活动摘要";
   if (!input.description.trim() || input.description.length > 20000)
     errors.description = "请输入完整活动说明（不超过 20,000 字）";
-  if (!input.location.trim() || input.location.length > 200)
-    errors.location = "请填写目的地";
-  if (!input.meetingPoint.trim() || input.meetingPoint.length > 200)
-    errors.meetingPoint = "请填写集合地点";
+  if (input.location.length > 200) errors.location = "目的地最多 200 字";
+  if (input.meetingPoint.length > 200) errors.meetingPoint = "集合地点最多 200 字";
   const boardingPoints = input.boardingPoints ?? [];
   if (
     boardingPoints.length > maxBoardingPoints ||
@@ -63,14 +61,17 @@ export function validateActivity(input: ActivityInput, registered = 0) {
     input.galleryUrls.some((url) => !imageUrlValid(url))
   )
     errors.galleryUrls = "最多 8 张图片，使用 HTTPS 地址或 /assets/ 路径";
-  const start = Date.parse(input.startAt),
-    end = Date.parse(input.endAt),
-    deadline = Date.parse(input.registrationDeadline);
-  if (!Number.isFinite(start)) errors.startAt = "请选择有效开始时间";
-  if (!Number.isFinite(end) || end <= start)
-    errors.endAt = "结束时间必须晚于开始时间";
-  if (!Number.isFinite(deadline) || deadline > start)
-    errors.registrationDeadline = "报名截止时间不能晚于开始时间";
+  const start = Date.parse(input.startAt ?? ""),
+    end = Date.parse(input.endAt ?? ""),
+    deadline = Date.parse(input.registrationDeadline ?? "");
+  if ((requireSchedule || input.startAt !== null) && !Number.isFinite(start))
+    errors.startAt = "请选择有效开始时间";
+  if ((requireSchedule || input.endAt !== null) && !Number.isFinite(end))
+    errors.endAt = "请选择有效结束时间";
+  else if (end <= start) errors.endAt = "结束时间必须晚于开始时间";
+  if ((requireSchedule || input.registrationDeadline !== null) && !Number.isFinite(deadline))
+    errors.registrationDeadline = "请选择有效报名截止时间";
+  else if (deadline > start) errors.registrationDeadline = "报名截止时间不能晚于开始时间";
   if (
     !Number.isInteger(input.capacity) ||
     input.capacity < Math.max(1, registered) ||
@@ -80,8 +81,8 @@ export function validateActivity(input: ActivityInput, registered = 0) {
   if (input.priceCents !== 0) errors.priceCents = "请在报名价格区设置金额";
   return errors;
 }
-export function displayDate(value: string, withYear = false) {
-  if (!Number.isFinite(Date.parse(value))) return "—";
+export function displayDate(value: string | null, withYear = false) {
+  if (!value || !Number.isFinite(Date.parse(value))) return "—";
   return new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",
     // 活动可能跨年，列表等场景需要带上年份。

@@ -23,7 +23,7 @@ button.share { position: absolute; top: 12px; right: 16px; z-index: 2; display: 
 .fact-label { color: var(--rf-muted); }
 .fact-price { color: var(--rf-primary-text); font-weight: 600; }
 .fee-note { display: block; color: var(--rf-muted); font-size: 12px; }
-.signup-copy { display: block; }
+.signup-copy { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .registration-count { margin-bottom: 8px; font-weight: 600; color: var(--rf-primary-text); }
 .participant-line { padding: 4px 0; }
 .article-page > .notice { margin: 12px 16px 0; padding: 12px; }
@@ -155,17 +155,21 @@ button.share { position: absolute; top: 12px; right: 16px; z-index: 2; display: 
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  animation: nav-mask-in 160ms ease-out both;
 }
 .nav-sheet {
+  box-sizing: border-box;
   background: var(--rf-surface);
   border-radius: 16px 16px 0 0;
   padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
-  max-height: 70vh;
+  max-height: 82vh;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  animation: nav-sheet-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .nav-sheet-head {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -185,7 +189,14 @@ button.share { position: absolute; top: 12px; right: 16px; z-index: 2; display: 
   color: var(--rf-muted);
 }
 .nav-sheet-list {
-  max-height: 52vh;
+  min-height: 0;
+  max-height: calc(82vh - 92px);
+  max-height: calc(82vh - 92px - env(safe-area-inset-bottom));
+}
+.nav-sheet-list-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .nav-sheet-item {
   display: flex;
@@ -193,7 +204,6 @@ button.share { position: absolute; top: 12px; right: 16px; z-index: 2; display: 
   justify-content: space-between;
   gap: 12px;
   padding: 12px;
-  margin-bottom: 8px;
   border-radius: 10px;
   background: var(--rf-bg);
 }
@@ -225,10 +235,16 @@ button.share { position: absolute; top: 12px; right: 16px; z-index: 2; display: 
   font-weight: 600;
   color: var(--rf-ink);
 }
-.nav-sheet-addr {
-  overflow-wrap: anywhere;
-  font-size: 12px;
-  color: var(--rf-muted);
+@keyframes nav-mask-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-
+@keyframes nav-sheet-in {
+  from { transform: translateY(24px); }
+  to { transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-sheet-mask { animation-duration: 90ms; }
+  .nav-sheet { animation: none; }
+}
 @import "../../styles/slate-components.wxss";

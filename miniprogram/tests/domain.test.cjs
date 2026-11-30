@@ -22,6 +22,8 @@ test("category labels preserve requested wording and exactly four entries", () =
 });
 test("dates display Asia/Shanghai independent of host zone", () => {
   assert.equal(d.dateLabel("2026-10-25T18:00:00Z"), "10.26 02:00");
+  assert.equal(d.dateLabel("2026-12-04T18:00:00Z", "cn"), "12月05日 02:00");
+  assert.equal(d.dateLabel("2026-12-05T18:00:00+08:00", "cn"), "12月05日 18:00");
   assert.equal(d.dateLabel("bad"), "时间待确认");
 });
 test("registration preserves free flow and opens valid published paid activities", () => {

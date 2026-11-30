@@ -117,6 +117,7 @@ public class ActivityService {
           occupied-pending,pending,
           json.readValue(r.getString("boarding_points"), new TypeReference<List<String>>() {}),
           json.readValue(r.getString("navigation_points"), new TypeReference<List<NavigationPoint>>() {}),
+          r.getString("precautions"), r.getString("effective_category"), r.getString("effective_category_name"),
           r.getInt("early_bird_participant_limit") == 0 ? null : new EarlyBirdOffer(
               r.getInt("early_bird_participant_limit"), r.getInt("early_bird_remaining"),
               EarlyBirdPricingMode.valueOf(r.getString("early_bird_pricing_mode")),
@@ -126,8 +127,12 @@ public class ActivityService {
     }
   }
 
-  private static final String ACTIVITY_SELECT = """
-      SELECT a.*,COALESCE((SELECT SUM(o.party_size) FROM activity_order o
+  private static final String DEFAULT_PRECAUTIONS = "天气、路况可能变化，请量力报名、备齐装备、出发前核对安排，并听从领队、不留痕迹。取消规则以报名截止和活动开始时间为准。";
+
+  static final String ACTIVITY_SELECT = """
+      SELECT a.*,COALESCE(a.category_id,a.category) AS effective_category,
+        (SELECT c.name FROM activity_category c WHERE c.id=COALESCE(a.category_id,a.category)) AS effective_category_name,
+        COALESCE((SELECT SUM(o.party_size) FROM activity_order o
         WHERE o.activity_id=a.id AND o.status='PENDING_PAYMENT'),0) AS pending_payment_count,
         GREATEST(a.early_bird_participant_limit-COALESCE((SELECT SUM(o.early_bird_participants) FROM activity_order o
         WHERE o.activity_id=a.id AND o.status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')),0),0)::int
@@ -158,6 +163,12 @@ public class ActivityService {
   public Page<Activity> list(
       Category category, ActivityStatus status, String title, String keyword, int page, int size, boolean admin,
       boolean upcomingFull) {
+    return list(category, null, status, title, keyword, page, size, admin, upcomingFull);
+  }
+
+  public Page<Activity> list(
+      Category category, String categoryId, ActivityStatus status, String title, String keyword,
+      int page, int size, boolean admin, boolean upcomingFull) {
     pageCheck(page, size);
     var args = new ArrayList<Object>();
     String where = admin ? " WHERE 1=1" : " WHERE status='PUBLISHED'";
@@ -168,7 +179,10 @@ public class ActivityService {
     if (admin && upcomingFull) {
       where += " AND status='PUBLISHED' AND start_at>=CURRENT_TIMESTAMP AND " + FULL_CAPACITY_FILTER;
     }
-    if (category != null) {
+    if (categoryId != null) {
+      where += " AND COALESCE(category_id,category)=?";
+      args.add(categoryId);
+    } else if (category != null) {
       where += " AND category=?";
       args.add(category.name());
     }
@@ -207,7 +221,38 @@ public class ActivityService {
             this::map,
             id);
     if (items.isEmpty()) throw ApiException.notFound();
-    return items.getFirst();
+    Activity activity = items.getFirst();
+    return activity.withNavigationPoints(addLegacyBoardingDisplayNames(activity.navigationPoints()));
+  }
+
+  private static boolean needsBoardingDisplayName(NavigationPoint point) {
+    return "BOARDING".equals(point.kind())
+        && (point.displayName() == null || point.displayName().isBlank())
+        && point.address() != null && !point.address().isBlank()
+        && point.latitude() != null && point.longitude() != null;
+  }
+
+  private List<NavigationPoint> addLegacyBoardingDisplayNames(List<NavigationPoint> points) {
+    var addresses = points.stream().filter(ActivityService::needsBoardingDisplayName)
+        .map(NavigationPoint::address).distinct().toList();
+    if (addresses.isEmpty()) return points;
+    var catalog = db.query("""
+        SELECT name, address, latitude, longitude, display_name FROM activity_boarding_point
+        WHERE NULLIF(BTRIM(display_name),'') IS NOT NULL AND address IN (
+        """ + String.join(",", Collections.nCopies(addresses.size(), "?")) + ")",
+        (r, n) -> new BoardingPointLocation(r.getString("name"), r.getString("address"),
+            r.getObject("latitude", Double.class), r.getObject("longitude", Double.class),
+            r.getString("display_name")), addresses.toArray());
+    // A catalog edit must never move the pin of an already saved activity.
+    return points.stream().map(point -> {
+      if (!needsBoardingDisplayName(point)) return point;
+      var names = catalog.stream().filter(row -> row.address().equals(point.address())
+              && Objects.equals(row.latitude(), point.latitude())
+              && Objects.equals(row.longitude(), point.longitude()))
+          .map(row -> row.displayName().strip()).distinct().toList();
+      return names.size() == 1 ? new NavigationPoint(point.id(), point.kind(), point.label(),
+          point.address(), point.latitude(), point.longitude(), names.getFirst()) : point;
+    }).toList();
   }
 
   Activity lock(String id) {
@@ -217,10 +262,21 @@ public class ActivityService {
   }
 
   void validate(ActivityInput i) {
-    if (!i.endAt().isAfter(i.startAt()) || i.registrationDeadline().isAfter(i.startAt()))
+    if (i.startAt() != null
+        && ((i.endAt() != null && !i.endAt().isAfter(i.startAt()))
+            || (i.registrationDeadline() != null && i.registrationDeadline().isAfter(i.startAt()))))
       throw new ApiException(400, "INVALID_DATES", "结束时间应晚于开始时间，报名截止不得晚于开始时间");
     validateUrl(i.coverUrl());
     if (i.galleryUrls() != null) i.galleryUrls().forEach(this::validateUrl);
+  }
+
+  private void requireSchedule(OffsetDateTime start, OffsetDateTime end, OffsetDateTime deadline) {
+    if (start == null || end == null || deadline == null)
+      throw new ApiException(400, "MISSING_ACTIVITY_SCHEDULE", "请先填写开始时间、结束时间和报名截止时间，再发布活动");
+  }
+
+  private String optionalLocation(String value) {
+    return value == null ? "" : value.strip();
   }
 
   void validateUrl(String value) {
@@ -333,7 +389,11 @@ public class ActivityService {
           ? UUID.randomUUID().toString()
           : p.id().strip();
       if (pid.length() > 64) pid = pid.substring(0, 64);
-      result.add(new NavigationPoint(pid, p.kind(), label, address, p.latitude(), p.longitude()));
+      String displayName = p.displayName() == null ? "" : p.displayName().strip();
+      if (displayName.length() > 200)
+        throw new ApiException(400, "INVALID_NAVIGATION_POINT", "导航地点显示名称最多 200 字");
+      result.add(new NavigationPoint(pid, p.kind(), label, address, p.latitude(), p.longitude(),
+          displayName.isEmpty() ? null : displayName));
     }
     return result;
   }
@@ -361,8 +421,8 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "INSERT INTO"
-            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points)"
-            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?)",
+            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points,precautions,category_id)"
+            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?,?,?)",
         id,
         i.title().strip(),
         i.category().name(),
@@ -370,14 +430,16 @@ public class ActivityService {
         gallery(i),
         i.summary().strip(),
         i.description(),
-        i.location().strip(),
-        i.meetingPoint().strip(),
+        optionalLocation(i.location()),
+        optionalLocation(i.meetingPoint()),
         i.startAt(),
         i.endAt(),
         i.registrationDeadline(),
         i.capacity(), Boolean.TRUE.equals(i.identityRequired()),
         pointsJson,
-        navJson);
+        navJson,
+        i.precautions() == null ? DEFAULT_PRECAUTIONS : i.precautions().strip(),
+        selectedCategory(i, null));
     audit(actor, id, "ACTIVITY_CREATE");
     return get(id, true);
   }
@@ -388,6 +450,20 @@ public class ActivityService {
         SELECT EXISTS(SELECT 1 FROM registration WHERE activity_id=?)
             OR EXISTS(SELECT 1 FROM activity_order WHERE activity_id=?)
         """, Boolean.class, activityId, activityId));
+  }
+
+  private String selectedCategory(ActivityInput input, Activity existing) {
+    String id = input.categoryId();
+    if (id == null) {
+      // Edits by older clients must not erase a custom assignment.
+      return existing != null && existing.category() == input.category() ? existing.categoryId() : null;
+    }
+    if (id.isBlank() || id.length() > 36 ||
+        !Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS (SELECT 1 FROM activity_category WHERE id=?)", Boolean.class, id)))
+      throw new ApiException(400, "INVALID_ACTIVITY_CATEGORY", "请选择有效的活动分类");
+    if (Arrays.stream(Category.values()).anyMatch(c -> c.name().equals(id) && c != input.category()))
+      throw new ApiException(400, "INVALID_ACTIVITY_CATEGORY", "活动分类与兼容类别不一致");
+    return id;
   }
 
   @Transactional
@@ -404,8 +480,9 @@ public class ActivityService {
       throw ApiException.conflict("ACTIVITY_IDENTITY_LOCKED","活动已有报名或待付款占位，暂不能更改实名要求");
     OffsetDateTime now = OffsetDateTime.now();
     boolean published = a.status().equals("PUBLISHED");
-    boolean wasUpcoming = a.startAt().isAfter(now);
-    boolean willBeUpcoming = i.startAt().isAfter(now);
+    if (!a.status().equals("DRAFT")) requireSchedule(i.startAt(), i.endAt(), i.registrationDeadline());
+    boolean wasUpcoming = a.startAt() != null && a.startAt().isAfter(now);
+    boolean willBeUpcoming = i.startAt() != null && i.startAt().isAfter(now);
     if (published && wasUpcoming && !willBeUpcoming) {
       throw ApiException.conflict("ACTIVITY_STARTED", "未开始活动的开始时间必须晚于当前时间");
     }
@@ -425,7 +502,7 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "UPDATE activity SET"
-            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
+            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,precautions=?,category_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
             + " WHERE id=?",
         i.title().strip(),
         i.category().name(),
@@ -433,14 +510,16 @@ public class ActivityService {
         gallery(i),
         i.summary().strip(),
         i.description(),
-        i.location().strip(),
-        i.meetingPoint().strip(),
+        optionalLocation(i.location()),
+        optionalLocation(i.meetingPoint()),
         i.startAt(),
         i.endAt(),
         i.registrationDeadline(),
         i.capacity(), i.identityRequired() == null ? a.identityRequired() : i.identityRequired(),
         pointsJson,
         navJson,
+        i.precautions() == null ? a.precautions() : i.precautions().strip(),
+        selectedCategory(i, a),
         id);
     audit(actor, id, "ACTIVITY_EDIT");
     Activity edited = get(id, true);
@@ -505,8 +584,9 @@ public class ActivityService {
     Activity a = lock(id);
     checkVersion(a, version);
     if (!a.status().equals("DRAFT")) throw ApiException.conflict("INVALID_STATE", "只有草稿可以发布");
-    if (!a.registrationDeadline().isAfter(OffsetDateTime.now())
-        || !a.startAt().isAfter(OffsetDateTime.now()))
+    requireSchedule(a.startAt(), a.endAt(), a.registrationDeadline());
+    var now = OffsetDateTime.now();
+    if (!a.registrationDeadline().isAfter(now) || !a.startAt().isAfter(now))
       throw ApiException.conflict("ACTIVITY_EXPIRED", "请设置未来的活动与报名截止时间");
     db.update(
         "UPDATE activity SET status='PUBLISHED',version=version+1,updated_at=CURRENT_TIMESTAMP"
@@ -521,6 +601,7 @@ public class ActivityService {
     Activity a = lock(id);
     checkVersion(a, version);
     if (a.status().equals("CANCELLED")) return a;
+    requireSchedule(a.startAt(), a.endAt(), a.registrationDeadline());
     if (!a.startAt().isAfter(OffsetDateTime.now()))
       throw ApiException.conflict("ACTIVITY_STARTED", "已开始活动不能取消");
     if (db.queryForObject("SELECT COUNT(*) FROM activity_order WHERE activity_id=? AND status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')", Integer.class, id)>0)

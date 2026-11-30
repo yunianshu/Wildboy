@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { activityStops } from "../boarding";
-import { displayDate, fromShanghaiInput } from "../forms";
+import { fromShanghaiInput, toShanghaiInput } from "../forms";
 import { renderPreviewMarkdown } from "../previewMarkdown";
 import {
   categories,
@@ -19,17 +19,19 @@ export interface ActivityPreviewData {
   id?: string;
   title: string;
   category: Category;
+  categoryName?: string;
   coverUrl: string;
   galleryUrls: string[];
   summary: string;
   description: string;
+  precautions?: string;
   location: string;
   meetingPoint: string;
   boardingPoints?: string[];
   navigationPoints?: NavigationPoint[];
-  startAt: string;
-  endAt: string;
-  registrationDeadline: string;
+  startAt: string | null;
+  endAt: string | null;
+  registrationDeadline: string | null;
   capacity: number;
   priceCents: number | null;
   earlyBird?: EarlyBirdOffer | null;
@@ -48,7 +50,7 @@ const props = defineProps<{
 
 defineEmits<{ retryContent: [] }>();
 
-function normalizeIso(value: string): string {
+function normalizeIso(value: string | null): string {
   if (!value) return "";
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
     return fromShanghaiInput(value);
@@ -56,24 +58,22 @@ function normalizeIso(value: string): string {
   return value;
 }
 
-function formatDate(value: string): string {
-  const iso = normalizeIso(value);
-  return iso && Number.isFinite(Date.parse(iso)) ? displayDate(iso, true) : "";
+function formatDate(value: string | null): string {
+  const beijing = toShanghaiInput(normalizeIso(value));
+  if (!beijing) return "";
+  return `${Number(beijing.slice(5, 7))}月${beijing.slice(8, 10)}日 ${beijing.slice(11)}`;
 }
 
-function formatShortDate(value: string): string {
-  const iso = normalizeIso(value);
-  return iso && Number.isFinite(Date.parse(iso)) ? displayDate(iso, false) : "";
-}
-
-const startText = computed(() => formatShortDate(props.activity.startAt));
-const endText = computed(() => formatDate(props.activity.endAt));
+const departureText = computed(() => formatDate(props.activity.startAt));
 const deadlineText = computed(() =>
   formatDate(props.activity.registrationDeadline),
 );
 
 const categoryName = computed(
-  () => categories[props.activity.category] || "活动",
+  () =>
+    props.activity.categoryName ||
+    categories[props.activity.category] ||
+    "活动",
 );
 
 const priceLabel = computed(() => {
@@ -97,30 +97,6 @@ const navPointsWithCoord = computed(() =>
   ),
 );
 
-const destHasCoord = computed(() =>
-  navPointsWithCoord.value.some((p) => p.kind === "DESTINATION"),
-);
-
-const meetHasCoord = computed(() =>
-  navPointsWithCoord.value.some((p) => p.kind === "MEETING"),
-);
-
-const meetingPoint = computed(() => {
-  const meeting = props.activity.meetingPoint?.trim() || "";
-  return meeting === "示例集合点"
-    ? stopsInfo.value.navigationPoints
-        .find(
-          (p) =>
-            p.kind === "MEETING" &&
-            p.address?.trim() &&
-            p.address.trim() !== meeting,
-        )
-        ?.address?.trim() || ""
-    : meeting;
-});
-const showDestination = computed(() =>
-  Boolean(props.activity.location?.trim()),
-);
 const showFee = computed(
   () =>
     props.activity.priceCents === null ||
@@ -129,13 +105,9 @@ const showFee = computed(
 );
 const showSchedule = computed(() =>
   Boolean(
-    startText.value ||
-    endText.value ||
     deadlineText.value ||
-    showDestination.value ||
     capacity.value ||
     showFee.value ||
-    meetingPoint.value ||
     navPointsWithCoord.value.length,
   ),
 );
@@ -199,7 +171,12 @@ const actionButton = computed(() => {
 
       <div class="mp-head">
         <h3 class="mp-title">{{ activity.title || "未填写活动标题" }}</h3>
-        <div class="mp-meta">{{ categoryName }} · {{ startText }} 出发</div>
+        <div class="mp-meta">
+          {{ categoryName
+          }}<template v-if="departureText">
+            · {{ departureText }} 出发</template
+          >
+        </div>
       </div>
 
       <p class="mp-intro">{{ activity.summary || "暂未填写活动摘要" }}</p>
@@ -219,32 +196,6 @@ const actionButton = computed(() => {
           </span>
         </div>
         <div class="mp-section-body">
-          <div v-if="startText" class="mp-fact-row">
-            <span class="mp-fact-label">出发时间</span>
-            <span>{{ startText }}</span>
-          </div>
-          <div v-if="endText" class="mp-fact-row">
-            <span class="mp-fact-label">结束时间</span>
-            <span>{{ endText }}</span>
-          </div>
-          <div v-if="showDestination" class="mp-fact-row">
-            <span class="mp-fact-label">活动地点</span>
-            <div class="mp-nav-value">
-              <span class="mp-address">{{ activity.location }}</span>
-              <span class="mp-nav-tag">{{
-                destHasCoord ? "导航" : "复制"
-              }}</span>
-            </div>
-          </div>
-          <div v-if="meetingPoint" class="mp-fact-row">
-            <span class="mp-fact-label">集合地点</span>
-            <div class="mp-nav-value">
-              <span class="mp-address">{{ meetingPoint }}</span>
-              <span class="mp-nav-tag">{{
-                meetHasCoord ? "导航" : "复制"
-              }}</span>
-            </div>
-          </div>
           <div v-if="deadlineText" class="mp-fact-row">
             <span class="mp-fact-label">报名截止</span>
             <span>{{ deadlineText }}</span>
@@ -297,7 +248,7 @@ const actionButton = computed(() => {
       </section>
 
       <section class="mp-section">
-        <div class="mp-section-bar">线路与流程</div>
+        <div class="mp-section-bar">活动详情</div>
         <div class="mp-section-body">
           <p v-if="contentLoading" class="mp-muted">正在加载图文详情…</p>
           <div
@@ -321,11 +272,11 @@ const actionButton = computed(() => {
         </div>
       </section>
 
-      <section class="mp-section">
+      <section v-if="activity.precautions?.trim()" class="mp-section">
         <div class="mp-section-bar">注意事项</div>
         <div class="mp-section-body">
           <p class="mp-signup-copy">
-            天气、路况可能变化，请量力报名、备齐装备、出发前核对安排，并听从领队、不留痕迹。取消规则以报名截止和活动开始时间为准。
+            {{ activity.precautions }}
           </p>
         </div>
       </section>

@@ -74,6 +74,163 @@ class HomeLayoutAndActivityUpgradeTest {
     }
   }
 
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void categoryMoveSwapsAnAdjacentPairAndRejectsStalePositions() throws Exception {
+    String path = "/api/v1/admin/activity-categories";
+    var created = mvc.perform(post(path).header("Authorization", adminHeader)
+        .contentType("application/json").content(json.createObjectNode().put("name", "直观调整测试").toString()))
+        .andExpect(status().isCreated()).andReturn();
+    var id = json.readTree(created.getResponse().getContentAsByteArray()).get("id").asText();
+    mvc.perform(get("/api/v1/activity-categories")).andExpect(status().isOk())
+        .andExpect(jsonPath("$[4].id").value(id));
+    var wrongNeighbor = json.createObjectNode().put("direction","UP").put("version",0)
+        .put("neighborId","HOLIDAY").put("neighborVersion",0);
+    mvc.perform(post(path + "/" + id + "/move").header("Authorization", adminHeader)
+        .contentType("application/json").content(wrongNeighbor.toString())).andExpect(status().isConflict());
+    var move = wrongNeighbor.put("neighborId","LEISURE");
+    mvc.perform(post(path + "/" + id + "/move").header("Authorization", adminHeader)
+        .contentType("application/json").content(move.toString())).andExpect(status().isOk())
+        .andExpect(jsonPath("$[3].id").value(id)).andExpect(jsonPath("$[4].id").value("LEISURE"));
+    mvc.perform(post(path + "/" + id + "/move").header("Authorization", adminHeader)
+        .contentType("application/json").content(move.toString())).andExpect(status().isConflict());
+    mvc.perform(put(path + "/" + id).header("Authorization", adminHeader).contentType("application/json")
+        .content(json.createObjectNode().put("name","改名后位置不变").put("version",1).toString()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.sortOrder").value(4));
+    mvc.perform(get("/api/v1/activity-categories")).andExpect(status().isOk())
+        .andExpect(jsonPath("$[3].name").value("改名后位置不变")).andExpect(jsonPath("$[4].id").value("LEISURE"));
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void customActivityCategoryRemainsStableAcrossRenameLegacyEditAndCopy() throws Exception {
+    String path = "/api/v1/admin/activity-categories";
+    var category = json.createObjectNode().put("name", " 夜间徒步 ").put("sortOrder", 5);
+    mvc.perform(get("/api/v1/activity-categories")).andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value("WEEKLY")).andExpect(jsonPath("$[0].name").value("户外活动"));
+    mvc.perform(post(path).contentType("application/json").content(category.toString()))
+        .andExpect(status().isUnauthorized());
+    var created = mvc.perform(post(path).header("Authorization", adminHeader)
+        .contentType("application/json").content(category.toString())).andExpect(status().isCreated())
+        .andExpect(jsonPath("$.name").value("夜间徒步")).andReturn();
+    String categoryId = json.readTree(created.getResponse().getContentAsByteArray()).get("id").asText();
+    mvc.perform(post(path).header("Authorization", adminHeader)
+        .contentType("application/json").content(category.toString())).andExpect(status().isConflict());
+    var source = createPublished("夜走测试", 80, List.of());
+    var input = json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(copies.snapshot(source))
+        .put("version", source.version()).put("categoryId", categoryId);
+    var activityPath = "/api/v1/admin/activities/" + source.id();
+    mvc.perform(put(activityPath).header("Authorization", adminHeader).contentType("application/json")
+        .content(input.toString())).andExpect(status().isOk()).andExpect(jsonPath("$.categoryId").value(categoryId));
+    category.put("name", "夜行路线").put("version", 0);
+    mvc.perform(put(path + "/" + categoryId).header("Authorization", adminHeader)
+        .contentType("application/json").content(category.toString())).andExpect(status().isOk());
+    mvc.perform(put(path + "/" + categoryId).header("Authorization", adminHeader)
+        .contentType("application/json").content(category.toString())).andExpect(status().isConflict());
+    mvc.perform(get("/api/v1/activity-categories")).andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(categoryId)).andExpect(jsonPath("$[0].name").value("夜行路线"));
+    mvc.perform(get("/api/v1/activities").param("categoryId", categoryId))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.items[0].categoryName").value("夜行路线"));
+    mvc.perform(get("/api/v1/activities").param("categoryId", "WEEKLY").param("title", "夜走测试"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    var updated = activities.get(source.id(), true);
+    input.remove("categoryId");
+    input.put("version", updated.version()).put("title", "旧客户端编辑");
+    mvc.perform(put(activityPath).header("Authorization", adminHeader).contentType("application/json")
+        .content(input.toString())).andExpect(status().isOk()).andExpect(jsonPath("$.categoryId").value(categoryId));
+    assertThat(copies.snapshot(activities.get(source.id(), true)).categoryId()).isEqualTo(categoryId);
+  }
+
+  @Test
+  void incompleteActivityDraftStaysPrivateUntilScheduleIsCompleted() throws Exception {
+    var start = OffsetDateTime.now().plusDays(12).withNano(0);
+    var input = json.createObjectNode()
+        .put("title", "未排期测试草稿").put("category", "WEEKLY")
+        .put("coverUrl", "/assets/activity.jpg").put("summary", "路线尚未敲定")
+        .put("description", "先保存活动文字").put("capacity", 20).put("priceCents", 0)
+        .putNull("startAt").putNull("endAt").putNull("registrationDeadline");
+    var result = mvc.perform(post("/api/v1/admin/activities").header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(input)))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("DRAFT"))
+        .andExpect(jsonPath("$.startAt").isEmpty()).andExpect(jsonPath("$.location").value(""))
+        .andExpect(jsonPath("$.meetingPoint").value("")).andReturn();
+    var body = json.readTree(result.getResponse().getContentAsByteArray());
+    var id = body.get("id").asText();
+    var adminRoute = "/api/v1/admin/activities/" + id;
+    var publicRoute = "/api/v1/activities/" + id;
+    var draft = activities.get(id, true);
+    assertThat(draft.startAt()).isNull();
+    assertThat(draft.endAt()).isNull();
+    assertThat(draft.registrationDeadline()).isNull();
+    mvc.perform(get(publicRoute)).andExpect(status().isNotFound());
+    mvc.perform(post(adminRoute + "/publish").header("Authorization", adminHeader)
+            .contentType("application/json").content("{\"version\":" + draft.version() + "}"))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MISSING_ACTIVITY_SCHEDULE"));
+
+    input.put("version", draft.version()).put("startAt", start.toString())
+        .put("endAt", start.minusHours(1).toString());
+    mvc.perform(put(adminRoute).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(input)))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_DATES"));
+
+    input.put("endAt", start.plusHours(3).toString())
+        .put("registrationDeadline", start.minusDays(1).toString());
+    mvc.perform(put(adminRoute).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(input)))
+        .andExpect(status().isOk());
+    var ready = activities.get(id, true);
+    mvc.perform(post(adminRoute + "/publish").header("Authorization", adminHeader)
+            .contentType("application/json").content("{\"version\":" + ready.version() + "}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PUBLISHED"));
+    mvc.perform(get(publicRoute)).andExpect(status().isOk());
+
+    input.put("version", activities.get(id, true).version()).putNull("startAt");
+    mvc.perform(put(adminRoute).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(input)))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MISSING_ACTIVITY_SCHEDULE"));
+  }
+
+  @Test
+  void activityPrecautionsRoundTripCopyAndClear() throws Exception {
+    var source = createPublished("注意事项验收", 12, List.of());
+    assertThat(source.precautions()).startsWith("天气、路况可能变化");
+    var custom = "请穿防滑鞋\n自备饮水";
+    var id = source.id();
+    var route = "/api/v1/admin/activities/" + id;
+    var snapshot = json.valueToTree(copies.snapshot(source));
+    var payload = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot;
+    payload.put("version", source.version());
+    payload.put("precautions", "  " + custom + "  ");
+    mvc.perform(put(route).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(payload)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(custom));
+    mvc.perform(get("/api/v1/activities/" + id))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(custom));
+
+    var edited = activities.get(id, true);
+    var copy = copies.copy(id, new ActivityCopyService.Copy(
+        source.startAt().plusDays(1), UUID.randomUUID().toString(), edited.version()), actorId);
+    assertThat(copy.precautions()).isEqualTo(custom);
+
+    payload.put("version", edited.version());
+    payload.remove("precautions");
+    mvc.perform(put(route).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(payload)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(custom));
+    payload.put("version", activities.get(id, true).version());
+    payload.put("precautions", "x".repeat(4001));
+    mvc.perform(put(route).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(payload)))
+        .andExpect(status().isBadRequest());
+    payload.put("precautions", "   ");
+    mvc.perform(put(route).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(payload)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(""));
+    mvc.perform(get("/api/v1/activities/" + id))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(""));
+  }
+
   @AfterAll
   static void cleanup() throws Exception {
     pg.close();
@@ -369,6 +526,27 @@ class HomeLayoutAndActivityUpgradeTest {
     activities.deleteBoardingPointLocation("North pier");
     assertThat(activities.get(copied.id(), true).navigationPoints()).contains(oldStop);
     assertThat(activities.listBoardingPointLocations()).noneMatch(p -> p.name().equals("North pier"));
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void publicDetailSeparatesBoardingNamesFromAddressesWithoutMovingThePin() throws Exception {
+    var legacy = new NavigationPoint("legacy", "BOARDING", "公交线路一览", "公交线路一览", 24.5, 118.1);
+    var named = new NavigationPoint("named", "BOARDING", "报名识别名称", "某街道详细地址", 24.6, 118.2, "  北门  ");
+    var moved = new NavigationPoint("moved", "BOARDING", "旧站地址", "旧站地址", 24.7, 118.3);
+    activities.saveBoardingPointLocation(new BoardingPointLocation("公交线路一览", "公交线路一览", 24.5, 118.1, "公园公交站"));
+    activities.saveBoardingPointLocation(new BoardingPointLocation("旧站地址", "旧站地址", 24.71, 118.3, "已移站点"));
+    var activity = createPublished("导航名称回归", 94, List.of(legacy, named, moved));
+    mvc.perform(get("/api/v1/activities/" + activity.id())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.navigationPoints[0].displayName").value("公园公交站"))
+        .andExpect(jsonPath("$.navigationPoints[0].label").value("公交线路一览"))
+        .andExpect(jsonPath("$.navigationPoints[0].address").value("公交线路一览"))
+        .andExpect(jsonPath("$.navigationPoints[0].latitude").value(24.5))
+        .andExpect(jsonPath("$.navigationPoints[1].displayName").value("北门"))
+        .andExpect(jsonPath("$.navigationPoints[1].address").value("某街道详细地址"))
+        .andExpect(jsonPath("$.navigationPoints[2].displayName").doesNotExist())
+        .andExpect(jsonPath("$.navigationPoints[2].latitude").value(24.7));
+    assertThat(activities.lock(activity.id()).navigationPoints().getFirst()).isEqualTo(legacy);
   }
 
   @Test
