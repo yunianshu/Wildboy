@@ -114,3 +114,44 @@ test('all three real load/resize hooks update only header geometry without busin
   }
   assert.deepEqual(reads, { window: 6, menu: 6 });
 });
+
+test('desktop activity search stays below the whole window toolbar even with a mobile-width or missing capsule', () => {
+  const { measureCapsuleHeader } = source('utils/capsule-header.ts');
+  info = { windowWidth: 414, windowHeight: 780, statusBarHeight: 20 };
+  menu = rect(315, 26, 87, 32);
+  const desktopToolbarBottom = 58;
+  for (const platform of ['windows', 'mac', 'ohos_pc']) {
+    context.wx.getDeviceInfo = () => ({ platform });
+    const search = measureCapsuleHeader('activity-search');
+    assert.ok(search.top >= desktopToolbarBottom + 8);
+    assert.equal(search.rightInset, 0);
+    assert.equal(measureCapsuleHeader().top, 26, 'other pages keep their title beside the capsule');
+  }
+  context.wx.getDeviceInfo = () => { throw new Error('Unavailable on older WeChat'); };
+  context.wx.getSystemInfoSync = () => ({ platform: 'windows' });
+  menu = undefined;
+  assert.ok(measureCapsuleHeader('activity-search').top > desktopToolbarBottom);
+  assert.equal(measureCapsuleHeader('activity-search').rightInset, 0);
+});
+
+test('activity page measures desktop geometry on load and resize, but leaves mobile search beside the capsule', () => {
+  source('pages/activities/index.ts');
+  const p = { data: {}, setData(update) { Object.assign(this.data, update); } };
+  context.wx.getDeviceInfo = () => ({ platform: 'windows' });
+  info = { windowWidth: 414, windowHeight: 780, statusBarHeight: 20 };
+  menu = rect(290, 26, 118, 32);
+  pageDefinition.onLoad.call(p);
+  assert.equal(p.data.headerLayout.top, menu.bottom + 8);
+  assert.equal(p.data.headerLayout.rightInset, 0);
+  info = { ...info, windowWidth: 800 };
+  menu = rect(674, 40, 118, 34);
+  pageDefinition.onResize.call(p);
+  assert.equal(p.data.headerLayout.top, menu.bottom + 8);
+  assert.equal(p.data.headerLayout.rightInset, 0);
+  for (const platform of ['ios', 'android', 'ohos', 'devtools']) {
+    context.wx.getDeviceInfo = () => ({ platform });
+    pageDefinition.onResize.call(p);
+    assert.equal(p.data.headerLayout.top, menu.top);
+    assert.ok(p.data.headerLayout.rightInset > 0);
+  }
+});

@@ -39,10 +39,24 @@ export function capsuleHeaderLayout(info?: WindowGeometry | null, menu?: Partial
 }
 
 /** Read afresh on load/resize; one unavailable native API does not discard the other. */
-export function measureCapsuleHeader(): CapsuleHeaderLayout {
+export function measureCapsuleHeader(mode: "title" | "activity-search" = "title"): CapsuleHeaderLayout {
   let info: WindowGeometry | undefined;
   let menu: Partial<MenuGeometry> | undefined;
   try { info = wx.getWindowInfo(); } catch (_) { /* Use a bounded layout fallback. */ }
   try { menu = wx.getMenuButtonBoundingClientRect(); } catch (_) { /* Keep the real status bar if available. */ }
-  return capsuleHeaderLayout(info, menu);
+  const layout = capsuleHeaderLayout(info, menu);
+  if (mode === "title") return layout;
+  let platform: string | undefined;
+  try { platform = wx.getDeviceInfo().platform; } catch (_) { /* Older clients use the legacy API. */ }
+  if (!platform) {
+    try { platform = wx.getSystemInfoSync().platform; } catch (_) { /* Keep the usual capsule layout. */ }
+  }
+  if (platform !== "windows" && platform !== "mac" && platform !== "ohos_pc") return layout;
+
+  // The desktop toolbar includes window controls outside the mini-program capsule.
+  // Place the search on its own row below the entire toolbar, even if the client
+  // reports a mobile-sized capsule or no rectangle at all.
+  const bottom = menu?.bottom;
+  const searchTop = finite(bottom) && bottom >= layout.top && bottom <= layout.top + 64 ? bottom + 8 : 0;
+  return { top: Math.max(64, layout.top + layout.height + 8, searchTop), height: 0, rightInset: 0 };
 }

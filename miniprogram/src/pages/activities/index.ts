@@ -67,7 +67,7 @@ Page({
   categoryEpoch: 0,
   filterActive: true,
   onLoad() {
-    const layout = measureCapsuleHeader();
+    const layout = measureCapsuleHeader("activity-search");
     this.setData({ topInset: layout.top + 10, headerLayout: layout });
   },
   onShow() {
@@ -120,7 +120,7 @@ Page({
     epoch.invalidate();
   },
   onResize() {
-    this.setData({ headerLayout: measureCapsuleHeader() });
+    this.setData({ headerLayout: measureCapsuleHeader("activity-search") });
     // A rotated viewport invalidates the old geometry: re-frame the strip
     // in place, never reload the listing. The frame only exists on the full
     // page instance, not on bare geometry-only hosts.
