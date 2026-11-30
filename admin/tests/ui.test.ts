@@ -193,6 +193,40 @@ describe("real component flows", () => {
     expect(wrapper.get(".ui-state").text()).toBe("暂无活动");
     wrapper.unmount();
   });
+  it("filters the right-hand list from the category rail and retains search and status", async () => {
+    const id = "11111111-1111-1111-1111-111111111111";
+    const params: URLSearchParams[] = [];
+    const activity = {
+      id: "night", title: "山谷夜行", location: "山谷", coverUrl: "/cover.png",
+      category: "WEEKLY", categoryId: id, categoryName: "夜间徒步",
+      startAt: "2026-12-01T08:00:00+08:00", priceCents: 0, registeredCount: 0,
+      capacity: 20, status: "PUBLISHED",
+    };
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+      const url = new URL(path, "https://example.test");
+      if (url.pathname.endsWith("/activity-categories")) {
+        return { ok: true, status: 200, json: async () => [{ id, name: "夜间徒步", sortOrder: 10, version: 0 }] };
+      }
+      params.push(url.searchParams);
+      const items = url.searchParams.get("categoryId") === id ? [activity] : [];
+      return { ok: true, status: 200, json: async () => ({ items, total: items.length, size: 8, hasMore: false }) };
+    }));
+    const { wrapper, router } = await mounted(ActivitiesView, "/activities?status=PUBLISHED&title=山谷&page=2");
+    await flushPromises();
+    const rail = wrapper.get(".activity-category-options");
+    const custom = rail.findAll("button").find(b => b.text() === "夜间徒步")!;
+    await custom.trigger("click");
+    await flushPromises();
+    expect(custom.attributes("aria-pressed")).toBe("true");
+    expect(Object.fromEntries(params.at(-1)!)).toMatchObject({ categoryId: id, page: "0", title: "山谷", status: "PUBLISHED" });
+    expect(router.currentRoute.value.query.category).toBe(id);
+    expect(wrapper.get(".activity-results").text()).toContain("山谷夜行");
+    await rail.findAll("button")[0].trigger("click");
+    await flushPromises();
+    expect(params.at(-1)?.get("categoryId")).toBeNull();
+    expect(params.at(-1)?.get("status")).toBe("PUBLISHED");
+    wrapper.unmount();
+  });
   it("cancel dialog emits no confirmation and Escape cancels", async () => {
     const wrapper = mount(ConfirmDialog, {
       props: {

@@ -123,6 +123,11 @@ const result = ref<Page<Activity>>({
 const hasFilters = computed(() =>
   Boolean(query.value.trim() || category.value || status.value),
 );
+const activeCategoryName = computed(() => category.value
+  ? catalog.value.find(item => item.id === category.value)?.name
+    || result.value.items.find(item => (item.categoryId || item.category) === category.value)?.categoryName
+    || "当前分类"
+  : "全部活动");
 const route = inject(routeLocationKey, null);
 const router = inject(routerKey, null);
 function restoreFilters() {
@@ -204,6 +209,11 @@ function scheduleSearch() {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(applyFilters, 300);
 }
+function selectCategory(id: string) {
+  if (id === category.value) return;
+  category.value = id;
+  applyFilters();
+}
 function resetFilters() {
   query.value = "";
   category.value = "";
@@ -242,6 +252,17 @@ useForegroundRefresh(() => {
     <p v-if="reopenNotice" role="status" class="success-box">
       {{ reopenNotice }}
     </p>
+    <div class="activity-layout">
+      <aside class="activity-category-rail" aria-labelledby="activity-category-heading">
+        <h2 id="activity-category-heading">活动分类</h2>
+        <div class="activity-category-options" role="group" aria-label="按活动分类筛选">
+          <button type="button" :aria-pressed="!category" @click="selectCategory('')">全部活动</button>
+          <button v-for="item in catalog" :key="item.id" type="button"
+            :aria-pressed="category === item.id" @click="selectCategory(item.id)">{{ item.name }}</button>
+        </div>
+      </aside>
+      <section class="activity-results" aria-labelledby="activity-results-heading">
+        <h2 id="activity-results-heading" class="activity-results-heading">{{ activeCategoryName }}</h2>
     <form
       class="activity-filters"
       role="search"
@@ -257,12 +278,6 @@ useForegroundRefresh(() => {
         maxlength="100"
         @input="scheduleSearch"
       />
-      <label class="activity-category-filter"><span>活动分类</span><select v-model="category" aria-label="活动分类" @change="applyFilters">
-        <option value="">全部分类</option>
-        <option v-for="item in catalog" :key="item.id" :value="item.id">
-          {{ item.name }}
-        </option>
-      </select></label>
       <select v-model="status" aria-label="活动状态" @change="applyFilters">
         <option value="">全部状态</option>
         <option v-for="(label, key) in statuses" :key="key" :value="key">
@@ -430,6 +445,8 @@ useForegroundRefresh(() => {
     >
       共 {{ result.total }} 场活动
     </p>
+      </section>
+    </div>
     <FormModal
       v-if="orderScope"
       placement="right"
@@ -504,17 +521,23 @@ useForegroundRefresh(() => {
   width: 9rem;
   max-width: 100%;
 }
-.activity-category-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--rf-muted);
+.activity-layout { display: grid; grid-template-columns: clamp(156px, 17%, 208px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.activity-category-rail { min-width: 0; padding: 14px 12px; border-radius: 12px; background: var(--rf-surface); }
+.activity-category-rail h2 { font-size: 14px; margin: 0 8px 10px; }
+.activity-category-options { display: grid; gap: 4px; }
+.activity-category-options button {
+  width: 100%; min-height: 40px; padding: 8px 10px; justify-content: flex-start; text-align: left; overflow-wrap: anywhere;
+  border: 0; border-radius: 8px; color: var(--rf-ink); background: transparent;
 }
-.activity-category-filter span { white-space: nowrap; }
-.activity-category-filter select { margin: 0; }
+.activity-category-options button:hover { background: var(--rf-surface-subtle); }
+.activity-category-options button[aria-pressed="true"] { color: var(--rf-primary-text); background: var(--rf-soft); font-weight: 700; }
+.activity-results { min-width: 0; container-type: inline-size; }
+.activity-results-heading { font-size: 17px; margin: 2px 0 12px; }
+@media (max-width: 720px) {
+  .activity-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .activity-category-options { display: flex; gap: 4px; overflow-x: auto; }
+  .activity-category-options button { flex: 0 0 auto; width: auto; max-width: min(220px, 75vw); }
+}
 .activity-empty {
   flex-direction: column;
   align-items: center;
@@ -634,7 +657,7 @@ useForegroundRefresh(() => {
   min-width: 44px;
   color: var(--rf-primary-text);
 }
-@media (max-width: 1199px) {
+@container (max-width: 860px) {
   .activity-table-wrap {
     overflow: visible;
     border: 0;
@@ -681,7 +704,7 @@ useForegroundRefresh(() => {
     justify-content: flex-end;
   }
 }
-@media (max-width: 600px) {
+@container (max-width: 590px) {
   .activity-table tbody {
     grid-template-columns: minmax(0, 1fr);
   }

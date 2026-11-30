@@ -69,14 +69,16 @@ onMounted(load);
 </script>
 
 <template>
-  <main class="workspace category-workspace">
-    <RouterLink class="category-back" to="/activities"><AppIcon name="back" :size="16" />活动管理</RouterLink>
-    <header class="category-header">
+  <main class="workspace">
+    <header class="page-heading category-header">
       <div>
         <h1>活动分类</h1>
         <p>调整这里的位置，小程序按相同顺序显示。</p>
       </div>
-      <button class="primary" :disabled="loading || !!loadError || busy || !!movingId" @click="open()"><AppIcon name="plus" :size="16" />新增分类</button>
+      <div class="category-header-actions">
+        <RouterLink class="secondary button category-back" to="/activities"><AppIcon name="back" :size="16" />活动管理</RouterLink>
+        <button class="primary" :disabled="loading || !!loadError || busy || !!movingId" @click="open()"><AppIcon name="plus" :size="16" />新增分类</button>
+      </div>
     </header>
     <p v-if="status" class="success-box" role="status">{{ status }}</p>
     <p v-if="loading" role="status">正在加载活动分类…</p>
@@ -113,12 +115,10 @@ onMounted(load);
   </main>
 </template>
 <style scoped>
-.category-workspace { max-width: 980px; }
-.category-back { display: inline-flex; gap: 6px; align-items: center; min-height: 32px; color: var(--rf-primary-text); text-decoration: none; }
-.category-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin: 8px 0 24px; }
+.category-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .category-header h1 { margin: 0; }
 .category-header p, .category-note { margin: 5px 0 0; color: var(--rf-muted); line-height: 1.6; }
-.category-header .primary { display: inline-flex; gap: 6px; align-items: center; flex-shrink: 0; }
+.category-header-actions :is(.primary, .category-back) { display: inline-flex; gap: 6px; align-items: center; flex-shrink: 0; }
 .category-list { background: var(--rf-surface); border-radius: 14px; padding: 14px 20px 16px; }
 .category-list-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .category-list-heading h2 { font-size: 17px; margin: 0; }
