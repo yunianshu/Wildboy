@@ -37,6 +37,7 @@ test("concise forms retain personal-data purposes and financial uncertainty warn
   assert.match(page("orders"), /已付款、未发货订单可申请整单退款/);
   assert.match(page("detail"), /活动详情/);
   assert.match(page("detail"), /注意事项[\s\S]*\{\{activity\.precautions\}\}/);
-  assert.doesNotMatch(page("detail"), /线路与流程|出发时间|结束时间|活动地点|集合地点|天气、路况可能变化|article-meta[^\n]*出发/);
+  assert.doesNotMatch(page("detail"), /线路与流程|出发时间|结束时间|活动地点|集合地点|天气、路况可能变化/);
+  assert.match(page("detail"), /class="article-meta">\{\{activity\.categoryName\}\}<text wx:if="\{\{departureTime\}\}"> · \{\{departureTime\}\} 出发<\/text>/);
   assert.match(page("privacy"), /document.content/);
 });

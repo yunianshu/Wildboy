@@ -25,6 +25,12 @@ import { enterPage } from "../../utils/page-motion";
 
 const epoch = new RequestEpoch();
 
+function activityTimeText(value: unknown): string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value))
+    ? dateLabel(value, "cn")
+    : "";
+}
+
 type NavDisplayItem = {
   id: string;
   kind: "DESTINATION" | "MEETING" | "BOARDING";
@@ -108,6 +114,7 @@ Page({
     error: "",
     registrationError: "",
     registrationSyncing: false,
+    departureTime: "",
     deadline: "",
     cancelling: false,
   },
@@ -162,10 +169,8 @@ Page({
       if (!epoch.valid(n)) return;
       const navPoints = extractNavItems(a.navigationPoints);
       const facts = activityView({ ...a, coverUrl: mediaUrl(a.coverUrl), galleryUrls: a.galleryUrls.map(mediaUrl) });
-      const deadline =
-        typeof a.registrationDeadline === "string" && Number.isFinite(Date.parse(a.registrationDeadline))
-          ? dateLabel(a.registrationDeadline, "cn")
-          : "";
+      const departureTime = activityTimeText(a.startAt);
+      const deadline = activityTimeText(a.registrationDeadline);
       const showCapacity = Number.isFinite(a.capacity) && a.capacity > 0;
       const showFee = Number.isFinite(a.priceCents) && a.priceCents >= 0;
       const meetingPoint = facts.meetingPoint?.trim() || "";
@@ -175,6 +180,7 @@ Page({
         showCapacity,
         showFee,
         navPoints,
+        departureTime,
         deadline,
       });
       if (hasSession()) {

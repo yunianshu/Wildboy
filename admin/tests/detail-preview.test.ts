@@ -93,8 +93,7 @@ describe("ActivityDetailPreview & ProductDetailPreview", () => {
     });
 
     expect(wrapper.text()).toContain("武功山周末轻装线");
-    expect(wrapper.get(".mp-meta").text()).not.toContain("出发");
-    expect(wrapper.get(".mp-meta").text()).not.toContain("08:00");
+    expect(wrapper.get(".mp-meta").text()).toContain("12月20日 08:00 出发");
     expect(wrapper.text()).toContain("报名截止");
     expect(wrapper.text()).toContain("12月19日 20:00");
     expect(wrapper.text()).toContain("¥299.00 / 人");
@@ -112,6 +111,7 @@ describe("ActivityDetailPreview & ProductDetailPreview", () => {
       ...wrapper.props("activity"), startAt: "", endAt: "", registrationDeadline: "",
       location: "", meetingPoint: "", capacity: 0, priceCents: 0,
     } });
+    expect(wrapper.get(".mp-meta").text()).not.toContain("出发");
     expect(wrapper.findAll(".mp-fact-label").map((row) => row.text())).toEqual(["标准费用"]);
     expect(wrapper.text()).toContain("免费参与");
   });

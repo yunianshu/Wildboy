@@ -60,6 +60,7 @@ function formatDate(value: string | null): string {
   return `${Number(beijing.slice(5, 7))}月${beijing.slice(8, 10)}日 ${beijing.slice(11)}`;
 }
 
+const departureText = computed(() => formatDate(props.activity.startAt));
 const deadlineText = computed(() =>
   formatDate(props.activity.registrationDeadline),
 );
@@ -144,7 +145,7 @@ const actionButton = computed(() => {
 
       <div class="mp-head">
         <h3 class="mp-title">{{ activity.title || "未填写活动标题" }}</h3>
-        <div class="mp-meta">{{ categoryName }}</div>
+        <div class="mp-meta">{{ categoryName }}<template v-if="departureText"> · {{ departureText }} 出发</template></div>
       </div>
 
       <p class="mp-intro">{{ activity.summary || "暂未填写活动摘要" }}</p>

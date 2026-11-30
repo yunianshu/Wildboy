@@ -304,6 +304,26 @@ test("activity detail displays confirmed attendee avatars/nicknames and supports
   assert.equal(openedLocations[1].name, "海沧阿罗海广场");
 });
 
+test("activity detail keeps departure and cutoff separate and clears invalid or missing departure", async () => {
+  let startAt = "2099-12-05T01:00:00Z";
+  api.request = async () => ({
+    id: "act-times", category: "WEEKLY", coverUrl: "", galleryUrls: [],
+    startAt, registrationDeadline: "2099-12-04T10:00:00Z", capacity: 20,
+    registeredCount: 0, priceCents: 0, status: "PUBLISHED",
+  });
+  const detail = mountPage("detail");
+  detail.onLoad({ id: "act-times" });
+  await detail.load();
+  assert.equal(detail.data.departureTime, "12月05日 09:00");
+  assert.equal(detail.data.deadline, "12月04日 18:00");
+  for (const missing of [null, "invalid"]) {
+    startAt = missing;
+    await detail.load();
+    assert.equal(detail.data.departureTime, "");
+    assert.equal(detail.data.deadline, "12月04日 18:00");
+  }
+});
+
 test("activity detail omits boarding list and gates unset facts without turning zero price into no price", () => {
   const markup = require("node:fs").readFileSync(require("node:path").join(__dirname, "../dist/pages/detail/index.wxml"), "utf8");
   assert.match(markup, /集合位置/);
