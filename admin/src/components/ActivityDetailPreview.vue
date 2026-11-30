@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { activityStops } from "../boarding";
-import { displayDate, fromShanghaiInput } from "../forms";
+import { fromShanghaiInput, toShanghaiInput } from "../forms";
 import { renderPreviewMarkdown } from "../previewMarkdown";
 import {
   categories,
@@ -26,9 +26,9 @@ export interface ActivityPreviewData {
   meetingPoint: string;
   boardingPoints?: string[];
   navigationPoints?: NavigationPoint[];
-  startAt: string;
-  endAt: string;
-  registrationDeadline: string;
+  startAt: string | null;
+  endAt: string | null;
+  registrationDeadline: string | null;
   capacity: number;
   priceCents: number;
   registeredCount?: number;
@@ -46,7 +46,7 @@ const props = defineProps<{
 
 defineEmits<{ retryContent: [] }>();
 
-function normalizeIso(value: string): string {
+function normalizeIso(value: string | null): string {
   if (!value) return "";
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
     return fromShanghaiInput(value);
@@ -54,17 +54,12 @@ function normalizeIso(value: string): string {
   return value;
 }
 
-function formatDate(value: string): string {
-  const iso = normalizeIso(value);
-  return iso && Number.isFinite(Date.parse(iso)) ? displayDate(iso, true) : "";
+function formatDate(value: string | null): string {
+  const beijing = toShanghaiInput(normalizeIso(value));
+  if (!beijing) return "";
+  return `${Number(beijing.slice(5, 7))}月${beijing.slice(8, 10)}日 ${beijing.slice(11)}`;
 }
 
-function formatShortDate(value: string): string {
-  const iso = normalizeIso(value);
-  return iso && Number.isFinite(Date.parse(iso)) ? displayDate(iso, false) : "";
-}
-
-const startText = computed(() => formatShortDate(props.activity.startAt));
 const deadlineText = computed(() =>
   formatDate(props.activity.registrationDeadline),
 );
@@ -149,7 +144,7 @@ const actionButton = computed(() => {
 
       <div class="mp-head">
         <h3 class="mp-title">{{ activity.title || "未填写活动标题" }}</h3>
-        <div class="mp-meta">{{ categoryName }} · {{ startText }} 出发</div>
+        <div class="mp-meta">{{ categoryName }}</div>
       </div>
 
       <p class="mp-intro">{{ activity.summary || "暂未填写活动摘要" }}</p>

@@ -76,8 +76,8 @@ const reopenTarget = ref<Activity | null>(null),
 function isExpired(item: Activity) {
   return (
     item.status === "PUBLISHED" &&
-    Number.isFinite(Date.parse(item.startAt)) &&
-    Date.parse(item.startAt) <= Date.now()
+    Number.isFinite(Date.parse(item.startAt ?? "")) &&
+    Date.parse(item.startAt ?? "") <= Date.now()
   );
 }
 function onReopened(created: Activity) {

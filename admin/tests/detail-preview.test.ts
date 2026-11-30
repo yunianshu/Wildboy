@@ -93,6 +93,10 @@ describe("ActivityDetailPreview & ProductDetailPreview", () => {
     });
 
     expect(wrapper.text()).toContain("武功山周末轻装线");
+    expect(wrapper.get(".mp-meta").text()).not.toContain("出发");
+    expect(wrapper.get(".mp-meta").text()).not.toContain("08:00");
+    expect(wrapper.text()).toContain("报名截止");
+    expect(wrapper.text()).toContain("12月19日 20:00");
     expect(wrapper.text()).toContain("¥299.00 / 人");
     expect(wrapper.text()).toContain("共 24 位，已占 6 位");
     expect(wrapper.text()).toContain("打开地图导航");

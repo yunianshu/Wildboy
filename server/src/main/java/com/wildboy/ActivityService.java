@@ -213,10 +213,21 @@ public class ActivityService {
   }
 
   void validate(ActivityInput i) {
-    if (!i.endAt().isAfter(i.startAt()) || i.registrationDeadline().isAfter(i.startAt()))
+    if (i.startAt() != null
+        && ((i.endAt() != null && !i.endAt().isAfter(i.startAt()))
+            || (i.registrationDeadline() != null && i.registrationDeadline().isAfter(i.startAt()))))
       throw new ApiException(400, "INVALID_DATES", "结束时间应晚于开始时间，报名截止不得晚于开始时间");
     validateUrl(i.coverUrl());
     if (i.galleryUrls() != null) i.galleryUrls().forEach(this::validateUrl);
+  }
+
+  private void requireSchedule(OffsetDateTime start, OffsetDateTime end, OffsetDateTime deadline) {
+    if (start == null || end == null || deadline == null)
+      throw new ApiException(400, "MISSING_ACTIVITY_SCHEDULE", "请先填写开始时间、结束时间和报名截止时间，再发布活动");
+  }
+
+  private String optionalLocation(String value) {
+    return value == null ? "" : value.strip();
   }
 
   void validateUrl(String value) {
@@ -366,8 +377,8 @@ public class ActivityService {
         gallery(i),
         i.summary().strip(),
         i.description(),
-        i.location().strip(),
-        i.meetingPoint().strip(),
+        optionalLocation(i.location()),
+        optionalLocation(i.meetingPoint()),
         i.startAt(),
         i.endAt(),
         i.registrationDeadline(),
@@ -399,8 +410,9 @@ public class ActivityService {
       throw ApiException.conflict("ACTIVITY_IDENTITY_LOCKED","活动已有报名或待付款占位，暂不能更改实名要求");
     OffsetDateTime now = OffsetDateTime.now();
     boolean published = a.status().equals("PUBLISHED");
-    boolean wasUpcoming = a.startAt().isAfter(now);
-    boolean willBeUpcoming = i.startAt().isAfter(now);
+    if (!a.status().equals("DRAFT")) requireSchedule(i.startAt(), i.endAt(), i.registrationDeadline());
+    boolean wasUpcoming = a.startAt() != null && a.startAt().isAfter(now);
+    boolean willBeUpcoming = i.startAt() != null && i.startAt().isAfter(now);
     if (published && wasUpcoming && !willBeUpcoming) {
       throw ApiException.conflict("ACTIVITY_STARTED", "未开始活动的开始时间必须晚于当前时间");
     }
@@ -428,8 +440,8 @@ public class ActivityService {
         gallery(i),
         i.summary().strip(),
         i.description(),
-        i.location().strip(),
-        i.meetingPoint().strip(),
+        optionalLocation(i.location()),
+        optionalLocation(i.meetingPoint()),
         i.startAt(),
         i.endAt(),
         i.registrationDeadline(),
@@ -501,8 +513,9 @@ public class ActivityService {
     Activity a = lock(id);
     checkVersion(a, version);
     if (!a.status().equals("DRAFT")) throw ApiException.conflict("INVALID_STATE", "只有草稿可以发布");
-    if (!a.registrationDeadline().isAfter(OffsetDateTime.now())
-        || !a.startAt().isAfter(OffsetDateTime.now()))
+    requireSchedule(a.startAt(), a.endAt(), a.registrationDeadline());
+    var now = OffsetDateTime.now();
+    if (!a.registrationDeadline().isAfter(now) || !a.startAt().isAfter(now))
       throw ApiException.conflict("ACTIVITY_EXPIRED", "请设置未来的活动与报名截止时间");
     db.update(
         "UPDATE activity SET status='PUBLISHED',version=version+1,updated_at=CURRENT_TIMESTAMP"
@@ -517,6 +530,7 @@ public class ActivityService {
     Activity a = lock(id);
     checkVersion(a, version);
     if (a.status().equals("CANCELLED")) return a;
+    requireSchedule(a.startAt(), a.endAt(), a.registrationDeadline());
     if (!a.startAt().isAfter(OffsetDateTime.now()))
       throw ApiException.conflict("ACTIVITY_STARTED", "已开始活动不能取消");
     if (db.queryForObject("SELECT COUNT(*) FROM activity_order WHERE activity_id=? AND status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')", Integer.class, id)>0)

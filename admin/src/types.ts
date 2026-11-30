@@ -28,9 +28,9 @@ export interface ActivityInput {
   meetingPoint: string;
   boardingPoints?: string[];
   navigationPoints?: NavigationPoint[];
-  startAt: string;
-  endAt: string;
-  registrationDeadline: string;
+  startAt: string | null;
+  endAt: string | null;
+  registrationDeadline: string | null;
   identityRequired?: boolean;
   capacity: number;
   priceCents: number;

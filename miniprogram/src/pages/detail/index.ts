@@ -162,8 +162,10 @@ Page({
       if (!epoch.valid(n)) return;
       const navPoints = extractNavItems(a.navigationPoints);
       const facts = activityView({ ...a, coverUrl: mediaUrl(a.coverUrl), galleryUrls: a.galleryUrls.map(mediaUrl) });
-      const date = (value: string) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? dateLabel(value) : "";
-      const deadline = date(a.registrationDeadline);
+      const deadline =
+        typeof a.registrationDeadline === "string" && Number.isFinite(Date.parse(a.registrationDeadline))
+          ? dateLabel(a.registrationDeadline, "cn")
+          : "";
       const showCapacity = Number.isFinite(a.capacity) && a.capacity > 0;
       const showFee = Number.isFinite(a.priceCents) && a.priceCents >= 0;
       const meetingPoint = facts.meetingPoint?.trim() || "";

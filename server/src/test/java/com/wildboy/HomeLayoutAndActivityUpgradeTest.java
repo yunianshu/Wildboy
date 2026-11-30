@@ -75,6 +75,55 @@ class HomeLayoutAndActivityUpgradeTest {
   }
 
   @Test
+  void incompleteActivityDraftStaysPrivateUntilScheduleIsCompleted() throws Exception {
+    var start = OffsetDateTime.now().plusDays(12).withNano(0);
+    var input = json.createObjectNode()
+        .put("title", "未排期测试草稿").put("category", "WEEKLY")
+        .put("coverUrl", "/assets/activity.jpg").put("summary", "路线尚未敲定")
+        .put("description", "先保存活动文字").put("capacity", 20).put("priceCents", 0)
+        .putNull("startAt").putNull("endAt").putNull("registrationDeadline");
+    var result = mvc.perform(post("/api/v1/admin/activities").header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(input)))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("DRAFT"))
+        .andExpect(jsonPath("$.startAt").isEmpty()).andExpect(jsonPath("$.location").value(""))
+        .andExpect(jsonPath("$.meetingPoint").value("")).andReturn();
+    var body = json.readTree(result.getResponse().getContentAsByteArray());
+    var id = body.get("id").asText();
+    var adminRoute = "/api/v1/admin/activities/" + id;
+    var publicRoute = "/api/v1/activities/" + id;
+    var draft = activities.get(id, true);
+    assertThat(draft.startAt()).isNull();
+    assertThat(draft.endAt()).isNull();
+    assertThat(draft.registrationDeadline()).isNull();
+    mvc.perform(get(publicRoute)).andExpect(status().isNotFound());
+    mvc.perform(post(adminRoute + "/publish").header("Authorization", adminHeader)
+            .contentType("application/json").content("{\"version\":" + draft.version() + "}"))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MISSING_ACTIVITY_SCHEDULE"));
+
+    input.put("version", draft.version()).put("startAt", start.toString())
+        .put("endAt", start.minusHours(1).toString());
+    mvc.perform(put(adminRoute).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(input)))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_DATES"));
+
+    input.put("endAt", start.plusHours(3).toString())
+        .put("registrationDeadline", start.minusDays(1).toString());
+    mvc.perform(put(adminRoute).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(input)))
+        .andExpect(status().isOk());
+    var ready = activities.get(id, true);
+    mvc.perform(post(adminRoute + "/publish").header("Authorization", adminHeader)
+            .contentType("application/json").content("{\"version\":" + ready.version() + "}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PUBLISHED"));
+    mvc.perform(get(publicRoute)).andExpect(status().isOk());
+
+    input.put("version", activities.get(id, true).version()).putNull("startAt");
+    mvc.perform(put(adminRoute).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(input)))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("MISSING_ACTIVITY_SCHEDULE"));
+  }
+
+  @Test
   void activityPrecautionsRoundTripCopyAndClear() throws Exception {
     var source = createPublished("注意事项验收", 12, List.of());
     assertThat(source.precautions()).startsWith("天气、路况可能变化");

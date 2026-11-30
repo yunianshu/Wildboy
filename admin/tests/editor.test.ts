@@ -501,6 +501,44 @@ describe("editor workflow", () => {
     wrapper.unmount();
   });
 
+  it("saves a new draft without dates or places and points publication to the missing schedule", async () => {
+    const draft = { ...base, id: "draft-no-dates", status: "DRAFT", startAt: null,
+      endAt: null, registrationDeadline: null, location: "", meetingPoint: "" };
+    const fetch = vi.fn();
+    withMedia(fetch, (url) => ({
+      ok: true,
+      status: 201,
+      json: async () => url.endsWith("/activity-boarding-point-locations") ? [] : draft,
+    }));
+    vi.stubGlobal("fetch", fetch);
+    const { wrapper, router } = await render("/activities/new");
+    for (const [selector, value] of [
+      ['input[placeholder="活动名称"]', base.title],
+      ['textarea[placeholder="活动简介"]', base.summary],
+      ['textarea[maxlength="20000"]', base.description],
+    ]) await wrapper.get(selector!).setValue(value);
+    await uploadCover(wrapper);
+    await wrapper.get("#activity-start-time").setValue("09:00");
+    await wrapper.get("form").trigger("submit");
+    expect(wrapper.text()).toContain("请选择有效开始时间");
+    expect(fetch.mock.calls.some(([url]) => url.endsWith("/admin/activities"))).toBe(false);
+    await wrapper.get("#activity-start-time").setValue("");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    const post = fetch.mock.calls.find(([url, opts]) => url.endsWith("/admin/activities") && opts?.method === "POST");
+    expect(JSON.parse(post?.[1].body)).toMatchObject({
+      startAt: null, endAt: null, registrationDeadline: null,
+      location: "", meetingPoint: "",
+    });
+    expect(router.currentRoute.value.path).toBe("/activities/draft-no-dates/edit");
+    const publish = wrapper.findAll("button").find((button) => button.text() === "发布活动")!;
+    await publish.trigger("click");
+    expect(wrapper.text()).toContain("请先补齐开始时间、结束时间和报名截止时间");
+    expect(wrapper.get("#activity-start").isVisible()).toBe(true);
+    expect(fetch.mock.calls.some(([url]) => url.endsWith("/publish"))).toBe(false);
+    wrapper.unmount();
+  });
+
   it("mirrors departure time, price and seats in the card preview", async () => {
     vi.stubGlobal("fetch", vi.fn());
     const { wrapper } = await render("/activities/new");

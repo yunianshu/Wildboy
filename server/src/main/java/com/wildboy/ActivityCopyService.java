@@ -40,6 +40,8 @@ public class ActivityCopyService {
   ActivityInput shifted(ActivityInput a,OffsetDateTime start) {
     start=start.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     if(!start.isAfter(OffsetDateTime.now()) || start.isAfter(OffsetDateTime.now().plusDays(730)))throw new ApiException(400,"INVALID_DATES","请选择未来两年内的开始时间");
+    if (a.startAt() == null || a.endAt() == null || a.registrationDeadline() == null)
+      throw new ApiException(400, "MISSING_ACTIVITY_SCHEDULE", "请先补全来源活动的时间，再换时间重开或从模板生成");
     long duration=Duration.between(a.startAt(),a.endAt()).toSeconds(),lead=Duration.between(a.registrationDeadline(),a.startAt()).toSeconds();
     if(duration<=0 || lead<0)throw new ApiException(400,"INVALID_DATES","来源活动时间无效");
     OffsetDateTime deadline=start.minusSeconds(lead);

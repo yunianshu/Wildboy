@@ -101,6 +101,8 @@ class MembershipMergeMigrationTest {
           """);
       var beforePrecautions = Flyway.configure().dataSource(source).target("43").load();
       assertThat(beforePrecautions.migrate().migrationsExecuted).isEqualTo(3);
+      var previousRelease = Flyway.configure().dataSource(source).target("43.1").load();
+      assertThat(previousRelease.migrate().migrationsExecuted).isEqualTo(1);
       var latest = Flyway.configure().dataSource(source).load();
       assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
       assertThat(db.queryForList("SELECT precautions FROM activity ORDER BY id", String.class))

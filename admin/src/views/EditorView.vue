@@ -339,10 +339,10 @@ async function load(background = false) {
     else if (alive) loading.value = false;
   }
 }
-function activityDateInput(value: string, original?: string) {
+function activityDateInput(value: string, original?: string | null) {
   return original && toShanghaiInput(original) === value
     ? original
-    : fromShanghaiInput(value);
+    : value ? fromShanghaiInput(value) : null;
 }
 function input(): ActivityInput {
   return {
@@ -395,6 +395,7 @@ function writeError(e: unknown) {
       ? e.message
       : errorMessage(e);
 }
+const requiresSavedSchedule = computed(() => !!current.value && current.value.status !== "DRAFT");
 async function save() {
   // 图文编辑器位于表单内，已保存活动的图文板块不触发活动信息保存。
   if (editSection.value === "rich" && id.value) return;
@@ -406,7 +407,7 @@ async function save() {
     return;
   }
   const draftContent = draftEditor?.dirty ? draftEditor.readContent() : null;
-  errors.value = validateActivity(input(), current.value?.registeredCount || 0);
+  errors.value = validateActivity(input(), current.value?.registeredCount || 0, requiresSavedSchedule.value);
   if (Object.keys(errors.value).length) {
     editSection.value =
       sections.find(({ id }) => sectionErrorCount(id))?.id ?? "basic";
@@ -620,6 +621,13 @@ function requestAction(action: "publish" | "cancel") {
   success.value = "";
   if (dirty.value || saving.value) {
     error.value = "请先保存当前修改，再执行发布或取消。";
+    return;
+  }
+  if (action === "publish" && current.value &&
+      (!current.value.startAt || !current.value.endAt || !current.value.registrationDeadline)) {
+    errors.value = validateActivity(input(), current.value.registeredCount, true);
+    editSection.value = "schedule";
+    error.value = "请先补齐开始时间、结束时间和报名截止时间，保存后再发布。";
     return;
   }
   dialog.value = action;
@@ -982,7 +990,7 @@ useForegroundRefresh(() => {
             <div class="section-title">
               <div>
                 <h2>时间与地点</h2>
-                <p>时间均为北京时间；上车点在「上车点设置」中维护。</p>
+                <p>时间均为北京时间；草稿可暂不填时间，发布前需补齐。地点可选填。</p>
               </div>
             </div>
             <fieldset :disabled="saving || readonly">
@@ -993,7 +1001,7 @@ useForegroundRefresh(() => {
                   label="开始时间"
                   :presets="['09:00', '14:00', '19:00']"
                   :error="errors.startAt"
-                  required
+                  :required="requiresSavedSchedule"
                 />
                 <DateTimeField
                   id="activity-end"
@@ -1001,7 +1009,7 @@ useForegroundRefresh(() => {
                   label="结束时间"
                   :presets="['12:00', '17:00', '21:00']"
                   :error="errors.endAt"
-                  required
+                  :required="requiresSavedSchedule"
                 />
                 <DateTimeField
                   id="activity-deadline"
@@ -1009,12 +1017,11 @@ useForegroundRefresh(() => {
                   label="报名截止时间"
                   :presets="['18:00', '20:00', '22:00']"
                   :error="errors.registrationDeadline"
-                  required
+                  :required="requiresSavedSchedule"
                 />
               </div>
               <label
-                >活动目的地 <span class="required-mark">*</span
-                ><input
+                >活动目的地<input
                   v-model="fields.location"
                   maxlength="200"
                   placeholder="城市 / 路线 / 目的地"
@@ -1024,8 +1031,7 @@ useForegroundRefresh(() => {
               ><label
                 v-if="!fields.boardingPoints.length || fields.meetingPoint"
               >
-                具体集合地点 <span class="required-mark">*</span
-                ><input
+                具体集合地点<input
                   v-model="fields.meetingPoint"
                   maxlength="200"
                   placeholder="写明集合位置、交通指引"

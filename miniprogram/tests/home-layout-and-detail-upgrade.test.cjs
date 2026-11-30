@@ -276,6 +276,7 @@ test("activity detail displays confirmed attendee avatars/nicknames and supports
   const detail = mountPage("detail");
   detail.onLoad({ id: "act-nav" });
   await Promise.all([detail.load(), detail.loadAttendees()]);
+  assert.equal(detail.data.deadline, "5月01日 02:00");
 
   assert.equal(detail.data.activity.precautions, "穿防滑鞋\n自备饮水");
   assert.equal(detail.data.showSchedule, true);

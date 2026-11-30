@@ -29,11 +29,11 @@ watch(
     saving.value = false;
     publishImmediately.value = false;
     // Keep the original weekday and allow enough time before registration closes.
-    const origMs = Date.parse(act.startAt);
+    const origMs = Date.parse(act.startAt ?? "");
     const nowMs = Date.now();
     const week = 7 * 86400_000;
     const lead =
-      Math.max(0, origMs - Date.parse(act.registrationDeadline)) || 0;
+      Math.max(0, origMs - Date.parse(act.registrationDeadline ?? "")) || 0;
     let candidate = Number.isFinite(origMs) ? origMs : nowMs + week;
     while (candidate <= nowMs + Math.max(lead, 3600_000)) {
       candidate += week;
@@ -48,9 +48,9 @@ const previewSchedule = computed(() => {
   const iso = fromShanghaiInput(nextStart.value);
   if (!iso) return null;
   const startMs = Date.parse(iso);
-  const origStart = Date.parse(props.activity.startAt);
-  const origEnd = Date.parse(props.activity.endAt);
-  const origDeadline = Date.parse(props.activity.registrationDeadline);
+  const origStart = Date.parse(props.activity.startAt ?? "");
+  const origEnd = Date.parse(props.activity.endAt ?? "");
+  const origDeadline = Date.parse(props.activity.registrationDeadline ?? "");
   const durationMs = origEnd - origStart;
   const leadMs = Math.max(0, origStart - origDeadline);
   if (!Number.isFinite(durationMs) || !Number.isFinite(leadMs)) return null;
