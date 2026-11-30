@@ -115,43 +115,52 @@ test('all three real load/resize hooks update only header geometry without busin
   assert.deepEqual(reads, { window: 6, menu: 6 });
 });
 
-test('desktop activity search stays below the whole window toolbar even with a mobile-width or missing capsule', () => {
+const activityFieldRight = (width, layout) => width - 12 - layout.rightInset;
+
+test('desktop activity search stays in the capsule row and reserves the whole toolbar with partial or missing geometry', () => {
   const { measureCapsuleHeader } = source('utils/capsule-header.ts');
   info = { windowWidth: 414, windowHeight: 780, statusBarHeight: 20 };
   menu = rect(315, 26, 87, 32);
-  const desktopToolbarBottom = 58;
+  const desktopToolbarLeft = 290; // 414px window from the reported overlap.
   for (const platform of ['windows', 'mac', 'ohos_pc']) {
     context.wx.getDeviceInfo = () => ({ platform });
     const search = measureCapsuleHeader('activity-search');
-    assert.ok(search.top >= desktopToolbarBottom + 8);
-    assert.equal(search.rightInset, 0);
-    assert.equal(measureCapsuleHeader().top, 26, 'other pages keep their title beside the capsule');
+    assert.equal(center(search), 42);
+    assert.ok(activityFieldRight(info.windowWidth, search) <= desktopToolbarLeft - 8);
+    assert.equal(measureCapsuleHeader().top, 26, 'other pages keep their title layout');
   }
   context.wx.getDeviceInfo = () => { throw new Error('Unavailable on older WeChat'); };
   context.wx.getSystemInfoSync = () => ({ platform: 'windows' });
-  menu = undefined;
-  assert.ok(measureCapsuleHeader('activity-search').top > desktopToolbarBottom);
-  assert.equal(measureCapsuleHeader('activity-search').rightInset, 0);
+  for (const fallback of [undefined, rect(0, 0, 0, 0)]) {
+    menu = fallback;
+    const search = measureCapsuleHeader('activity-search');
+    assert.equal(center(search), 42);
+    assert.equal(activityFieldRight(info.windowWidth, search), 278);
+  }
 });
 
-test('activity page measures desktop geometry on load and resize, but leaves mobile search beside the capsule', () => {
+test('activity page recalculates the measured left edge on desktop resize without changing the mobile layout', () => {
+  const { capsuleHeaderLayout } = source('utils/capsule-header.ts');
   source('pages/activities/index.ts');
   const p = { data: {}, setData(update) { Object.assign(this.data, update); } };
   context.wx.getDeviceInfo = () => ({ platform: 'windows' });
   info = { windowWidth: 414, windowHeight: 780, statusBarHeight: 20 };
   menu = rect(290, 26, 118, 32);
   pageDefinition.onLoad.call(p);
-  assert.equal(p.data.headerLayout.top, menu.bottom + 8);
-  assert.equal(p.data.headerLayout.rightInset, 0);
-  info = { ...info, windowWidth: 800 };
-  menu = rect(674, 40, 118, 34);
-  pageDefinition.onResize.call(p);
-  assert.equal(p.data.headerLayout.top, menu.bottom + 8);
-  assert.equal(p.data.headerLayout.rightInset, 0);
+  assert.equal(center(p.data.headerLayout), 42);
+  assert.equal(activityFieldRight(414, p.data.headerLayout), 278);
+  for (const [width, capsule] of [[320, rect(140, 25, 172, 32)], [800, rect(637, 40, 155, 34)]]) {
+    info = { ...info, windowWidth: width };
+    menu = capsule;
+    pageDefinition.onResize.call(p);
+    assert.equal(center(p.data.headerLayout), menu.top + menu.height / 2);
+    assert.equal(activityFieldRight(width, p.data.headerLayout), menu.left - 8);
+  }
+  info = { ...info, windowWidth: 390 };
+  menu = rect(296, 48, 87, 32);
   for (const platform of ['ios', 'android', 'ohos', 'devtools']) {
     context.wx.getDeviceInfo = () => ({ platform });
     pageDefinition.onResize.call(p);
-    assert.equal(p.data.headerLayout.top, menu.top);
-    assert.ok(p.data.headerLayout.rightInset > 0);
+    assert.deepEqual(normalized(p.data.headerLayout), normalized(capsuleHeaderLayout(info, menu)));
   }
 });
