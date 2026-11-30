@@ -32,6 +32,7 @@ test("initial My legal status cannot block a confirmed profile or reset it on in
   const p = page("mine");
   let reject;
   api.request = url => {
+    if (url === "/me/membership") return Promise.resolve({ id: "current-user", customerType: "LEADER" });
     assert.equal(url, "/me/consents");
     return new Promise((_, r) => { reject = r; });
   };
@@ -44,6 +45,7 @@ test("initial My legal status cannot block a confirmed profile or reset it on in
   await pending;
   assert.equal(p.data.user.id, "current-user");
   assert.equal(p.data.legalStatusRetryable, true);
+  assert.equal(p.data.membershipSummary, "领队");
 });
 
 test("refund amount is formatted from the server record and cleared with private dialog state", async () => {

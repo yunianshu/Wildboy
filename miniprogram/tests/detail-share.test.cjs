@@ -24,7 +24,9 @@ test('share overlays cover with 44px target below retained native navigation', (
   assert.notEqual(config.navigationStyle, 'custom');
   assert.notEqual(app.window.navigationStyle, 'custom');
   assert.match(css, /\.article-cover-wrap\s*{[^}]*position:\s*relative/);
-  const rule = css.match(/\.share\s*{([^}]+)}/)[1];
+  assert.match(css, /@import "\.\.\/\.\.\/styles\/cover-share\.wxss"/);
+  const shareCss = fs.readFileSync(path.resolve(__dirname, '../src/styles/cover-share.wxss'), 'utf8');
+  const rule = shareCss.match(/\.share\s*{([^}]+)}/)[1];
   const declarations = rule.split(';').map(declaration => declaration.trim());
   for (const declaration of ['position: absolute', 'top: 12px', 'right: 16px', 'width: 44px !important', 'min-width: 44px !important', 'height: 44px', 'border-radius: 50%', 'margin: 0', 'padding: 0', 'background: var(--rf-surface)']) assert.ok(declarations.includes(declaration), declaration);
   assert.doesNotMatch(rule, /position:\s*fixed|top:\s*-/);

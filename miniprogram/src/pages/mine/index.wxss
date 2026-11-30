@@ -5,8 +5,18 @@ button.avatar { display: flex; align-items: center; justify-content: center; wid
 button.avatar-pressed { background: var(--rf-line); }
 .avatar-icon { width: 28px; height: 28px; }
 .profile-main { flex: 1; min-width: 0; }
-.profile-name { font-size: 18px; font-weight: 600; overflow-wrap: break-word; }
-.role { display: inline-block; margin-top: 6px; color: var(--rf-muted); font-size: 12px; }
+.profile-name { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.profile-name-action, .identity-action { display: flex; align-items: center; box-sizing: border-box; width: fit-content; max-width: 100%; min-height: 44px; margin: 0; padding: 0; background: transparent; color: var(--rf-ink); line-height: 1.4; text-align: left; }
+.profile-name-action { gap: 8px; }
+.profile-admin, .identity-pending { color: var(--rf-muted); font-size: 12px; }
+.profile-admin { flex-shrink: 0; }
+.identity-action { color: var(--rf-primary-text); font-size: 13px; }
+.identity-chip { display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 8px; border-radius: 8px; background: var(--rf-soft); overflow-wrap: anywhere; }
+.identity-chevron { width: 14px; height: 14px; flex-shrink: 0; }
+.identity-pending { display: flex; align-items: center; min-height: 44px; }
+.identity-details { display: flex; flex-direction: column; gap: 16px; }
+.identity-field { display: flex; flex-direction: column; gap: 4px; color: var(--rf-ink); font-size: 15px; overflow-wrap: anywhere; }
+.identity-label { color: var(--rf-muted); font-size: 13px; }
 .guest { flex-wrap: wrap; }
 .guest .login-button { flex: 0 0 100%; }
 .login-button { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; line-height: 1.4; margin: 0; color: var(--rf-on-primary); background: var(--rf-primary); border-radius: 8px; }

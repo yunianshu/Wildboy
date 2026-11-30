@@ -11,9 +11,19 @@
         <button class="avatar" bindtap="displayProfile" hover-class="avatar-pressed" aria-label="打开头像与昵称">
           <image class="{{avatarUrl ? 'avatar-photo' : 'avatar-icon'}}" src="{{avatarUrl || '/assets/icons-slate/user.svg'}}" mode="aspectFill" binderror="avatarError" aria-hidden="{{true}}" />
         </button>
-        <view class="profile-main" bindtap="displayProfile">
-          <view class="profile-name">{{user ? (user.nickname || '山野同行者') : '一起走进山野'}}</view>
-          <view wx:if="{{user}}" class="role">{{user.role === 'ADMIN' ? '管理员' : '微信用户'}}</view>
+        <view class="profile-main">
+          <block wx:if="{{user}}">
+            <button class="profile-name-action" bindtap="displayProfile" hover-class="tap-pressed" aria-label="修改头像与昵称">
+              <text class="profile-name">{{user.nickname || '山野同行者'}}</text>
+              <text wx:if="{{user.role === 'ADMIN'}}" class="profile-admin">管理员</text>
+            </button>
+            <button wx:if="{{membership}}" class="identity-action" bindtap="openMembership" hover-class="tap-pressed" aria-label="查看会员身份，{{membershipSummary}}">
+              <view class="identity-chip"><text>{{membershipSummary}}</text><image class="identity-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+            </button>
+            <button wx:elif="{{membershipFailed}}" class="identity-action" bindtap="retryMembership" hover-class="tap-pressed">身份加载失败，重试</button>
+            <text wx:elif="{{membershipLoading}}" class="identity-pending">正在读取身份…</text>
+          </block>
+          <view wx:else class="profile-name" bindtap="displayProfile">一起走进山野</view>
         </view>
         <button wx:if="{{!user}}" class="login-button" loading="{{loggingIn}}" disabled="{{loggingIn}}" bindtap="signIn">微信登录</button>
       </view>
@@ -40,9 +50,8 @@
 
         </view>
       </view>
-      <view wx:if="{{user.accountSource === 'WECHAT' && user.wechatVerified}}" class="menu-row" bindtap="displayProfile" hover-class="card-pressed" aria-role="button"><view class="menu-title">头像与昵称</view><image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+      <view class="menu-row" bindtap="profile" hover-class="card-pressed" aria-role="button"><view class="menu-title">报名联系人</view><image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
       <view class="menu-row" bindtap="addresses" hover-class="card-pressed" aria-role="button"><view class="menu-title">收货地址</view><image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
-      <view class="menu-row" bindtap="profile" hover-class="card-pressed" aria-role="button"><view class="menu-title">联系资料与会员身份</view><image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
       <view class="links">
         <view bindtap="privacy" hover-class="tap-pressed" aria-role="button">隐私政策<image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
         <view bindtap="terms" hover-class="tap-pressed" aria-role="button">用户协议<image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
@@ -52,3 +61,11 @@
     </view>
   </view>
 </view>
+<ui-dialog wx:if="{{membershipOpen && membership}}" title="会员身份" bindclose="closeMembership" fit-content="{{true}}">
+  <view class="identity-details">
+    <view class="identity-field"><text class="identity-label">当前身份</text><text>{{membershipIdentity}}</text></view>
+    <view wx:if="{{membership.customerType === 'MEMBER'}}" class="identity-field"><text class="identity-label">会员等级</text><text>{{membershipTier}}</text></view>
+    <view class="identity-field"><text class="identity-label">用户编号</text><text user-select="{{true}}">{{membership.id}}</text></view>
+  </view>
+  <view slot="footer" class="dialog-actions"><button class="secondary" bindtap="copyMemberId">复制用户编号</button></view>
+</ui-dialog>

@@ -513,37 +513,43 @@ test("activity hub discards a late records response after switching or leaving",
   assert.equal(p.data.hasMore, false);
 });
 
-test("activities keeps search above the category rail; shop keeps its tab overlay", async () => {
+test("activities keeps search above the category rail and retains input on blur", () => {
   const { readFileSync } = require("node:fs");
-  const searchCss = readFileSync(require.resolve("../dist/styles/category-search.wxss"), "utf8");
-  assert.match(searchCss, /\.section-tab-panel-search\s*\{[^}]*margin-top: 12px;[^}]*border-top: 0/);
-  for (const name of ["activities", "shop"]) {
-    const markup = readFileSync(require.resolve(`../dist/pages/${name}/index.wxml`), "utf8");
-    assert.match(markup, /focus="{{searchOpen}}"/);
-    assert.match(markup, /class="category-search-field[^"]*"[\s\S]*?class="category-search-input"/);
-    const p = page(name);
-    assert.equal(p.data.searchOpen, false);
-    if (name === "activities") {
-      assert.match(markup, /bindinput="updateSearchInput"/);
-      assert.doesNotMatch(markup, /category-search-submit/);
-      assert.match(markup, /activity-search-header[\s\S]*?<scroll-view scroll-y class="activity-rail"[\s\S]*?<scroll-view scroll-y class="activity-feed"/);
-      assert.match(markup, /bindscrolltolower="onReachBottom"[\s\S]*bindrefresherrefresh="onFeedRefresh"/);
-      assert.match(markup, /activity-cover[\s\S]*?activity-duration[\s\S]*?activity-card-body[\s\S]*?item\.priceLabel/);
-      p.setData({ searchTitle: "hike", searchInput: "hike" });
-    } else {
-      assert.match(markup, /category-search-tabs/);
-      assert.match(markup, /wx:if="{{searchOpen}}" class="category-search-layer"/);
-      assert.match(markup, /searchOpen \? \u0027section-tab-panel-search\u0027/);
-      p.applySearch("boots");
-    }
-    p.openSearch();
-    assert.equal(p.data.searchOpen, true);
-    p.closeSearch();
-    assert.equal(p.data.searchOpen, false);
-    assert.equal(p.data.searchInput, name === "activities" ? "hike" : "boots");
-    p.clearSearch();
-    assert.equal(p.data.searchInput, "");
-  }
+  const markup = readFileSync(require.resolve("../dist/pages/activities/index.wxml"), "utf8");
+  assert.match(markup, /focus="{{searchOpen}}"/);
+  assert.match(markup, /class="category-search-field[^"]*"[\s\S]*?class="category-search-input"/);
+  assert.match(markup, /bindinput="updateSearchInput"/);
+  assert.doesNotMatch(markup, /category-search-submit/);
+  assert.match(markup, /activity-search-header[\s\S]*?<scroll-view scroll-y class="activity-rail"[\s\S]*?<scroll-view scroll-y class="activity-feed"/);
+  assert.match(markup, /bindscrolltolower="onReachBottom"[\s\S]*bindrefresherrefresh="onFeedRefresh"/);
+  assert.match(markup, /activity-cover[\s\S]*?activity-duration[\s\S]*?activity-card-body[\s\S]*?item\.priceLabel/);
+  const p = page("activities");
+  assert.equal(p.data.searchOpen, false);
+  p.setData({ searchTitle: "hike", searchInput: "hike" });
+  p.openSearch();
+  assert.equal(p.data.searchOpen, true);
+  p.closeSearch();
+  assert.equal(p.data.searchOpen, false);
+  assert.equal(p.data.searchInput, "hike");
+  p.clearSearch();
+  assert.equal(p.data.searchInput, "");
+});
+
+test("shop keeps its search field visible, retains the keyword on return and clears the filter", () => {
+  const { readFileSync } = require("node:fs");
+  const markup = readFileSync(require.resolve("../dist/pages/shop/index.wxml"), "utf8");
+  assert.doesNotMatch(markup, /searchOpen|category-search-layer|category-search-toggle/);
+  assert.match(markup, /<input\b[^>]*bindinput="searchProducts"/);
+  assert.match(markup, /bindtap="clearSearch"/);
+  const p = page("shop");
+  p.setData({ items: [{ id: "a", name: "半指手套" }, { id: "b", name: "帐篷" }] });
+  p.searchProducts({ detail: { value: "手套" } });
+  p.onHide();
+  assert.equal(p.data.searchInput, "手套");
+  assert.deepEqual(p.data.searchResults.map(item => item.id), ["a"]);
+  p.clearSearch();
+  assert.equal(p.data.searchInput, "");
+  assert.equal(p.data.searchTerm, "");
 });
 
 test("split activity feed uses real days, reloads from page one, and appends on bottom scroll", async () => {

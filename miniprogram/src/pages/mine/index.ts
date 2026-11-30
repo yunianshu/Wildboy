@@ -8,14 +8,25 @@ import {
   isSessionCurrent,
 } from "../../utils/api";
 import { User } from "../../utils/models";
+import { identityLabel, MembershipUser } from "../../utils/membership";
 import { isActivityUser } from "../../utils/user-profile";
 import { message, RequestEpoch } from "../../utils/domain";
 import { syncTabBar } from "../../utils/tab-bar";
 import { resetTabSwipe, tabSwipeHandlers } from "../../utils/tab-swipe";
 import { measureCapsuleHeader } from "../../utils/capsule-header";
 import { buildVersion } from "../../build-version";
-const epoch = new RequestEpoch();
 import { enterPage } from "../../utils/page-motion";
+
+const epoch = new RequestEpoch();
+const emptyMembership = {
+  membership: null as MembershipUser | null,
+  membershipSummary: "",
+  membershipIdentity: "",
+  membershipTier: "",
+  membershipOpen: false,
+  membershipLoading: false,
+  membershipFailed: false,
+};
 
 Page({
   ...tabSwipeHandlers,
@@ -25,6 +36,7 @@ Page({
     version: buildVersion,
     user: null as User | null,
     avatarUrl: "",
+    ...emptyMembership,
     activityUser: false,
     requiresConsent: false,
     legalStatusLoading: false,
@@ -49,6 +61,7 @@ Page({
     this.setData({ headerLayout: measureCapsuleHeader() });
   },
   _viewSession: -1,
+  _viewRequest: 0,
   onShow() {
     enterPage(this);
     syncTabBar(this);
@@ -58,6 +71,7 @@ Page({
     resetTabSwipe(this);
     epoch.invalidate();
     this.setData({
+      ...emptyMembership,
       loading: false,
       requiresConsent: false,
       legalStatusLoading: false,
@@ -66,8 +80,13 @@ Page({
     });
   },
   onUnload() {
-    resetTabSwipe(this);
-    epoch.invalidate();
+    this.onHide();
+  },
+  isCurrentView(n: number, session: number) {
+    if (!epoch.valid(n)) return false;
+    if (isSessionCurrent(session)) return true;
+    void this.load();
+    return false;
   },
   async load() {
     const n = epoch.next();
@@ -75,7 +94,9 @@ Page({
     const loggedIn = hasSession();
     const retain = loggedIn && this._viewSession === session && !!this.data.user;
     this._viewSession = session;
+    this._viewRequest = n;
     this.setData({
+      ...emptyMembership,
       ...(retain ? {} : { user: null, avatarUrl: "", activityUser: false }),
       error: "",
       loading: loggedIn && !retain,
@@ -85,24 +106,65 @@ Page({
       legalStatusError: "",
     });
     if (!loggedIn) return;
+    let membershipStatus: Promise<void> | undefined;
     let legalStatus: Promise<void> | undefined;
     try {
       const user = await getCurrentUser();
-      if (!epoch.valid(n) || !isSessionCurrent(session)) return;
+      if (!this.isCurrentView(n, session)) return;
       this.setData({
         user,
         avatarUrl: displayAvatar(user),
         activityUser: isActivityUser(user),
       });
-      // The account is shown as soon as it loads; the independent legal check
-      // only needs to settle before this load resolves, never before that.
+      membershipStatus = this.loadMembership(n, session);
       if (user.role === "USER") legalStatus = this.loadLegalStatus(n, session);
     } catch (e) {
-      if (epoch.valid(n)) this.setData({ error: message(e), user: null });
+      if (this.isCurrentView(n, session)) this.setData({ error: message(e), user: null });
     } finally {
       if (epoch.valid(n)) this.setData({ loading: false });
     }
-    if (legalStatus) await legalStatus;
+    await Promise.all([membershipStatus, legalStatus]);
+  },
+  async loadMembership(n: number, session: number) {
+    this.setData({ membershipLoading: true, membershipFailed: false });
+    try {
+      const membership = await request<MembershipUser>("/me/membership");
+      if (!this.isCurrentView(n, session)) return;
+      if (!membership?.id || membership.id !== this.data.user?.id) {
+        this.setData({ ...emptyMembership, membershipFailed: true });
+        return;
+      }
+      const identity = identityLabel(membership);
+      const isMember = membership.customerType === "MEMBER";
+      const tier = isMember && membership.tierId ? membership.tierName?.trim() : "";
+      this.setData({
+        membership,
+        membershipIdentity: identity,
+        membershipSummary: tier && membership.tierEnabled ? identity + " · " + tier : identity,
+        membershipTier: tier ? tier + (membership.tierEnabled ? "" : "（已停用）") : "未分配等级",
+        membershipLoading: false,
+      });
+    } catch {
+      if (this.isCurrentView(n, session)) this.setData({ ...emptyMembership, membershipFailed: true });
+    }
+  },
+  retryMembership() {
+    if (this.data.membershipFailed && this.isCurrentView(this._viewRequest, this._viewSession) && hasSession()) {
+      void this.loadMembership(this._viewRequest, this._viewSession);
+    }
+  },
+  openMembership() {
+    if (this.isCurrentView(this._viewRequest, this._viewSession) && hasSession() && this.data.membership) {
+      this.setData({ membershipOpen: true });
+    }
+  },
+  closeMembership() {
+    this.setData({ membershipOpen: false });
+  },
+  copyMemberId() {
+    if (!this.isCurrentView(this._viewRequest, this._viewSession) || !hasSession()) return;
+    const id = this.data.membership?.id;
+    if (this.data.membershipOpen && id && id === this.data.user?.id) wx.setClipboardData({ data: id });
   },
   async loadLegalStatus(n: number, session: number) {
     // The legal check cannot block or reset the freshly loaded account: it reports
@@ -113,7 +175,7 @@ Page({
         requiresConsent: boolean;
         ready: boolean;
       }>("/me/consents");
-      if (!epoch.valid(n) || !isSessionCurrent(session)) return;
+      if (!this.isCurrentView(n, session)) return;
       this.setData({
         requiresConsent: status?.requiresConsent === true,
         legalStatusError:
@@ -123,7 +185,7 @@ Page({
         legalStatusLoading: false,
       });
     } catch (e) {
-      if (!epoch.valid(n) || !isSessionCurrent(session)) return;
+      if (!this.isCurrentView(n, session)) return;
       this.setData({
         legalStatusError: "暂时无法核对协议版本，可重试；已有报名仍可查看。",
         legalStatusLoading: false,
@@ -132,8 +194,9 @@ Page({
     }
   },
   retryLegalStatus() {
-    if (!this.data.legalStatusRetryable || !hasSession()) return;
-    void this.loadLegalStatus(epoch.next(), sessionVersion());
+    if (this.data.legalStatusRetryable && this.isCurrentView(this._viewRequest, this._viewSession) && hasSession()) {
+      void this.loadLegalStatus(this._viewRequest, this._viewSession);
+    }
   },
   signIn() {
     wx.navigateTo({ url: "/pages/login/index" });

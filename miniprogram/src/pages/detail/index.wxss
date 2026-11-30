@@ -1,5 +1,6 @@
 @import "../../styles/slate-theme.wxss";
 @import "../../styles/user-flow.wxss";
+@import "../../styles/cover-share.wxss";
 .article-page { padding-bottom: calc(110px + env(safe-area-inset-bottom)); background: var(--rf-bg); }
 /* Native navigation stays above this cover; do not position into its capsule area. */
 .article-cover-wrap { position: relative; }
@@ -7,11 +8,6 @@
 .article-head { padding: 18px 16px 0; background: var(--rf-surface); }
 .article-title { color: var(--rf-ink); font-size: 24px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 .article-meta { margin-top: 8px; color: var(--rf-muted); font-size: 12px; line-height: 1.6; }
-/* The native share button imposes its own width. Keep this icon control square. */
-button.share { position: absolute; top: 12px; right: 16px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 44px !important; min-width: 44px !important; max-width: 44px; height: 44px; min-height: 44px; padding: 0; margin: 0; line-height: 1; border: 1px solid var(--rf-line); border-radius: 50%; background: var(--rf-surface); box-shadow: 0 2px 8px rgba(32, 55, 44, .12); }
-.share::after { border: 0; }
-.share-pressed { background: var(--rf-soft); }
-.share-icon { width: 22px; height: 22px; }
 .article-intro { padding: 10px 16px 18px; background: var(--rf-surface); color: var(--rf-ink); font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
 .article-gallery { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 2px 16px 16px; }
 .article-gallery image { display: block; width: 100%; border-radius: 8px; background: var(--rf-soft); }

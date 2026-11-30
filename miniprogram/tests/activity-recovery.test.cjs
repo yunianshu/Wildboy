@@ -151,11 +151,60 @@ test("a first-time user can complete their contact before being asked to enter p
   assert.equal(p.data.fieldError, "");
 });
 
-test("saving an explicitly opened registration contact editor returns directly to registration", async () => {
+test("an incomplete registration contact opens for editing and returns to registration after saving", async () => {
+  actor = { ...actor, profileCompleted: false, realName: "", phone: "" };
   const p = page("profile"); p.onLoad({ from: "register" }); await p.load();
+  assert.equal(p.data.editing, true);
+  assert.equal(p.data.consent, false);
   p.setData({ draft: { realName: "张三", phone: "13800000000" }, consent: true });
   handler = async (_url, _method, data) => ({ ...actor, ...data, profileCompleted: true });
   await p.save(); assert.deepEqual(navigations, ["back"]); assert.equal(p.data.editing, false);
+});
+
+test("registration auto-edit skips completed contacts, ineligible accounts and ordinary profile visits", async () => {
+  const original = actor;
+  for (const [options, user] of [
+    [{ from: "register" }, original],
+    [{ from: "register" }, { ...original, role: "ADMIN", accountSource: "PASSWORD", profileCompleted: false }],
+    [{}, { ...original, profileCompleted: false }],
+  ]) {
+    actor = user;
+    const p = page("profile"); p.onLoad(options); await p.load();
+    assert.equal(p.data.editing, false);
+  }
+});
+
+test("agreement return restores the same contact draft; cancellation and late reads do not reopen it", async () => {
+  actor = { ...actor, profileCompleted: false, realName: "", phone: "" };
+  const p = page("profile"); p.onLoad({ from: "register" });
+  let finish;
+  api.getCurrentUser = () => new Promise(resolve => { finish = resolve; });
+  const pending = p.load();
+  p.onHide();
+  api.getCurrentUser = async () => actor;
+  await p.load();
+  const draft = { realName: "本人", phone: "13800000000" };
+  p.setData({ draft, consent: true });
+  p.privacy(); p.onHide(); await p.load();
+  assert.equal(p.data.editing, true);
+  assert.deepEqual(p.data.draft, draft);
+  assert.equal(p.data.consent, false);
+  p.cancel();
+  finish(actor); await pending;
+  await p.load();
+  assert.equal(p.data.editing, false);
+  assert.deepEqual(p.data.draft, { realName: "", phone: "" });
+});
+
+test("returning from a contact agreement with a different account discards the editor", async () => {
+  actor = { ...actor, profileCompleted: false };
+  const p = page("profile"); p.onLoad({ from: "register" }); await p.load();
+  p.setData({ draft: { realName: "原用户", phone: "13800000000" } });
+  p.terms(); p.onHide(); session++;
+  actor = { ...actor, id: "other", realName: "", phone: "" };
+  await p.load();
+  assert.equal(p.data.editing, false);
+  assert.deepEqual(p.data.draft, { realName: "", phone: "" });
 });
 
 test("load-more after an initial activity failure retries page zero, then advances only after success", async () => {

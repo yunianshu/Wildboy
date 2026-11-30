@@ -17,29 +17,22 @@ import {
 import { message, RequestEpoch } from "../../utils/domain";
 import { User } from "../../utils/models";
 import { isActivityUser, profileInputError } from "../../utils/user-profile";
-import { MembershipUser, identityLabel } from "../../utils/membership";
 
 const epoch = new RequestEpoch();
 const emptyDraft = () => ({ realName: "", phone: "" });
 Page({
-  visible: false,
   loaded: false,
   reloadOnShow: false,
   autoEditPending: false,
   loadedSession: -1,
   legalEpoch: 0,
   legalFlight: undefined as Promise<void> | undefined,
-  membershipEpoch: 0,
   readerDraft: null as { session: number; userId: string; draft: ReturnType<typeof emptyDraft> } | null,
   data: {
     pageMotionClass: "",
     fromRegister: false,
     loggedIn: false,
     user: null as User | null,
-    membership: null as MembershipUser | null,
-    membershipLabel: "",
-    membershipLoading: false,
-    membershipError: "",
     activityUser: false,
     legal: null as LegalCurrent | null,
     legalLoading: false,
@@ -59,15 +52,12 @@ Page({
   },
   onShow() {
     enterPage(this);
-    this.visible = true;
     if (!this.loaded || this.reloadOnShow) {
       this.reloadOnShow = false;
       void this.load();
-      void this.loadMembership();
     }
   },
   onHide() {
-    this.visible = false;
     if (this.data.editing && this.data.user && isSessionCurrent(this.loadedSession)) {
       this.readerDraft = { session: this.loadedSession, userId: this.data.user.id, draft: { ...this.data.draft } };
     }
@@ -75,15 +65,10 @@ Page({
     this.loadedSession = -1;
     this.reloadOnShow = this.data.loading;
     epoch.invalidate();
-    this.membershipEpoch++;
     this.legalEpoch++;
     this.legalFlight = undefined;
     this.setData({
       user: null,
-      membership: null,
-      membershipLabel: "",
-      membershipLoading: false,
-      membershipError: "",
       activityUser: false,
       legal: null,
       legalLoading: false,
@@ -95,11 +80,6 @@ Page({
       consent: false,
       fieldError: "",
     });
-  },
-  copyMemberId() {
-    const id = this.data.membership?.id;
-    if (id && hasSession() && isSessionCurrent(this.loadedSession))
-      wx.setClipboardData({ data: id });
   },
   onUnload() {
     this.onHide();
@@ -130,10 +110,11 @@ Page({
       this.setData({ user, activityUser: isActivityUser(user), legal });
       const resume = this.readerDraft;
       this.readerDraft = null;
+      const autoEdit = this.autoEditPending && isActivityUser(user) && !user.profileCompleted;
+      this.autoEditPending = false;
       if (resume && resume.userId === user.id && isSessionCurrent(resume.session) && isActivityUser(user)) {
         this.setData({ editing: true, draft: resume.draft, consent: false });
-      } else if (this.autoEditPending) {
-        this.autoEditPending = false;
+      } else if (autoEdit) {
         this.openEditor();
       }
     } catch (error) {
@@ -144,22 +125,6 @@ Page({
   },
   signIn() {
     wx.navigateTo({ url: "/pages/login/index" });
-  },
-  async loadMembership() {
-    const n = ++this.membershipEpoch, session = sessionVersion();
-    const ownsRequest = () => this.visible && n === this.membershipEpoch;
-    this.setData({ membership: null, membershipLabel: "", membershipLoading: hasSession(), membershipError: "" });
-    if (!hasSession()) return;
-    try {
-      const membership = await request<MembershipUser>("/me/membership");
-      if (ownsRequest() && isSessionCurrent(session))
-        this.setData({ membership, membershipLabel: identityLabel(membership) });
-    } catch (error) {
-      if (ownsRequest() && isSessionCurrent(session))
-        this.setData({ membershipError: message(error) });
-    } finally {
-      if (ownsRequest()) this.setData({ membershipLoading: false });
-    }
   },
   retry() {
     void this.load();
@@ -188,6 +153,8 @@ Page({
   },
   cancel() {
     if (this.data.saving) return;
+    this.autoEditPending = false;
+    this.readerDraft = null;
     this.legalEpoch++;
     this.legalFlight = undefined;
     this.setData({ editing: false, draft: emptyDraft(), consent: false, fieldError: "", legalLoading: false, legalError: "" });
@@ -298,11 +265,11 @@ Page({
         editing: false,
         draft: emptyDraft(),
         consent: false,
-        notice: this.data.fromRegister ? "资料已保存，请返回报名继续。" : "资料已保存。",
+        notice: this.data.fromRegister ? "报名联系人已保存，请返回报名继续。" : "报名联系人已保存。",
       });
       this.getOpenerEventChannel?.().emit?.("profileSaved", { id: user.id });
       if (this.data.fromRegister)
-        wx.navigateBack({ fail: () => this.setData({ notice: "资料已保存，请返回报名继续。" }) });
+        wx.navigateBack({ fail: () => this.setData({ notice: "报名联系人已保存，请返回报名继续。" }) });
     } catch (error) {
       if (epoch.valid(n)) {
         if (!hasSession() || !isSessionCurrent(session)) {

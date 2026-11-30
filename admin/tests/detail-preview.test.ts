@@ -136,11 +136,24 @@ describe("ActivityDetailPreview & ProductDetailPreview", () => {
     expect(wrapper.text()).toContain("¥399.00");
     expect(wrapper.text()).toContain("¥599.00");
     expect(wrapper.text()).toContain("库存 12 件");
+    const share = wrapper.get('.mp-product-cover button[aria-label="分享商品"]');
+    expect(share.find("svg").exists()).toBe(true);
+    expect(share.text()).toBe("");
+    expect(wrapper.get(".mp-price-line + .mp-member-price-hint").text()).toBe("登录后查看会员价");
+    expect(wrapper.get(".mp-body-copy").text()).toBe("防风防水透气");
     expect(wrapper.html()).toContain("<h2>面料参数</h2>");
     expect(wrapper.get(".mp-total-amount").text()).toBe("¥399.00");
 
     await wrapper.get('button[aria-label="增加购买数量"]').trigger("click");
     expect(wrapper.get(".mp-total-amount").text()).toBe("¥798.00");
+
+    await wrapper.setProps({ markdown: "" });
+    expect(wrapper.text()).not.toContain("装备细节");
+    expect(wrapper.get(".mp-body-copy").text()).toBe("防风防水透气");
+    await wrapper.setProps({
+      product: { ...wrapper.props("product"), description: "" },
+    });
+    expect(wrapper.text()).not.toContain("商品说明");
   });
 });
 
@@ -329,6 +342,7 @@ describe("Admin views miniprogram detail preview integration", () => {
 
     expect(shopWrapper.text()).toContain("小程序详情预览 · 轻量碳素登山杖");
     expect(shopWrapper.text()).toContain("装备亮点");
+    expect(shopWrapper.get(".mp-body-copy").text()).toBe(product.description);
     expect(shopWrapper.text()).toContain("¥189.00");
     shopWrapper.unmount();
 
@@ -344,6 +358,7 @@ describe("Admin views miniprogram detail preview integration", () => {
 
     const nameInput = contentWrapper.get("#shop-product-form input");
     await nameInput.setValue("轻量碳素登山杖 Pro");
+    await contentWrapper.get("#shop-product-form textarea").setValue("折叠后 32 厘米");
     const editPreviewBtn = contentWrapper
       .findAll("button")
       .find((b) => b.text().includes("小程序详情预览"));
@@ -353,5 +368,6 @@ describe("Admin views miniprogram detail preview integration", () => {
 
     expect(contentWrapper.text()).toContain("小程序详情预览 · 轻量碳素登山杖 Pro");
     expect(contentWrapper.text()).toContain("装备亮点");
+    expect(contentWrapper.get(".mp-body-copy").text()).toBe("折叠后 32 厘米");
   });
 });

@@ -67,16 +67,21 @@ function changeQuantity(delta: -1 | 1) {
 <template>
   <MiniprogramPhoneShell title="商品详情" :subtitle="subtitle">
     <div class="mp-product-page">
-      <img
-        v-if="product.imageUrl"
-        class="mp-product-image"
-        :src="product.imageUrl"
-        alt="商品主图预览"
-        referrerpolicy="no-referrer"
-      />
-      <div v-else class="mp-product-image mp-product-image-empty">
-        <AppIcon name="bag" :size="28" />
-        <span>暂未上传商品图片</span>
+      <div class="mp-product-cover">
+        <img
+          v-if="product.imageUrl"
+          class="mp-product-image"
+          :src="product.imageUrl"
+          alt="商品主图预览"
+          referrerpolicy="no-referrer"
+        />
+        <div v-else class="mp-product-image mp-product-image-empty">
+          <AppIcon name="bag" :size="28" />
+          <span>暂未上传商品图片</span>
+        </div>
+        <button type="button" class="mp-share-btn" aria-label="分享商品" disabled>
+          <AppIcon name="share" :size="22" />
+        </button>
       </div>
 
       <div class="mp-product-content">
@@ -97,17 +102,25 @@ function changeQuantity(delta: -1 | 1) {
             product.stock > 0 ? `库存 ${product.stock} 件` : "暂时售罄"
           }}</span>
         </div>
+        <div class="mp-muted-sm mp-member-price-hint">登录后查看会员价</div>
 
-        <div class="mp-detail-heading">装备细节</div>
+        <template v-if="product.description?.trim()">
+          <div class="mp-detail-heading">商品说明</div>
+          <p class="mp-body-copy">{{ product.description }}</p>
+        </template>
+
+        <div
+          v-if="renderedMarkdown || contentLoading || contentError"
+          class="mp-detail-heading"
+        >
+          装备细节
+        </div>
         <p v-if="contentLoading" class="mp-muted">正在加载图文详情…</p>
         <div
           v-else-if="renderedMarkdown"
           class="mp-markdown"
           v-html="renderedMarkdown"
         ></div>
-        <p v-else class="mp-body-copy">
-          {{ product.description || "暂未填写商品说明" }}
-        </p>
         <p v-if="contentError" class="mp-content-error">
           {{ contentError }}
           <button
@@ -146,11 +159,6 @@ function changeQuantity(delta: -1 | 1) {
             </button>
           </div>
         </div>
-
-        <div class="mp-share-block">
-          <div class="mp-muted-sm">登录后查看会员价</div>
-          <button type="button" class="mp-secondary-btn">分享商品</button>
-        </div>
       </div>
     </div>
 
@@ -183,6 +191,26 @@ function changeQuantity(delta: -1 | 1) {
   background: var(--rf-surface);
   min-height: 100%;
   padding-bottom: 20px;
+}
+
+.mp-product-cover {
+  position: relative;
+}
+
+.mp-share-btn {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--rf-line);
+  border-radius: 50%;
+  background: var(--rf-surface);
+  color: var(--rf-primary);
+  box-shadow: 0 2px 8px rgba(32, 55, 44, 0.12);
 }
 
 .mp-product-image {
@@ -359,24 +387,8 @@ function changeQuantity(delta: -1 | 1) {
   font-variant-numeric: tabular-nums;
 }
 
-.mp-share-block {
-  margin-top: 18px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
-.mp-secondary-btn {
-  width: 100%;
-  height: 40px;
-  border-radius: 10px;
-  border: 1px solid var(--rf-line);
-  background: var(--rf-surface);
-  color: var(--rf-ink);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: default;
+.mp-member-price-hint {
+  margin-top: 4px;
 }
 
 .mp-purchase-bar {

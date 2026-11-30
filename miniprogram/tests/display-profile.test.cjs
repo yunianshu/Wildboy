@@ -5,6 +5,7 @@ const helpers = require("../dist/utils/display-profile.js");
 let definition, current, calls, back, user, storage;
 global.Page = d => { definition = d; };
 global.wx = {
+ navigateTo: ({url}) => calls.push(url),
  getStorageSync: k => storage[k], setStorageSync: (k,v) => {storage[k]=v;},
  navigateBack: () => {back++;}, switchTab() {}, canIUse: () => true,
  getAppBaseInfo: () => ({SDKVersion:"3.7.0"}), getSystemInfoSync: () => ({SDKVersion:"3.7.0"})
@@ -23,6 +24,19 @@ beforeEach(() => {
  api.getCurrentUser=async()=>({...user});
  api.request=async(path,method,data)=> {calls.push({path,method,data});return {...user,nickname:data.nickname||user.nickname,avatarUrl:data.avatarBase64?"/assets/uploads/avatar-new.png":user.avatarUrl,displayProfileCompleted:true};};
  helpers.readAvatarBase64=async()=>"aW1hZ2U=";
+});
+test("the My page avatar opens profile editing or login without a duplicate menu entry", () => {
+ const markup = require("node:fs").readFileSync(require.resolve("../dist/pages/mine/index.wxml"), "utf8");
+ assert.match(markup, /<button\b[^>]*class="avatar"[^>]*bindtap="displayProfile"/);
+ assert.doesNotMatch(markup, /class="menu-row"[^>]*bindtap="displayProfile"/);
+ require("../dist/pages/mine/index.js");
+ const mine = { ...definition, data: { user } };
+ mine.displayProfile();
+ mine.data.user = null;
+ mine.displayProfile();
+ mine.data.user = { ...user, wechatVerified: false };
+ mine.displayProfile();
+ assert.deepEqual(calls, ["/pages/display-profile/index", "/pages/login/index", "/pages/profile/index"]);
 });
 test("existing data is loaded and skipping never writes or changes login",async()=>{
  const p=page();await p.load();assert.equal(p.data.nickname,"Existing");p.skip();assert.equal(calls.length,0);assert.equal(back,1);

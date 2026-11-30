@@ -34,11 +34,107 @@ test('two independent scopes preserve all three pricing modes and exact units',(
 });
 test('membership UI has only activity and shop controls and no course entry or description',async()=>{
  const fs=require('node:fs');
- const markup=fs.readFileSync(path.join(__dirname,'../src/pages/profile/index.wxml'),'utf8');
+ const markup=fs.readFileSync(path.join(__dirname,'../src/pages/mine/index.wxml'),'utf8');
  assert.doesNotMatch(markup,/课程|COURSE/i);
  assert.deepEqual(membership.scopeLabels,['活动','商品']);
 });
-test('profile shows full stable ID, no mutation, and discards switched-account response',async()=>{const p=page('profile');p.visible=true;await p.loadMembership();assert.equal(p.data.membership.id,user.id);assert.equal(p.data.membershipLabel,'散客');assert.equal(calls.some(c=>c.m),false);p.onHide();p.visible=true;const d=deferred();respond=()=>d.promise;const a=p.loadMembership();session++;d.resolve(user);await a;assert.equal(p.data.membership,null);});
+function minePage() {
+  api.getCurrentUser = async () => ({ id: user.id, nickname: user.nickname, role: 'USER' });
+  return page('mine');
+}
+
+test('My shows the assigned tier and copies the full account ID from its identity dialog', async () => {
+  const p = minePage();
+  const silver = { ...user, customerType: 'MEMBER', tierId: tier.id, tierName: '银卡', tierEnabled: true };
+  respond = async path => path === '/me/membership' ? silver : { ready: true };
+  const copied = [];
+  wx.setClipboardData = options => copied.push(options.data);
+  await p.load();
+  assert.equal(p.data.membershipSummary, '会员 · 银卡');
+  assert.equal(p.data.membershipOpen, false);
+  p.openMembership();
+  assert.equal(p.data.membershipOpen, true);
+  p.copyMemberId();
+  assert.deepEqual(copied, [user.id]);
+  p.closeMembership();
+  assert.equal(p.data.membershipOpen, false);
+  assert.ok(calls.some(call => call.p === '/me/membership'));
+  assert.ok(calls.every(call => !call.m || call.m === 'GET'));
+});
+
+test('My distinguishes customers, leaders and members without an active tier', async () => {
+  for (const [record, label] of [
+    [user, '散客'],
+    [{ ...user, customerType: 'LEADER' }, '领队'],
+    [{ ...user, customerType: 'MEMBER' }, '会员'],
+  ]) {
+    const p = minePage();
+    respond = async path => path === '/me/membership' ? record : { ready: true };
+    await p.load();
+    assert.equal(p.data.membershipSummary, label);
+  }
+  const p = minePage();
+  const disabled = { ...user, customerType: 'MEMBER', tierId: tier.id, tierName: tier.name, tierEnabled: false };
+  respond = async path => path === '/me/membership' ? disabled : { ready: true };
+  await p.load();
+  assert.equal(p.data.membership.customerType, 'MEMBER');
+  assert.notEqual(p.data.membershipSummary, '会员 · 银卡');
+});
+
+test('signed-out My does not request a member identity or open the identity dialog', async () => {
+  const p = minePage();
+  api.hasSession = () => false;
+  await p.load();
+  p.openMembership();
+  assert.equal(p.data.membership, null);
+  assert.equal(p.data.membershipOpen, false);
+  assert.deepEqual(calls, []);
+});
+
+test('My ignores a membership response when the account changes during the request', async () => {
+  const p = minePage();
+  const result = deferred();
+  respond = path => path === '/me/membership' ? result.promise : { ready: true };
+  const pending = p.load();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls.some(call => call.p === '/me/membership'));
+  session++;
+  result.resolve(user);
+  await pending;
+  assert.equal(p.data.membership, null);
+});
+
+test('a changed session cannot copy the previous ID, and hidden My discards late membership', async () => {
+  const p = minePage();
+  const copied = [];
+  wx.setClipboardData = options => copied.push(options.data);
+  await p.load();
+  p.openMembership();
+  assert.equal(p.data.membership.id, user.id);
+  session++;
+  p.copyMemberId();
+  assert.deepEqual(copied, []);
+
+  const requestStarted = deferred(), result = deferred();
+  const nextUser = { ...user, id: 'next-account', customerType: 'LEADER' };
+  api.getCurrentUser = async () => ({ id: nextUser.id, nickname: user.nickname, role: 'USER' });
+  respond = async path => {
+    if (path !== '/me/membership') return { ready: true };
+    requestStarted.resolve();
+    return result.promise;
+  };
+  const reload = p.load();
+  await requestStarted.promise;
+  assert.equal(p.data.membership, null);
+  assert.equal(p.data.membershipOpen, false);
+  p.onHide();
+  result.resolve(nextUser);
+  await reload;
+  assert.equal(p.data.membership, null);
+  assert.equal(p.data.membershipOpen, false);
+  p.copyMemberId();
+  assert.deepEqual(copied, []);
+});
 test('product detail shows independent member and original prices, latest quantity wins',async()=>{
   const p=page('product');p.data.id='gear';p.data.product={id:'gear',priceCents:1000,stock:100};
   respond=async()=>({productId:'gear',quantity:1,originalTotalCents:1000,totalCents:800,pricing:{originalPriceCents:1000,priceCents:800,tierName:'银卡'}});

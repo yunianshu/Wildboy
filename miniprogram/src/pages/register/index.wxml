@@ -51,8 +51,8 @@
         <button class="text-button" bindtap="paidOrders" disabled="{{submitting}}">查看本活动订单</button>
       </view>
       <view wx:if="{{needsProfile}}" class="notice">
-        报名前请完善本人联系资料。
-        <button class="secondary" bindtap="completeProfile">完善联系资料</button>
+        报名需要本人的姓名和手机号。
+        <button class="secondary" bindtap="completeProfile">填写报名联系人</button>
       </view>
       <view class="section-head">
         <view class="section-title">参与人信息</view>

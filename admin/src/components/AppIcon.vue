@@ -46,6 +46,7 @@ const paths: Record<string, string[]> = {
   square: ["M4 4h16v16H4z"],
   triangle: ["m12 4 9 16H3z"],
   upload: ["M4 15v5h16v-5M12 16V4m-5 5 5-5 5 5"],
+  share: ["M12 15V3m-4 4 4-4 4 4M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"],
 };
 </script>
 <template>

@@ -58,7 +58,7 @@ test("custom headers and shared status tabs retain native layout and touch targe
   assert.match(styles, /button\.section-tab\s*\{[^}]*align-items:\s*center/s);
   assert.match(styles, /button\.section-tab-current\s*\{[^}]*background:\s*var\(--rf-primary-text\)/s);
   assert.match(styles, /\.section-tab-panel\s*\{[^}]*border-top:\s*3px solid var\(--rf-primary-text\)/s);
-  for (const page of ["shop", "orders", "activity-orders", "registrations"]) {
+  for (const page of ["orders", "activity-orders", "registrations"]) {
     const pageStyles = fs.readFileSync(path.join(root, "pages", page, "index.wxss"), "utf8");
     const markup = fs.readFileSync(path.join(root, "pages", page, "index.wxml"), "utf8");
     assert.match(pageStyles, /styles\/section-tabs\.wxss/, page);
@@ -67,7 +67,21 @@ test("custom headers and shared status tabs retain native layout and touch targe
   }
   const activityStyles = fs.readFileSync(path.join(root, "pages/activities/index.wxss"), "utf8");
   assert.match(activityStyles, /\.activity-rail-button\s*\{[^}]*min-height:\s*48px/);
-  assert.match(activityStyles, /\.activity-rail-current\s*\{[^}]*border-left-color:\s*var\(--rf-primary\)/);
+  assert.match(activityStyles, /\.activity-rail-current\s*\{[^}]*background:\s*var\(--rf-soft\)[^}]*font-weight:\s*700/);
+  assert.doesNotMatch(activityStyles, /\.activity-card \+ \.activity-card\s*\{[^}]*border-top:[^;}]*solid/);
+});
+test("shop uses independent category filters and a full-width layout for one visible product", () => {
+  const styles = fs.readFileSync(path.join(root, "pages/shop/index.wxss"), "utf8");
+  const markup = fs.readFileSync(path.join(root, "pages/shop/index.wxml"), "utf8");
+  assert.doesNotMatch(markup, /section-tab/);
+  assert.match(markup, /shop-category-button/);
+  assert.match(markup, /shop-category-current/);
+  assert.match(markup, /<scroll-view\b[^>]*shop-category-viewport[^>]*>/);
+  assert.match(markup, /scroll-left="{{categoryScrollLeft}}"/);
+  assert.match(markup, /\(searchTerm \? searchResults\.length : items\.length\) === 1 \? 'product-grid-single'/);
+  assert.match(styles, /\.product-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,/);
+  assert.match(styles, /\.product-grid-single\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  assert.doesNotMatch(styles, /\.product-card\s*\{[^}]*border:\s*[^;]*\bsolid\b/);
 });
 test("production configuration uses the public HTTPS API and keeps domain validation enabled", () => {
   const config = require("../dist/config.js").config;
@@ -95,14 +109,26 @@ test("WXML template expressions retain native operators, not HTML entities", () 
 });
 
 
-test("product sharing stays in the padded content flow above the purchase bar", () => {
+test("product description is independent of rich details", () => {
   const markup = fs.readFileSync(path.join(root, "pages/product/index.wxml"), "utf8");
-  const content = markup.match(/<view class="page product-content">([\s\S]*)<\/view>\s*<view class="sticky-action purchase-bar">/);
-  assert.ok(content, "product content must precede the purchase bar");
-  assert.match(content[1], /<view class="product-share">[\s\S]*open-type="share"/);
+  const description = markup.match(/<block wx:if="{{product\.description}}">([\s\S]*?)<\/block>/);
+  assert.ok(description, "show the description whenever the product has one");
+  assert.match(description[1], /商品说明/);
+  assert.match(description[1], /{{product\.description}}/);
+  assert.doesNotMatch(description[1], /markdown-view|content-view|wx:else/);
+});
+
+test("the product cover has one accessible native share icon beside the image preview", () => {
+  const markup = fs.readFileSync(path.join(root, "pages/product/index.wxml"), "utf8");
+  const cover = markup.match(/<view class="product-gallery">([\s\S]*?)<\/view>\s*<view class="page product-content">/);
+  assert.ok(cover);
+  assert.match(cover[1], /bindtap="previewImage"/);
+  assert.match(cover[1], /<button open-type="share" class="share" aria-label="分享商品"[^>]*>\s*<image[^>]*src="\/assets\/icons-slate\/share\.svg"[^>]*\/>\s*<\/button>/);
+  assert.equal((markup.match(/open-type="share"/g) || []).length, 1);
+  assert.match(markup, /class="price-line"[\s\S]*?登录后查看会员价[\s\S]*?class="quantity-row"/);
   const styles = fs.readFileSync(path.join(root, "pages/product/index.wxss"), "utf8");
-  assert.match(styles, /\.product-share\s*\{[^}]*padding-top:\s*16px/);
-  assert.match(styles, /\.product-share button\s*\{[^}]*width:\s*100%/);
+  assert.match(styles, /\.product-gallery\s*\{[^}]*position:\s*relative/);
+  assert.match(styles, /@import "\.\.\/\.\.\/styles\/cover-share\.wxss"/);
 });
 
 test("checkout quantity controls have a compact three-column layout", () => {

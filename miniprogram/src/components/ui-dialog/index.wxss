@@ -6,4 +6,5 @@ button.ui-dialog-close { display: flex; flex-shrink: 0; align-items: center; jus
 .ui-dialog-close::after { border: 0; }
 .ui-dialog-close image { width: 20px; height: 20px; }
 .ui-dialog-content { min-height: 0; overflow: hidden; }
+.ui-dialog-fit-content { overflow-y: auto; }
 .ui-dialog-footer { flex-shrink: 0; }

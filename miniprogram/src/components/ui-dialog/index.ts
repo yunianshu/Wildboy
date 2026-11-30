@@ -4,6 +4,7 @@ Component({
     title: { type: String, value: "" },
     busy: { type: Boolean, value: false },
     maskClosable: { type: Boolean, value: true },
+    fitContent: { type: Boolean, value: false },
   },
   methods: {
     close() {

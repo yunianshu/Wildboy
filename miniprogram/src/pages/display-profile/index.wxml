@@ -53,7 +53,7 @@
     <view wx:if="{{error}}" class="error" role="alert">{{error}}</view>
 
     <view class="profile-save">
-      <view class="uf-caption profile-save-note">未填写的项目会保留原资料。手机号和活动联系人可在「联系资料」中设置。</view>
+      <view class="uf-caption profile-save-note">未填写的项目会保留原资料。可在「报名联系人」中修改本人姓名和手机号。</view>
       <button class="primary ui-button ui-button-block" bindtap="save" loading="{{saving}}" disabled="{{saving}}">{{saving ? '正在保存' : '保存资料'}}</button>
       <button class="text-button profile-skip" bindtap="skip" disabled="{{saving}}">{{onboarding ? '暂时跳过' : '暂不修改'}}</button>
     </view>
