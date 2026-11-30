@@ -342,6 +342,7 @@ describe("editor workflow", () => {
     expect(isActive(description.element as HTMLElement)).toBe(true);
     expect(isActive(end.element as HTMLElement)).toBe(false);
     await description.setValue("请在出发前检查装备。");
+    await wrapper.get('textarea[maxlength="4000"]').setValue("  穿防滑鞋\n自备饮水  ");
     await section("基本信息").trigger("click");
     expect((title.element as HTMLInputElement).value).toBe("更新后的活动");
     await wrapper.get("form").trigger("submit");
@@ -354,6 +355,7 @@ describe("editor workflow", () => {
       title: "更新后的活动",
       endAt: expect.stringContaining("T18:00"),
       description: "请在出发前检查装备。",
+      precautions: "穿防滑鞋\n自备饮水",
       coverUrl: published.coverUrl,
       galleryUrls: published.galleryUrls,
       boardingPoints: published.boardingPoints,
@@ -451,7 +453,10 @@ describe("editor workflow", () => {
       {
         title: "活动详情",
         groups: [],
-        controls: ["textarea|textarea||填写行程、路线难度、装备及安全提示"],
+        controls: [
+          "textarea|textarea||填写行程、路线难度、装备及安全提示",
+          "textarea|textarea||填写活动安全、装备等提醒",
+        ],
       },
     ]);
     created.wrapper.unmount();

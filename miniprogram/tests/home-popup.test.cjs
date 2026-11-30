@@ -59,7 +59,7 @@ test('image failure remeasures compact feedback without retaining image height',
   assert.equal(p.data.popupImageError,true); measure(24); assert.equal(p.data.popupBodyHeight,24);
 });
 test('popup template has only a top-right accessible close control and optional copy', () => {
-  const wxml=fs.readFileSync('src/pages/home/index.wxml','utf8').split('<view wx:if="{{popup}}"')[1];
+  const wxml=fs.readFileSync('src/pages/home/index.wxml','utf8').split('<view wx:if="{{popup}}"')[1].split('<view wx:if="{{activeVideo}}"')[0];
   assert.match(wxml,/wx:if="\{\{popup\.title\}\}"/); assert.match(wxml,/wx:if="\{\{popup\.text\}\}"/);
   assert.equal((wxml.match(/<button\b/g)||[]).length,1);
   assert.match(wxml,/class="shortcut-close"[^>]*bindtap="closePopup"[^>]*aria-label="关闭弹窗"/);

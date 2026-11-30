@@ -238,6 +238,7 @@ test("activity detail displays confirmed attendee avatars/nicknames and supports
             longitude: 118.033333,
           },
         ],
+        precautions: "  穿防滑鞋\n自备饮水  ",
         startAt: "2099-05-01T08:30:00Z",
         endAt: "2099-05-01T18:00:00Z",
         registrationDeadline: "2099-04-30T18:00:00Z",
@@ -276,6 +277,9 @@ test("activity detail displays confirmed attendee avatars/nicknames and supports
   detail.onLoad({ id: "act-nav" });
   await Promise.all([detail.load(), detail.loadAttendees()]);
 
+  assert.equal(detail.data.activity.precautions, "穿防滑鞋\n自备饮水");
+  assert.equal(detail.data.showSchedule, true);
+
   // Attendees avatars & nicknames
   assert.equal(detail.data.attendeeTotalParticipants, 3);
   assert.equal(detail.data.visibleAttendees.length, 2);
@@ -303,7 +307,7 @@ test("activity detail omits boarding list and gates unset facts without turning 
   const markup = require("node:fs").readFileSync(require("node:path").join(__dirname, "../dist/pages/detail/index.wxml"), "utf8");
   assert.match(markup, /集合位置/);
   assert.doesNotMatch(markup, /查看上车点|收起上车点|tapBoardingStop/);
-  for (const key of ["showSchedule", "showDeparture", "endDate", "showDestination", "deadline", "showCapacity", "showFee"]) {
+  for (const key of ["showSchedule", "deadline", "showCapacity", "showFee", "activity.precautions"]) {
     assert.ok(markup.includes("{{" + key + "}}"), key);
   }
   assert.equal(mountPage("detail").toggleBoardingStops, undefined);

@@ -74,6 +74,46 @@ class HomeLayoutAndActivityUpgradeTest {
     }
   }
 
+  @Test
+  void activityPrecautionsRoundTripCopyAndClear() throws Exception {
+    var source = createPublished("注意事项验收", 12, List.of());
+    assertThat(source.precautions()).startsWith("天气、路况可能变化");
+    var custom = "请穿防滑鞋\n自备饮水";
+    var id = source.id();
+    var route = "/api/v1/admin/activities/" + id;
+    var snapshot = json.valueToTree(copies.snapshot(source));
+    var payload = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot;
+    payload.put("version", source.version());
+    payload.put("precautions", "  " + custom + "  ");
+    mvc.perform(put(route).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(payload)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(custom));
+    mvc.perform(get("/api/v1/activities/" + id))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(custom));
+
+    var edited = activities.get(id, true);
+    var copy = copies.copy(id, new ActivityCopyService.Copy(
+        source.startAt().plusDays(1), UUID.randomUUID().toString(), edited.version()), actorId);
+    assertThat(copy.precautions()).isEqualTo(custom);
+
+    payload.put("version", edited.version());
+    payload.remove("precautions");
+    mvc.perform(put(route).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(payload)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(custom));
+    payload.put("version", activities.get(id, true).version());
+    payload.put("precautions", "x".repeat(4001));
+    mvc.perform(put(route).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(payload)))
+        .andExpect(status().isBadRequest());
+    payload.put("precautions", "   ");
+    mvc.perform(put(route).header("Authorization", adminHeader)
+            .contentType("application/json").content(json.writeValueAsBytes(payload)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(""));
+    mvc.perform(get("/api/v1/activities/" + id))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.precautions").value(""));
+  }
+
   @AfterAll
   static void cleanup() throws Exception {
     pg.close();

@@ -99,8 +99,12 @@ class MembershipMergeMigrationTest {
            {"kind":"MEETING","label":"示例集合点","address":"厦门北站南广场"},
            {"kind":"MEETING","label":"集合处","address":"景区大门"}]
           """);
+      var beforePrecautions = Flyway.configure().dataSource(source).target("43").load();
+      assertThat(beforePrecautions.migrate().migrationsExecuted).isEqualTo(3);
       var latest = Flyway.configure().dataSource(source).load();
-      assertThat(latest.migrate().migrationsExecuted).isEqualTo(3);
+      assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+      assertThat(db.queryForList("SELECT precautions FROM activity ORDER BY id", String.class))
+          .hasSize(2).allSatisfy(value -> assertThat(value).startsWith("天气、路况可能变化"));
       assertThat(db.queryForObject("SELECT count(*) FROM media_asset", Integer.class)).isZero();
       assertThat(db.queryForMap("SELECT address, latitude, display_name FROM activity_boarding_point WHERE name='厦门北站南广场'"))
           .containsEntry("address", "厦门北站南广场").containsEntry("latitude", 24.6).containsEntry("display_name", null);

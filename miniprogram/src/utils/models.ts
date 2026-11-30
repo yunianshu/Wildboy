@@ -29,6 +29,7 @@ export interface Activity {
   galleryUrls: string[];
   summary: string;
   description: string;
+  precautions?: string;
   location: string;
   meetingPoint: string;
   startAt: string;

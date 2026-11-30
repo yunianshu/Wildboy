@@ -25,7 +25,7 @@ public class ActivityCopyService {
     this.activities = activities;
   }
 
-  ActivityInput snapshot(Activity a) { return new ActivityInput(a.title(),a.category(),a.coverUrl(),a.galleryUrls(),a.summary(),a.description(),a.location(),a.meetingPoint(),a.startAt(),a.endAt(),a.registrationDeadline(),a.capacity(),a.priceCents(),null,a.identityRequired(),a.boardingPoints(),a.navigationPoints()); }
+  ActivityInput snapshot(Activity a) { return new ActivityInput(a.title(),a.category(),a.coverUrl(),a.galleryUrls(),a.summary(),a.description(),a.location(),a.meetingPoint(),a.startAt(),a.endAt(),a.registrationDeadline(),a.capacity(),a.priceCents(),null,a.identityRequired(),a.boardingPoints(),a.navigationPoints(),a.precautions()); }
   private record RichSnapshot(String blocks, String markdown) {}
   private RichSnapshot rich(String id) {
     var rows = db.query("SELECT blocks,markdown FROM rich_content WHERE entity_type='activity' AND entity_id=?",
@@ -44,7 +44,7 @@ public class ActivityCopyService {
     if(duration<=0 || lead<0)throw new ApiException(400,"INVALID_DATES","来源活动时间无效");
     OffsetDateTime deadline=start.minusSeconds(lead);
     if(!deadline.isAfter(OffsetDateTime.now()))throw new ApiException(400,"INVALID_DATES","新活动的报名截止时间已过，请调整开始时间");
-    return new ActivityInput(a.title(),a.category(),a.coverUrl(),a.galleryUrls(),a.summary(),a.description(),a.location(),a.meetingPoint(),start,start.plusSeconds(duration),deadline,a.capacity(),a.priceCents(),null,a.identityRequired(),a.boardingPoints(),a.navigationPoints());
+    return new ActivityInput(a.title(),a.category(),a.coverUrl(),a.galleryUrls(),a.summary(),a.description(),a.location(),a.meetingPoint(),start,start.plusSeconds(duration),deadline,a.capacity(),a.priceCents(),null,a.identityRequired(),a.boardingPoints(),a.navigationPoints(),a.precautions());
   }
   private Activity createDraft(ActivityInput input,String actor) {
     // Copy the server-owned source price without

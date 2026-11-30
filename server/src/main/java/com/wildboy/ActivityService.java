@@ -116,11 +116,14 @@ public class ActivityService {
           r.getObject("updated_at", OffsetDateTime.class), r.getBoolean("identity_required"),
           occupied-pending,pending,
           json.readValue(r.getString("boarding_points"), new TypeReference<List<String>>() {}),
-          json.readValue(r.getString("navigation_points"), new TypeReference<List<NavigationPoint>>() {}));
+          json.readValue(r.getString("navigation_points"), new TypeReference<List<NavigationPoint>>() {}),
+          r.getString("precautions"));
     } catch (java.io.IOException e) {
       throw new IllegalStateException("Invalid persisted gallery", e);
     }
   }
+
+  private static final String DEFAULT_PRECAUTIONS = "天气、路况可能变化，请量力报名、备齐装备、出发前核对安排，并听从领队、不留痕迹。取消规则以报名截止和活动开始时间为准。";
 
   private static final String ACTIVITY_SELECT = """
       SELECT a.*,COALESCE((SELECT SUM(o.party_size) FROM activity_order o
@@ -354,8 +357,8 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "INSERT INTO"
-            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points)"
-            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?)",
+            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points,precautions)"
+            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?,?)",
         id,
         i.title().strip(),
         i.category().name(),
@@ -370,7 +373,8 @@ public class ActivityService {
         i.registrationDeadline(),
         i.capacity(), Boolean.TRUE.equals(i.identityRequired()),
         pointsJson,
-        navJson);
+        navJson,
+        i.precautions() == null ? DEFAULT_PRECAUTIONS : i.precautions().strip());
     audit(actor, id, "ACTIVITY_CREATE");
     return get(id, true);
   }
@@ -416,7 +420,7 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "UPDATE activity SET"
-            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
+            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,precautions=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
             + " WHERE id=?",
         i.title().strip(),
         i.category().name(),
@@ -432,6 +436,7 @@ public class ActivityService {
         i.capacity(), i.identityRequired() == null ? a.identityRequired() : i.identityRequired(),
         pointsJson,
         navJson,
+        i.precautions() == null ? a.precautions() : i.precautions().strip(),
         id);
     audit(actor, id, "ACTIVITY_EDIT");
     Activity edited = get(id, true);

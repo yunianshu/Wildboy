@@ -23,6 +23,7 @@ export interface ActivityInput {
   galleryUrls: string[];
   summary: string;
   description: string;
+  precautions?: string;
   location: string;
   meetingPoint: string;
   boardingPoints?: string[];

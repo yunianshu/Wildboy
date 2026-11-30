@@ -91,11 +91,7 @@ Page({
     contentError: "",
     activity: null as ReturnType<typeof activityView> | null,
     navPoints: [] as NavDisplayItem[],
-    destHasCoord: false,
-    meetHasCoord: false,
     showSchedule: false,
-    showDeparture: false,
-    showDestination: false,
     showCapacity: false,
     showFee: false,
     navPickerOpen: false,
@@ -113,7 +109,6 @@ Page({
     registrationError: "",
     registrationSyncing: false,
     deadline: "",
-    endDate: "",
     cancelling: false,
   },
   onLoad(options) {
@@ -168,25 +163,17 @@ Page({
       const navPoints = extractNavItems(a.navigationPoints);
       const facts = activityView({ ...a, coverUrl: mediaUrl(a.coverUrl), galleryUrls: a.galleryUrls.map(mediaUrl) });
       const date = (value: string) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? dateLabel(value) : "";
-      const departure = date(a.startAt);
-      const endDate = date(a.endAt);
       const deadline = date(a.registrationDeadline);
-      const showDestination = Boolean(a.location?.trim());
       const showCapacity = Number.isFinite(a.capacity) && a.capacity > 0;
       const showFee = Number.isFinite(a.priceCents) && a.priceCents >= 0;
       const meetingPoint = facts.meetingPoint?.trim() || "";
       this.setData({
-        activity: { ...facts, meetingPoint, showMeeting: Boolean(meetingPoint) },
-        showSchedule: Boolean(departure || endDate || deadline || showDestination || showCapacity || showFee || meetingPoint || navPoints.length),
-        showDeparture: Boolean(departure),
-        showDestination,
+        activity: { ...facts, meetingPoint, precautions: a.precautions?.trim() || "" },
+        showSchedule: Boolean(deadline || showCapacity || showFee || navPoints.length),
         showCapacity,
         showFee,
         navPoints,
-        destHasCoord: navPoints.some((p) => p.kind === "DESTINATION"),
-        meetHasCoord: navPoints.some((p) => p.kind === "MEETING"),
         deadline,
-        endDate,
       });
       if (hasSession()) {
         const session = sessionVersion();

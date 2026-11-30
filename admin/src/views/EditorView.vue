@@ -103,6 +103,7 @@ const fields = reactive({
     galleryUrls: [] as string[],
     summary: "",
     description: "",
+    precautions: "天气、路况可能变化，请量力报名、备齐装备、出发前核对安排，并听从领队、不留痕迹。取消规则以报名截止和活动开始时间为准。",
     location: "",
     meetingPoint: "",
     boardingPoints: [] as string[],
@@ -144,7 +145,7 @@ const sectionFields: Record<SectionId, readonly string[]> = {
     "meetingPoint",
     "boardingPoints",
   ],
-  detail: ["description"],
+  detail: ["description", "precautions"],
   rich: [],
 };
 function sectionErrorCount(section: SectionId) {
@@ -209,6 +210,7 @@ const previewActivity = computed<ActivityPreviewData>(() => {
     galleryUrls: fields.galleryUrls,
     summary: fields.summary,
     description: fields.description,
+    precautions: fields.precautions,
     location: fields.location,
     meetingPoint: fields.meetingPoint,
     boardingPoints: fields.boardingPoints,
@@ -283,6 +285,7 @@ function assign(data: Activity) {
     galleryUrls: [...(data.galleryUrls || [])],
     summary: data.summary,
     description: data.description,
+    precautions: data.precautions ?? "",
     location: data.location,
     meetingPoint: stops.meetingPoint,
     boardingPoints: stops.boardingPoints,
@@ -349,6 +352,7 @@ function input(): ActivityInput {
     galleryUrls: [...fields.galleryUrls],
     summary: fields.summary.trim(),
     description: fields.description.trim(),
+    precautions: fields.precautions.trim(),
     location: fields.location.trim(),
     meetingPoint:
       fields.meetingPoint.trim() ||
@@ -1059,6 +1063,16 @@ useForegroundRefresh(() => {
                   errors.description
                 }}</small></label
               >
+              <label>
+                注意事项
+                <textarea
+                  v-model="fields.precautions"
+                  rows="4"
+                  maxlength="4000"
+                  placeholder="填写活动安全、装备等提醒"
+                />
+                <small>留空时，小程序不显示「注意事项」。</small>
+              </label>
             </fieldset>
             <div class="activity-content-entry">
               <div>
