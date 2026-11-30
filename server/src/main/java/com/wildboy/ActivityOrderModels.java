@@ -7,19 +7,45 @@ import java.util.List;
 public final class ActivityOrderModels {
   private ActivityOrderModels() {}
 
+  public record EarlyBirdLine(int standaloneUnitPriceCents, int unitDiscountCents, boolean stacked) {
+    public EarlyBirdLine {
+      if (standaloneUnitPriceCents < 0 || unitDiscountCents < 0)
+        throw new IllegalArgumentException("Invalid early-bird price line");
+    }
+  }
+
   public record PriceLine(int unitPriceCents, int quantity, int chargedUnitPriceCents,
                           String tierId, String tierName, Long tierVersion,
-                          String pricingMode, Integer pricingValue) {
+                          String pricingMode, Integer pricingValue, EarlyBirdLine earlyBird) {
+    public PriceLine(int unitPriceCents, int quantity, int chargedUnitPriceCents,
+        String tierId, String tierName, Long tierVersion, String pricingMode, Integer pricingValue) {
+      this(unitPriceCents, quantity, chargedUnitPriceCents, tierId, tierName, tierVersion,
+          pricingMode, pricingValue, null);
+    }
     public PriceLine {
-      if (unitPriceCents < 0 || chargedUnitPriceCents < 0 || chargedUnitPriceCents > unitPriceCents || quantity < 1)
+      if (unitPriceCents < 0 || chargedUnitPriceCents < 0 || chargedUnitPriceCents > unitPriceCents || quantity < 1
+          || (earlyBird != null && (earlyBird.standaloneUnitPriceCents() > unitPriceCents
+            || earlyBird.unitDiscountCents() > unitPriceCents - chargedUnitPriceCents)))
         throw new IllegalArgumentException("Invalid activity price line");
     }
     public int originalTotal() { return Math.multiplyExact(unitPriceCents, quantity); }
     public int total() { return Math.multiplyExact(chargedUnitPriceCents, quantity); }
   }
 
+  public record EarlyBirdQuote(int participantLimit, int remainingBeforeBooking,
+      int eligibleParticipants, Models.EarlyBirdPricingMode pricingMode,
+      int pricingValue, boolean stackMember) {
+    public EarlyBirdQuote {
+      if (participantLimit < 1 || remainingBeforeBooking < 0 || remainingBeforeBooking > participantLimit
+          || eligibleParticipants < 0 || eligibleParticipants > remainingBeforeBooking
+          || pricingMode == null || pricingValue < 1)
+        throw new IllegalArgumentException("Invalid early-bird quote");
+    }
+  }
+
   /** Created by server pricing only. Never deserialize an order's price from the client. */
-  public record Quote(List<PriceLine> lines, String policyVersion) {
+  public record Quote(List<PriceLine> lines, String policyVersion, EarlyBirdQuote earlyBird) {
+    public Quote(List<PriceLine> lines, String policyVersion) { this(lines, policyVersion, null); }
     public Quote {
       lines = List.copyOf(lines);
       if (lines.isEmpty() || policyVersion == null || policyVersion.isBlank())

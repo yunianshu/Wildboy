@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useForegroundRefresh } from "../foregroundRefresh";
+import { useSaveShortcut } from "../saveShortcut";
 import { displayDate } from "../forms";
 import { askConfirm } from "../confirm";
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
@@ -169,6 +170,9 @@ async function save() {
     if (n === epoch) busy.value = false;
   }
 }
+useSaveShortcut(() => {
+  if (dirty.value) void save();
+});
 function openPublish() {
   if (
     !busy.value &&
@@ -330,6 +334,8 @@ useForegroundRefresh(() => {
               type="submit"
               class="primary"
               :disabled="busy || loading || conflict || !dirty"
+              title="保存（Ctrl+S / ⌘S）"
+              aria-keyshortcuts="Control+S Meta+S"
             >
               保存草稿
             </button>

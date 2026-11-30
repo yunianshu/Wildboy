@@ -6,16 +6,22 @@
 
 活动会员优惠规则默认关闭。启用时管理员必须显式选择 `ACCOUNT_ALL`（同单参与人全部按账号会员价格）或 `ONE_BENEFIT`（每单最多一个优惠名额，不认定下单账号本人参加）。无启用规则或非会员按原价。活动和商品规则独立。客户端不能传入价格明细，服务端在用户→会员等级→活动锁序内重新计算并保存快照。
 
-## 设置草稿价格
+## 前 N 名早鸟优惠与会员叠加
 
-`POST /admin/activities/{id}/price`：`{ "priceCents": 10000, "version": 0 }`。
+收费活动可设置前 N 个参与人名额的早鸟优惠，支持每人立减或每人折扣。`Activity.earlyBird` 为 `{participantLimit,remaining,pricingMode,pricingValue,stackMember}`；立减金额为整数分，折扣为千分之一折（8000 表示 8 折）。不启用时为 `null`。名额按成功创建报名订单的顺序分配，多人订单剩余名额不足时可部分享受，不占用优惠之外的免费名额。订单单独记录实际获早鸟资格的人数，已有报名后再开启优惠不会被历史订单白白消耗。待付款、已付款、免支付确认及退款中的订单保留已获优惠名额；关闭订单或退款成功自动释放。报价与订单落库再次核验，避免并发超发。
 
-仅允许给报名人数为零的草稿活动设置价格，范围 0–100000000 分。接口返回最新 Activity。现有创建和编辑请求仍使用 `priceCents: 0`，独立价格接口维护收费价格和版本。收费报名通过活动报价和订单入口完成。
+`stackMember=true` 时先计算会员价，再计算早鸟立减或折扣；`false` 时同一参与人自动取会员价与早鸟独立价的较低者。多人会员范围规则保持不变。金额统一按分四舍五入，实际支付、退款和后台订单均使用订单快照，不随后续规则改价。复制活动沿用早鸟配置，新一期名额独立计算。
+
+## 设置活动价格与早鸟规则
+
+`POST /admin/activities/{id}/price`：`{ "priceCents": 10000, "version": 0, "earlyBird": {"participantLimit": 10, "pricingMode": "REDUCTION", "pricingValue": 500, "stackMember": true} }`。
+
+价格范围为 0–100000000 分。接口返回最新 Activity；已有报名记录时不能在免费与收费模式间直接切换。现有创建和编辑请求仍使用 `priceCents: 0`，独立价格接口维护收费价格和版本。`earlyBird` 缺省时保留原设置；`participantLimit: 0` 明确关闭。早鸟名额不能超过活动人数，不能少于已占用优惠人数；立减必须大于 0，折扣为 0.001–9.999 折。价格改为 0 且未显式传入早鸟配置时自动关闭早鸟。收费报名通过活动报价和订单入口完成。
 
 ## 订单
 
 - `POST /activities/{id}/orders`：`{ "requestKey": "稳定的8至80字符请求标识", "registration": { "participants": [...], "privacyVersion": 1, "termsVersion": 1 }, "expectedTotalCents": 10000 }`。金额与最新报价不一致返回409 `ACTIVITY_PRICE_CHANGED`。
-- `GET /activities/{id}/quote?participants=2`：返回 `{participants,originalTotalCents,totalCents,currency,participantPricing,quote:{lines,policyVersion}}`；活动模式为空表示原价。
+- `GET /activities/{id}/quote?participants=2`：返回 `{participants,originalTotalCents,totalCents,currency,participantPricing,quote:{lines,policyVersion,earlyBird}}`；活动模式为空表示原价。`quote.earlyBird` 保存名额上限、报价前剩余名额、本单获优惠人数及叠加规则；各 `PriceLine.earlyBird` 保存独立早鸟单价、相对会员价的实际新增减免及是否叠加。旧订单没有这些字段时按无早鸟优惠读取。
 - `GET /activity-orders/by-request/{key}`：找回本人幂等订单。
 - `GET /activity-orders/{id}`：本人订单。
 - `GET /activity-orders/{id}/participants`：本人参与者快照，身份证掩码。

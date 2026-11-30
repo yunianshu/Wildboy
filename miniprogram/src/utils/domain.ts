@@ -1,4 +1,11 @@
-import { Activity, Category, ParticipantInput } from "./models";
+import { Activity, Category, EarlyBirdOffer, ParticipantInput } from "./models";
+export function earlyBirdLabel(offer?: EarlyBirdOffer | null) {
+  if (!offer) return "";
+  const benefit = offer.pricingMode === "DISCOUNT"
+    ? `享 ${offer.pricingValue / 1000} 折`
+    : `每人立减 ¥${(offer.pricingValue / 100).toFixed(2)}`;
+  return `前 ${offer.participantLimit} 名${benefit} · 剩 ${offer.remaining} 名`;
+}
 import { priceText } from "./product-prices";
 export const categories: {
   code: Category;
@@ -151,6 +158,8 @@ export function activityView(a: Activity) {
     categoryName: categoryName(a.category),
     dateText: dateLabel(a.startAt),
     priceLabel: a.priceCents === 0 ? "免费参与" : price ? `${price} / 人` : "价格待确认",
+    earlyBirdLabel: earlyBirdLabel(a.earlyBird),
+    earlyBirdStackLabel: a.earlyBird ? (a.earlyBird.stackMember ? "可与会员优惠叠加" : "与会员优惠取较低价") : "",
     available: Math.max(0, a.capacity - a.registeredCount),
     ...registrationState(a),
   };

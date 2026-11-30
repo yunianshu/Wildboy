@@ -19,7 +19,15 @@ export interface AttendeeSummary {
   totalParticipants: number;
   totalUsers: number;
 }
+export interface EarlyBirdOffer {
+  participantLimit: number;
+  remaining: number;
+  pricingMode: "REDUCTION" | "DISCOUNT";
+  pricingValue: number;
+  stackMember: boolean;
+}
 export interface Activity {
+  earlyBird?: EarlyBirdOffer | null;
   boardingPoints?: string[];
   navigationPoints?: NavigationPoint[];
   id: string;

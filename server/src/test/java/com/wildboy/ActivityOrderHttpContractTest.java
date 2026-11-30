@@ -223,6 +223,33 @@ class ActivityOrderHttpContractTest {
   }
 
   @Test
+  void earlyBirdConfigurationAndSnapshotWorkThroughRealHttp() throws Exception {
+    var activity=createPaidActivity();
+    String id=activity.path("id").asText();
+    var priced=request("POST","/admin/activities/"+id+"/price",adminToken,Map.of(
+        "priceCents",1000,"version",activity.path("version").asLong(),"earlyBird",Map.of(
+            "participantLimit",1,"pricingMode","REDUCTION","pricingValue",50,"stackMember",true)),200);
+    assertThat(priced.path("earlyBird").path("remaining").asInt()).isOne();
+    request("POST","/admin/activities/"+id+"/price",adminToken,Map.of(
+        "priceCents",1000,"version",priced.path("version").asLong(),"earlyBird",Map.of(
+            "participantLimit",1.5,"pricingMode","REDUCTION","pricingValue",50,"stackMember",true)),400);
+    var quote=request("GET","/activities/"+id+"/quote?participants=2",ownerToken,null,200);
+    assertThat(quote.path("totalCents").asInt()).isEqualTo(1750);
+    assertThat(quote.path("quote").path("earlyBird").path("eligibleParticipants").asInt()).isOne();
+    var order=request("POST","/activities/"+id+"/orders",ownerToken,Map.of(
+        "requestKey","local-http-early-bird","expectedTotalCents",1750,"registration",Map.of(
+            "participants",List.of(Map.of("participantName","测试甲","idNumber","","phone","13800000000"),
+                Map.of("participantName","测试乙","idNumber","","phone","13800000001")),
+            "privacyVersion",1,"termsVersion",1)),200);
+    String orderId=order.path("id").asText();
+    assertThat(order.path("quote").path("lines").get(0).path("earlyBird").path("unitDiscountCents").asInt()).isEqualTo(50);
+    assertThat(request("GET","/activities/"+id,null,null,200).path("earlyBird").path("remaining").asInt()).isZero();
+    request("POST","/activity-orders/"+orderId+"/cancel",ownerToken,null,200);
+    assertThat(request("GET","/activities/"+id,null,null,200).path("earlyBird").path("remaining").asInt()).isOne();
+    assertThat(request("GET","/activity-orders/"+orderId,ownerToken,null,200).path("totalCents").asInt()).isEqualTo(1750);
+  }
+
+  @Test
   void shopMembershipQuoteUsesCurrentPriceAndFreezesChargedAmount() throws Exception {
     var product = request("POST", "/admin/shop/products", adminToken, Map.of(
         "name", "Synthetic member gear", "description", "Local HTTP fixture", "imageUrl", "/assets/equipment.jpg",

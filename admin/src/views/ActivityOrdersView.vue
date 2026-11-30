@@ -18,11 +18,15 @@ import UiState from "../components/UiState.vue";
 import { useRosterExport } from "../rosterExport";
 const props = defineProps<{ scope?: { id: string; title: string } }>();
 const route = useRoute();
-const activityId = computed(() =>
-  props.scope?.id ?? (typeof route.query.activityId === "string" ? route.query.activityId : ""),
+const activityId = computed(
+  () =>
+    props.scope?.id ??
+    (typeof route.query.activityId === "string" ? route.query.activityId : ""),
 );
 const orderId = computed(() =>
-  !props.scope && typeof route.query.orderId === "string" ? route.query.orderId : "",
+  !props.scope && typeof route.query.orderId === "string"
+    ? route.query.orderId
+    : "",
 );
 const searchDraft = ref("");
 const statusDraft = ref("");
@@ -66,6 +70,20 @@ type Order = {
   originalTotalCents: number;
   totalCents: number;
   currency: string;
+  quote?: {
+    lines?: Array<{
+      quantity: number;
+      chargedUnitPriceCents: number;
+      earlyBird?: { unitDiscountCents: number; stacked: boolean } | null;
+    }>;
+    earlyBird?: {
+      participantLimit: number;
+      eligibleParticipants: number;
+      pricingMode: "REDUCTION" | "DISCOUNT";
+      pricingValue: number;
+      stackMember: boolean;
+    } | null;
+  };
   paymentTransactionId: string | null;
   version: number;
   createdAt?: string;
@@ -121,6 +139,22 @@ function status(o: Order) {
 }
 function statusTone(o: Order) {
   return `tone-${activityOrderTone(o.status)}`;
+}
+function earlyBirdSavings(o: Order) {
+  return (o.quote?.lines || []).reduce(
+    (total, line) =>
+      total + (line.earlyBird?.unitDiscountCents || 0) * line.quantity,
+    0,
+  );
+}
+function earlyBirdRule(o: Order) {
+  const offer = o.quote?.earlyBird;
+  if (!offer) return "";
+  const benefit =
+    offer.pricingMode === "DISCOUNT"
+      ? `${offer.pricingValue / 1000} 折`
+      : `每人立减 ${money(offer.pricingValue)}`;
+  return `前 ${offer.participantLimit} 名${benefit} · ${offer.stackMember ? "会员价后叠加" : "与会员价取较低价"}`;
 }
 function maskPhone(phone: string) {
   if (/^\d{3}[*•]{4}\d{4}$/.test(phone)) return phone;
@@ -552,7 +586,13 @@ useForegroundRefresh(() => {
 }, 45_000);
 </script>
 <template>
-  <component :is="scope ? 'div' : 'main'" :class="['activity-orders-workspace', scope ? 'activity-orders-embedded' : 'workspace']">
+  <component
+    :is="scope ? 'div' : 'main'"
+    :class="[
+      'activity-orders-workspace',
+      scope ? 'activity-orders-embedded' : 'workspace',
+    ]"
+  >
     <div v-if="!scope || currentUser?.role === 'ADMIN'" class="page-heading">
       <h1 v-if="!scope">
         {{
@@ -567,7 +607,12 @@ useForegroundRefresh(() => {
           class="primary"
           type="button"
           :disabled="busy || exporting"
-          @click="downloadRoster(activityId, scope?.title || items[0]?.activityTitle || '')"
+          @click="
+            downloadRoster(
+              activityId,
+              scope?.title || items[0]?.activityTitle || '',
+            )
+          "
         >
           {{ exporting ? "正在导出…" : "导出已确认名单" }}
         </button>
@@ -664,67 +709,67 @@ useForegroundRefresh(() => {
       </button>
     </UiState>
     <div class="activity-order-layout">
-    <div v-if="items.length" class="table-scroll activity-order-table">
-      <table role="table" aria-label="活动订单">
-        <thead role="rowgroup">
-          <tr role="row">
-            <th scope="col" role="columnheader">活动 / 订单号</th>
-            <th scope="col" role="columnheader">人数</th>
-            <th scope="col" role="columnheader">订单金额</th>
-            <th scope="col" role="columnheader">订单状态</th>
-            <th scope="col" role="columnheader">退款状态</th>
-            <th scope="col" role="columnheader">下单时间</th>
-            <th scope="col" role="columnheader">操作</th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          <tr v-for="o in items" :key="o.id" role="row">
-            <td class="order-identity" role="cell">
-              <strong>{{ o.activityTitle }}</strong
-              ><small>{{ o.orderNo }}</small>
-            </td>
-            <td class="order-count" role="cell">
-              {{ o.partySize }}<span class="order-count-unit"> 人</span>
-            </td>
-            <td class="order-amount" role="cell">
-              {{ money(o.totalCents)
-              }}<small v-if="o.originalTotalCents !== o.totalCents"
-                >（原价 {{ money(o.originalTotalCents) }}）</small
-              >
-            </td>
-            <td class="order-status" role="cell">
-              <span class="order-badge" :class="statusTone(o)">{{
-                status(o)
-              }}</span>
-            </td>
-            <td class="order-refund" role="cell" data-label="退款状态">
-              {{
-                o.refundStatus
-                  ? refundLabels[o.refundStatus] || o.refundStatus
-                  : "—"
-              }}
-            </td>
-            <td class="order-date" role="cell" data-label="下单时间">
-              {{ o.createdAt ? displayDate(o.createdAt) : "—" }}
-            </td>
-            <td class="order-open" role="cell">
-              <button class="text-button" :disabled="busy" @click="open(o)">
-                查看订单
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <PaginationBar
-      :page="page"
-      :page-size="20"
-      :total="total"
-      :has-more="more"
-      :busy="busy"
-      label="活动订单分页"
-      @change="load"
-    />
+      <div v-if="items.length" class="table-scroll activity-order-table">
+        <table role="table" aria-label="活动订单">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">活动 / 订单号</th>
+              <th scope="col" role="columnheader">人数</th>
+              <th scope="col" role="columnheader">订单金额</th>
+              <th scope="col" role="columnheader">订单状态</th>
+              <th scope="col" role="columnheader">退款状态</th>
+              <th scope="col" role="columnheader">下单时间</th>
+              <th scope="col" role="columnheader">操作</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr v-for="o in items" :key="o.id" role="row">
+              <td class="order-identity" role="cell">
+                <strong>{{ o.activityTitle }}</strong
+                ><small>{{ o.orderNo }}</small>
+              </td>
+              <td class="order-count" role="cell">
+                {{ o.partySize }}<span class="order-count-unit"> 人</span>
+              </td>
+              <td class="order-amount" role="cell">
+                {{ money(o.totalCents)
+                }}<small v-if="o.originalTotalCents !== o.totalCents"
+                  >（原价 {{ money(o.originalTotalCents) }}）</small
+                >
+              </td>
+              <td class="order-status" role="cell">
+                <span class="order-badge" :class="statusTone(o)">{{
+                  status(o)
+                }}</span>
+              </td>
+              <td class="order-refund" role="cell" data-label="退款状态">
+                {{
+                  o.refundStatus
+                    ? refundLabels[o.refundStatus] || o.refundStatus
+                    : "—"
+                }}
+              </td>
+              <td class="order-date" role="cell" data-label="下单时间">
+                {{ o.createdAt ? displayDate(o.createdAt) : "—" }}
+              </td>
+              <td class="order-open" role="cell">
+                <button class="text-button" :disabled="busy" @click="open(o)">
+                  查看订单
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <PaginationBar
+        :page="page"
+        :page-size="20"
+        :total="total"
+        :has-more="more"
+        :busy="busy"
+        label="活动订单分页"
+        @change="load"
+      />
     </div>
     <FormModal
       :busy="busy"
@@ -759,6 +804,23 @@ useForegroundRefresh(() => {
             <dd>{{ money(selected.originalTotalCents) }}</dd>
           </div>
         </dl>
+        <section
+          v-if="selected.quote?.earlyBird?.eligibleParticipants"
+          class="early-bird-snapshot"
+          aria-label="订单早鸟优惠快照"
+        >
+          <h3>早鸟优惠</h3>
+          <p>
+            本单
+            {{ selected.quote.earlyBird.eligibleParticipants }} 人获早鸟资格 ·
+            实际早鸟减免 {{ money(earlyBirdSavings(selected)) }}
+          </p>
+          <p>
+            {{
+              earlyBirdRule(selected)
+            }}。以上为下单时快照，后续优惠规则修改不影响此订单。
+          </p>
+        </section>
       </section>
       <p v-if="selected.totalCents === 0">免支付订单，无微信支付交易。</p>
       <p v-else>
@@ -1201,5 +1263,21 @@ useForegroundRefresh(() => {
     border: 1px solid var(--admin-line);
     background: var(--admin-surface);
   }
+}
+.early-bird-snapshot {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--rf-soft);
+  color: var(--rf-primary-text);
+  font-size: 13px;
+}
+.early-bird-snapshot h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.early-bird-snapshot p {
+  margin: 4px 0 0;
+  line-height: 1.6;
 }
 </style>

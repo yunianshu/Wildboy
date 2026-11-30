@@ -101,15 +101,60 @@ public class ActivityOrderService {
     String mode=memberships.activityParticipantPricing(user);
     var a=activities.lock(activityId);activities.enrollmentOpen(a);
     if(a.priceCents()!=initial.priceCents())throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","活动价格已更新，请重新报价");
-    var lines=new ArrayList<PriceLine>();
+    var baseLines=new ArrayList<PriceLine>();
     int discounted=mode==null?0:("ACCOUNT_ALL".equals(mode)?count:1);
     if(mode!=null&&!Set.of("ACCOUNT_ALL","ONE_BENEFIT").contains(mode))throw ApiException.conflict("INVALID_PRICING_POLICY","活动优惠范围尚未配置");
-    if(discounted>0)lines.add(new PriceLine(a.priceCents(),discounted,price.priceCents(),price.tierId(),price.tierName(),price.tierVersion(),price.pricingMode(),price.pricingValue()));
-    if(count>discounted)lines.add(new PriceLine(a.priceCents(),count-discounted,a.priceCents(),null,null,null,null,null));
-    var quote=new Quote(lines,"ACTIVITY_V1:"+(mode==null?"BASE":mode));
+    if(discounted>0)baseLines.add(new PriceLine(a.priceCents(),discounted,price.priceCents(),price.tierId(),price.tierName(),price.tierVersion(),price.pricingMode(),price.pricingValue()));
+    if(count>discounted)baseLines.add(new PriceLine(a.priceCents(),count-discounted,a.priceCents(),null,null,null,null,null));
+    var lines=new ArrayList<PriceLine>();
+    int eligible=a.earlyBird()==null?0:Math.min(count,a.earlyBird().remaining());
+    for(var line:baseLines) {
+      int earlyQuantity=Math.min(eligible,line.quantity());
+      if(earlyQuantity>0)lines.add(applyEarlyBird(line,earlyQuantity,a.earlyBird()));
+      if(earlyQuantity<line.quantity())lines.add(new PriceLine(line.unitPriceCents(),line.quantity()-earlyQuantity,
+          line.chargedUnitPriceCents(),line.tierId(),line.tierName(),line.tierVersion(),line.pricingMode(),line.pricingValue()));
+      eligible-=earlyQuantity;
+    }
+    var earlyBird=a.earlyBird()==null?null:new EarlyBirdQuote(a.earlyBird().participantLimit(),
+        a.earlyBird().remaining(),Math.min(count,a.earlyBird().remaining()),a.earlyBird().pricingMode(),
+        a.earlyBird().pricingValue(),a.earlyBird().stackMember());
+    var quote=new Quote(lines,earlyBird==null?"ACTIVITY_V1:"+(mode==null?"BASE":mode):"ACTIVITY_V2:"+(mode==null?"BASE":mode)+":EARLY_BIRD",earlyBird);
     try{if(quote.originalTotal()>100000000||quote.total()>100000000)throw new ArithmeticException();
       return new Preview(count,quote.originalTotal(),quote.total(),"CNY",mode,quote);}
     catch(ArithmeticException e){throw new ApiException(400,"ORDER_AMOUNT_TOO_LARGE","报名总金额超出支持范围");}
+  }
+  private static int earlyBirdPrice(int basePriceCents, Models.EarlyBirdPricingMode mode, int pricingValue) {
+    return switch(mode) {
+      case REDUCTION -> Math.max(0,basePriceCents-pricingValue);
+      case DISCOUNT -> (int)(((long)basePriceCents*pricingValue+5000)/10000);
+    };
+  }
+  private static PriceLine applyEarlyBird(PriceLine line,int quantity,Models.EarlyBirdOffer offer) {
+    int standalone=earlyBirdPrice(line.unitPriceCents(),offer.pricingMode(),offer.pricingValue());
+    int charged=offer.stackMember()
+        ? earlyBirdPrice(line.chargedUnitPriceCents(),offer.pricingMode(),offer.pricingValue())
+        : Math.min(line.chargedUnitPriceCents(),standalone);
+    int saving=offer.stackMember()?line.chargedUnitPriceCents()-charged
+        :Math.max(0,line.unitPriceCents()-standalone)-(line.unitPriceCents()-line.chargedUnitPriceCents());
+    return new PriceLine(line.unitPriceCents(),quantity,charged,line.tierId(),line.tierName(),
+        line.tierVersion(),line.pricingMode(),line.pricingValue(),
+        new EarlyBirdLine(standalone,Math.max(0,saving),offer.stackMember()));
+  }
+  private void verifyEarlyBirdQuote(Models.Activity activity,Quote quote) {
+    var expected=activity.earlyBird();
+    var actual=quote.earlyBird();
+    if(expected==null) {
+      if(actual!=null||quote.lines().stream().anyMatch(line->line.earlyBird()!=null))
+        throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","早鸟优惠已变化，请重新确认");
+      return;
+    }
+    int eligible=Math.min(quote.count(),expected.remaining());
+    if(actual==null||actual.participantLimit()!=expected.participantLimit()
+        ||actual.remainingBeforeBooking()!=expected.remaining()||actual.eligibleParticipants()!=eligible
+        ||actual.pricingMode()!=expected.pricingMode()||actual.pricingValue()!=expected.pricingValue()
+        ||actual.stackMember()!=expected.stackMember()
+        ||quote.lines().stream().filter(line->line.earlyBird()!=null).mapToInt(PriceLine::quantity).sum()!=eligible)
+      throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","早鸟优惠名额已变化，请重新确认");
   }
   public Order create(String activityId,String user,Models.RegistrationInput input,String key,int expectedTotalCents) {
     return tx.execute(s->{
@@ -127,13 +172,40 @@ public class ActivityOrderService {
     });
   }
   public Models.Activity setPrice(String id,int price,long version,String actor) {
+    return setPrice(id,price,version,actor,null);
+  }
+  public Models.Activity setPrice(String id,int price,long version,String actor,Models.EarlyBirdInput earlyBird) {
     if(price<0||price>100000000)throw new ApiException(400,"INVALID_PRICE","活动价格超出范围");
     return tx.execute(s->{var a=activities.lock(id);activities.checkVersion(a,version);
       boolean hasHistory=activities.hasEnrollmentHistory(id,a.registeredCount());
       if(hasHistory && ((a.priceCents()==0)!=(price==0)))
         throw ApiException.conflict("ACTIVITY_HAS_REGISTRATIONS","活动已有报名记录，暂不能在免费与收费模式间直接切换；请使用「换时间重开一期」");
-      db.update("UPDATE activity SET price_cents=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",price,id);
-      activities.audit(actor,id,"ACTIVITY_PRICE_SET");return activities.get(id,true);});
+      var offer=earlyBird;
+      if(offer==null&&a.earlyBird()!=null)offer=new Models.EarlyBirdInput(a.earlyBird().participantLimit(),
+          a.earlyBird().pricingMode(),a.earlyBird().pricingValue(),a.earlyBird().stackMember());
+      if(price==0) {
+        if(earlyBird!=null&&earlyBird.participantLimit()>0)throw new ApiException(400,"INVALID_EARLY_BIRD","免费活动不能开启早鸟优惠");
+        offer=null;
+      }
+      validateEarlyBird(a,offer);
+      int limit=offer==null?0:offer.participantLimit();
+      String mode=offer==null?"REDUCTION":offer.pricingMode().name();
+      int value=offer==null?0:offer.pricingValue();
+      boolean stack=offer==null||offer.stackMember();
+      db.update("UPDATE activity SET price_cents=?,early_bird_participant_limit=?,early_bird_pricing_mode=?,early_bird_pricing_value=?,early_bird_stack_member=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+          price,limit,mode,value,stack,id);
+      activities.audit(actor,id,"ACTIVITY_PRICE_SET");
+      if(earlyBird!=null)activities.audit(actor,id,"ACTIVITY_EARLY_BIRD_SET");
+      return activities.get(id,true);});
+  }
+  private void validateEarlyBird(Models.Activity activity,Models.EarlyBirdInput offer) {
+    if(offer==null||offer.participantLimit()==0)return;
+    if(offer.pricingMode()==null||offer.participantLimit()<0||offer.participantLimit()>activity.capacity()
+        ||offer.pricingValue()<1||offer.pricingValue()>100000000
+        ||(offer.pricingMode()==Models.EarlyBirdPricingMode.DISCOUNT&&offer.pricingValue()>9999))
+      throw new ApiException(400,"INVALID_EARLY_BIRD","早鸟人数不能超过活动人数；立减须大于0元，折扣须在0.001至9.999折之间");
+    int used=activity.earlyBird()==null?0:activity.earlyBird().participantLimit()-activity.earlyBird().remaining();
+    if(offer.participantLimit()<used)throw ApiException.conflict("EARLY_BIRD_BELOW_USED","早鸟人数不能少于已占用的 "+used+" 个优惠名额");
   }
 
   /** Internal server-only entry point. Caller must resolve the approved pricing policy first. */
@@ -155,6 +227,7 @@ public class ActivityOrderService {
       if(a.priceCents()<=0)throw ApiException.conflict("FREE_REGISTRATION_REQUIRED","免费活动请使用报名入口");
       if(quote.count()!=participants.size()||quote.lines().stream().anyMatch(l->l.unitPriceCents()!=a.priceCents()))
         throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","活动价格已更新，请重新确认");
+      verifyEarlyBirdQuote(a,quote);
       if(activities.own(activityId,user)!=null || db.queryForObject("SELECT COUNT(*) FROM activity_order WHERE activity_id=? AND user_id=? AND status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')",Integer.class,activityId,user)>0)
         throw ApiException.conflict("ALREADY_REGISTERED","已有有效报名或待付款订单");
       if(participants.size()>a.capacity()-a.registeredCount())throw ApiException.conflict("ACTIVITY_FULL","活动剩余名额不足");
@@ -168,8 +241,9 @@ public class ActivityOrderService {
       if(a.registrationDeadline().isBefore(expiry))expiry=a.registrationDeadline();
       String quoteJson;
       try{quoteJson=json.writeValueAsString(quote);}catch(Exception e){throw new IllegalArgumentException(e);}
-      db.update("INSERT INTO activity_order(id,order_no,activity_id,activity_title,user_id,request_key,status,party_size,original_total_cents,total_cents,quote_json,expires_at,request_fingerprint) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          id,no,a.id(),a.title(),user,key,total==0?"CONFIRMED_FREE":"PENDING_PAYMENT",participants.size(),original,total,quoteJson,expiry,fingerprint);
+      int earlyBirdParticipants=quote.earlyBird()==null?0:quote.earlyBird().eligibleParticipants();
+      db.update("INSERT INTO activity_order(id,order_no,activity_id,activity_title,user_id,request_key,status,party_size,original_total_cents,total_cents,quote_json,expires_at,request_fingerprint,early_bird_participants) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          id,no,a.id(),a.title(),user,key,total==0?"CONFIRMED_FREE":"PENDING_PAYMENT",participants.size(),original,total,quoteJson,expiry,fingerprint,earlyBirdParticipants);
       for(int i=0;i<participants.size();i++) {
         var p=participants.get(i);
         db.update("INSERT INTO activity_order_participant(id,order_id,participant_name,id_number,phone,position,boarding_point) VALUES(?,?,?,?,?,?,?)",

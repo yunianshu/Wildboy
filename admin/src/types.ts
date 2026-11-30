@@ -16,6 +16,19 @@ export interface BoardingPointLocation {
   latitude: number | null;
   longitude: number | null;
 }
+export interface EarlyBirdOffer {
+  participantLimit: number;
+  remaining: number;
+  pricingMode: "REDUCTION" | "DISCOUNT";
+  pricingValue: number;
+  stackMember: boolean;
+}
+export interface EarlyBirdInput {
+  participantLimit: number;
+  pricingMode: EarlyBirdOffer["pricingMode"];
+  pricingValue: number;
+  stackMember: boolean;
+}
 export interface ActivityInput {
   title: string;
   category: Category;
@@ -35,6 +48,7 @@ export interface ActivityInput {
   priceCents: number;
 }
 export interface Activity extends ActivityInput {
+  earlyBird?: EarlyBirdOffer | null;
   id: string;
   registeredCount: number;
   confirmedCount?: number;

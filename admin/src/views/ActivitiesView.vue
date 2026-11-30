@@ -6,6 +6,7 @@ import { request, errorMessage } from "../api";
 import { categories, statuses, type Activity, type Page } from "../types";
 import { activityStatusTone } from "../statusTone";
 import { displayDate } from "../forms";
+import { earlyBirdLabel } from "../earlyBird";
 import AppIcon from "../components/AppIcon.vue";
 import ActivityReopenModal from "../components/ActivityReopenModal.vue";
 import PaginationBar from "../components/PaginationBar.vue";
@@ -333,7 +334,9 @@ useForegroundRefresh(() => {
                 item.priceCents > 0
                   ? `¥${(item.priceCents / 100).toFixed(2)}`
                   : "免费"
-              }}
+              }}<small v-if="item.earlyBird" class="activity-early-bird">{{
+                earlyBirdLabel(item.earlyBird)
+              }}</small>
             </td>
             <td data-label="报名人数">
               <span class="activity-capacity"
@@ -376,7 +379,8 @@ useForegroundRefresh(() => {
                 aria-haspopup="dialog"
                 :aria-expanded="orderScope?.id === item.id"
                 @click="openOrders(item, $event)"
-              >订单</button
+              >
+                订单</button
               ><button
                 v-else
                 type="button"
@@ -385,7 +389,8 @@ useForegroundRefresh(() => {
                 :aria-expanded="rosterScope?.id === item.id"
                 title="查看报名名单"
                 @click="openRoster(item, $event)"
-              >名单</button
+              >
+                名单</button
               ><button
                 type="button"
                 class="table-action button-link"
@@ -394,8 +399,8 @@ useForegroundRefresh(() => {
                 title="预览小程序活动详情页"
                 @click="openPreview(item, $event)"
               >
-                预览</button
-              >
+                预览
+              </button>
             </td>
           </tr>
         </tbody>
@@ -583,6 +588,12 @@ useForegroundRefresh(() => {
   margin: 4px 0 0;
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+.activity-early-bird {
+  display: block;
+  margin-top: 4px;
+  color: var(--rf-primary-text);
+  white-space: normal;
 }
 .activity-price,
 .activity-capacity {

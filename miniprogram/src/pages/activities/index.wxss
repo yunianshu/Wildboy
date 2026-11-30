@@ -19,6 +19,7 @@
 .card-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .card-footer { grid-column: 2; margin: 2px 0 0; align-items: center; gap: 4px 8px; flex-wrap: wrap; color: var(--rf-primary-text); font-size: 14px; }
 .card-availability { color: var(--rf-muted); font-size: 12px; }
+.early-bird-tag { grid-column: 2; color: var(--rf-primary-text); font-size: 11px; line-height: 1.5; }
 .loading-line { padding: 16px 0 4px; }
 @media (max-width: 350px) {
   .activity-card { grid-template-columns: 72px minmax(0, 1fr); gap: 4px 10px; }

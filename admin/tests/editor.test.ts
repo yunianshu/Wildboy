@@ -129,12 +129,7 @@ function workbenchSnapshot(wrapper: ReturnType<typeof mount>) {
       .findAll(".section-label")
       .map((label) => label.text()),
     sections,
-    preview: {
-      label: wrapper.get(".editor-aside .preview-label").text(),
-      parts: children(wrapper.get(".preview-copy").element).map((part) =>
-        part.tagName.toLowerCase(),
-      ),
-    },
+    previewAction: wrapper.get(".activity-preview-action").text(),
   };
 }
 describe("editor workflow", () => {
@@ -145,25 +140,21 @@ describe("editor workflow", () => {
     expect(wrapper.get("h1").text()).toBe("新建活动");
     expect(wrapper.text()).toContain("核验身份证");
     expect(wrapper.text()).toContain("仅在活动确有需要时开启");
-    expect(wrapper.text()).toContain("价格随草稿保存");
+    expect(wrapper.text()).toContain("价格和优惠随活动草稿一起保存");
     expect(wrapper.text()).toContain("时间均为北京时间");
     expect(wrapper.find(".eyebrow").exists()).toBe(false);
-    // 新建也使用左侧板块导航，不再有顶部标签页。
+    // 新建与编辑共用顶部步骤导航，预览不再占用常驻侧栏。
     expect(wrapper.find(".task-tabs").exists()).toBe(false);
     expect(
       wrapper
         .get(".activity-section-nav")
         .findAll(".section-label")
         .map((label) => label.text()),
-    ).toEqual(["基本信息", "时间与地点", "活动详情", "图文详情"]);
-    expect(
-      wrapper
-        .get(".editor-aside")
-        .findAll(
-          ".preview-label, .preview-image, .preview-copy, .preview-footer, .editor-tip",
-        )
-        .map((part) => part.isVisible()),
-    ).toEqual([true, true, true, true, true]);
+    ).toEqual(["基本信息", "时间与地点", "报名与优惠", "活动详情", "图文详情"]);
+    expect(wrapper.find(".editor-aside").exists()).toBe(false);
+    expect(wrapper.find(".preview-card").exists()).toBe(false);
+    expect(wrapper.get(".activity-preview-action").isVisible()).toBe(true);
+    expect(wrapper.find(".activity-pricing-section").exists()).toBe(true);
     // 新活动默认不收身份证；还没保存过时不能显示“内容已保存”。
     expect(
       (wrapper.get(".activity-identity input").element as HTMLInputElement)
@@ -308,7 +299,7 @@ describe("editor workflow", () => {
       wrapper
         .get(".activity-section-nav")
         .findAll("button")
-        .find((b) => b.text() === label)!;
+        .find((b) => b.find(".section-label").text() === label)!;
     const isActive = (field: HTMLElement) =>
       field.closest<HTMLElement>(".form-section")?.style.display !== "none";
     expect(isActive(title.element as HTMLElement)).toBe(true);
@@ -318,7 +309,9 @@ describe("editor workflow", () => {
     expect(wrapper.get("#activity-media-options").isVisible()).toBe(true);
     expect(wrapper.get(".activity-identity input").isVisible()).toBe(true);
     await title.setValue("更新后的活动");
-    expect(wrapper.get(".preview-copy h3").text()).toBe("更新后的活动");
+    await wrapper.get(".activity-preview-action").trigger("click");
+    expect(wrapper.get(".mp-title").text()).toBe("更新后的活动");
+    await wrapper.get('[aria-label="关闭弹窗"]').trigger("click");
 
     await section("时间与地点").trigger("click");
     expect(isActive(end.element as HTMLElement)).toBe(true);
@@ -404,22 +397,16 @@ describe("editor workflow", () => {
     );
     const created = await render("/activities/new");
     const draft = workbenchSnapshot(created.wrapper);
-    // 左侧板块导航、中间板块内容、右侧预览，三栏顺序固定。
-    expect(draft.columns).toEqual([
-      "activity-section-nav",
-      "editor-main",
-      "editor-aside",
-    ]);
+    // 顶部步骤导航、单主栏内容，预览通过按钮按需打开。
+    expect(draft.columns).toEqual(["activity-section-nav", "editor-main"]);
     expect(draft.nav).toEqual([
       "基本信息",
       "时间与地点",
+      "报名与优惠",
       "活动详情",
       "图文详情",
     ]);
-    expect(draft.preview).toEqual({
-      label: "小程序活动卡片预览",
-      parts: ["p", "h3", "p", "span", "div"],
-    });
+    expect(draft.previewAction).toBe("小程序详情预览");
     expect(draft.sections).toEqual([
       {
         title: "基本信息",
@@ -449,6 +436,11 @@ describe("editor workflow", () => {
         ],
       },
       {
+        title: "报名与优惠",
+        groups: [],
+        controls: ["input|text||0.00", "input|checkbox||"],
+      },
+      {
         title: "活动详情",
         groups: [],
         controls: ["textarea|textarea||填写行程、路线难度、装备及安全提示"],
@@ -458,6 +450,54 @@ describe("editor workflow", () => {
     const edited = await render("/activities/activity-1/edit");
     expect(workbenchSnapshot(edited.wrapper)).toEqual(draft);
     edited.wrapper.unmount();
+  });
+
+  it("moves between steps and preserves price and early-bird drafts", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const { wrapper } = await render("/activities/new");
+    const next = () =>
+      wrapper
+        .findAll(".section-navigation button")
+        .find((button) => button.text().startsWith("下一步"))!;
+    await next().trigger("click");
+    expect(
+      sectionButton(wrapper, "时间与地点").attributes("aria-pressed"),
+    ).toBe("true");
+    await next().trigger("click");
+    expect(
+      sectionButton(wrapper, "报名与优惠").attributes("aria-pressed"),
+    ).toBe("true");
+    expect(wrapper.get(".activity-pricing-section").isVisible()).toBe(true);
+    await wrapper.get('[aria-label="活动报名原价"]').setValue("99.50");
+    await wrapper.get('[aria-label="启用前N名早鸟优惠"]').setValue(true);
+    await wrapper.get('[aria-label="早鸟优惠名额"]').setValue(8);
+    await wrapper.get('[aria-label="早鸟优惠方式"]').setValue("DISCOUNT");
+    expect(
+      (wrapper.get('[aria-label="早鸟优惠数值"]').element as HTMLInputElement)
+        .value,
+    ).toBe("8.80");
+    await next().trigger("click");
+    await sectionButton(wrapper, "报名与优惠").trigger("click");
+    expect(
+      (wrapper.get('[aria-label="活动报名原价"]').element as HTMLInputElement)
+        .value,
+    ).toBe("99.50");
+    expect(
+      (wrapper.get('[aria-label="早鸟优惠名额"]').element as HTMLInputElement)
+        .value,
+    ).toBe("8");
+    await wrapper
+      .findAll(".section-navigation button")
+      .find((button) => button.text() === "上一步")!
+      .trigger("click");
+    expect(
+      sectionButton(wrapper, "时间与地点").attributes("aria-pressed"),
+    ).toBe("true");
+    expect(
+      fetch.mock.calls.filter(([url]) => url.endsWith("/admin/activities")),
+    ).toHaveLength(0);
+    wrapper.unmount();
   });
 
   it("opens rich content on a new activity and saves the draft from that section", async () => {
@@ -474,7 +514,7 @@ describe("editor workflow", () => {
     expect(wrapper.get(".md-canvas").isVisible()).toBe(true);
     expect(wrapper.get(".editor-actions").isVisible()).toBe(true);
     expect(wrapper.get(".editor-actions").text()).toContain("保存草稿");
-    expect(wrapper.get(".editor-tip").isVisible()).toBe(true);
+    expect(wrapper.find(".activity-pricing-section").exists()).toBe(true);
     await fillNew(wrapper);
     await wrapper.get('[aria-label="活动报名原价"]').setValue("12.34");
     await wrapper.get("form").trigger("submit");
@@ -496,20 +536,21 @@ describe("editor workflow", () => {
     wrapper.unmount();
   });
 
-  it("mirrors departure time, price and seats in the card preview", async () => {
+  it("mirrors departure time, price and seats in the on-demand preview", async () => {
     vi.stubGlobal("fetch", vi.fn());
     const { wrapper } = await render("/activities/new");
-    const preview = () => wrapper.get(".preview-copy").text();
-    expect(preview()).toContain("时间待定");
+    expect(wrapper.find(".preview-card").exists()).toBe(false);
+    await wrapper.get(".activity-preview-action").trigger("click");
+    const preview = () => wrapper.get(".mp-activity-page").text();
     expect(preview()).toContain("免费参与");
-    expect(preview()).toContain("余 20 位");
+    expect(preview()).toContain("共 20 位，已占 0 位");
     await wrapper.get("#activity-start").setValue("2027-05-02");
     await wrapper.get("#activity-start-time").setValue("09:00");
     await wrapper.get('[aria-label="活动报名原价"]').setValue("99.5");
     await wrapper.get('input[type="number"]').setValue(8);
-    expect(preview()).toContain("05月02日 09:00 出发");
+    expect(preview()).toContain("05/02 09:00 出发");
     expect(preview()).toContain("¥99.50 / 人");
-    expect(preview()).toContain("余 8 位");
+    expect(preview()).toContain("共 8 位，已占 0 位");
     await wrapper.get('[aria-label="活动报名原价"]').setValue("12.345");
     expect(preview()).toContain("价格待确认");
     wrapper.unmount();
@@ -531,9 +572,10 @@ describe("editor workflow", () => {
         .mockResolvedValue({ ok: true, status: 200, json: async () => paid }),
     );
     const { wrapper } = await render("/activities/activity-1/edit");
-    expect(wrapper.text()).toContain("名额占用 4 / 20");
-    expect(wrapper.text()).toContain("已确认 1");
-    expect(wrapper.text()).toContain("待支付 3");
+    const facts = wrapper.get(".activity-quick-facts").text();
+    expect(facts).toContain("名额占用4 / 20");
+    expect(facts).toContain("已确认1");
+    expect(facts).toContain("待支付3");
     expect(
       wrapper.get('input[type="checkbox"]').attributes("disabled"),
     ).toBeDefined();
@@ -609,7 +651,7 @@ describe("editor workflow", () => {
     await wrapper
       .get(".activity-section-nav")
       .findAll("button")
-      .find((button) => button.text() === "时间与地点")!
+      .find((button) => button.find(".section-label").text() === "时间与地点")!
       .trigger("click");
     await flushPromises();
     expect(wrapper.findAll(".point-choice").map((c) => c.text())).toEqual(
@@ -682,7 +724,7 @@ describe("editor workflow", () => {
     await wrapper
       .get(".activity-section-nav")
       .findAll("button")
-      .find((button) => button.text() === "时间与地点")!
+      .find((button) => button.find(".section-label").text() === "时间与地点")!
       .trigger("click");
     await flushPromises();
     const choices = wrapper.findAll(".point-choice");
@@ -693,7 +735,9 @@ describe("editor workflow", () => {
     ]);
     expect(choices[0]!.get(".point-detail").text()).toBe("厦门北站南广场");
     for (const choice of choices)
-      await choice.get("input").setValue(choice.get(".point-name").text() !== "海滨公园东门");
+      await choice
+        .get("input")
+        .setValue(choice.get(".point-name").text() !== "海滨公园东门");
     expect(
       fetch.mock.calls.some(([, options]) => options?.method === "POST"),
     ).toBe(false);
@@ -800,6 +844,48 @@ describe("editor workflow", () => {
       (wrapper.get('[aria-label="活动报名原价"]').element as HTMLInputElement)
         .value,
     ).toBe("25.00");
+    wrapper.unmount();
+  });
+  it("saves early-bird reduction and membership stacking with the activity price", async () => {
+    let activity = {
+      ...base,
+      registeredCount: 0,
+      priceCents: 1000,
+      earlyBird: null,
+    };
+    const fetch = vi.fn(async (_path: string, options: any = {}) => {
+      if (_path.endsWith("/price")) {
+        activity = {
+          ...activity,
+          earlyBird: JSON.parse(options.body).earlyBird,
+          version: 3,
+        };
+      }
+      return { ok: true, status: 200, json: async () => activity };
+    });
+    vi.stubGlobal("fetch", fetch);
+    const { wrapper } = await render("/activities/activity-1/edit");
+    await wrapper.get('[aria-label="启用前N名早鸟优惠"]').setValue(true);
+    await wrapper.get('[aria-label="早鸟优惠名额"]').setValue(2);
+    await wrapper.get('[aria-label="早鸟优惠数值"]').setValue("5.50");
+    await wrapper.get('[aria-label="早鸟与会员优惠叠加"]').setValue(false);
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "保存报名价格")!
+      .trigger("click");
+    await flushPromises();
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      priceCents: 1000,
+      version: 2,
+      earlyBird: {
+        participantLimit: 2,
+        pricingMode: "REDUCTION",
+        pricingValue: 550,
+        stackMember: false,
+      },
+    });
+    expect(wrapper.text()).toContain("报名价格与优惠设置已保存");
+    expect(fetch.mock.calls.some((c) => c[0].endsWith("/publish"))).toBe(false);
     wrapper.unmount();
   });
   it("version conflict requires reload and disables overwrite retry", async () => {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useForegroundRefresh } from "../foregroundRefresh";
+import { useSaveShortcut } from "../saveShortcut";
 import { askConfirm } from "../confirm";
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from "vue";
 import {
@@ -305,6 +306,7 @@ async function save() {
     if (alive) saving.value = false;
   }
 }
+useSaveShortcut(save);
 async function reload() {
   if (!id.value || saving.value || rich.value?.busy) return;
   if (
@@ -652,6 +654,8 @@ useForegroundRefresh(() => {
               (!dirty && !rich?.dirty)
             "
             @click="save"
+            title="保存（Ctrl+S / ⌘S）"
+            aria-keyshortcuts="Control+S Meta+S"
           >
             {{ saving ? "正在发布…" : "发布更新" }}
           </button>
@@ -663,6 +667,8 @@ useForegroundRefresh(() => {
               saving || coverBusy || !!rich?.busy || (!dirty && !rich?.dirty)
             "
             @click="save"
+            title="保存（Ctrl+S / ⌘S）"
+            aria-keyshortcuts="Control+S Meta+S"
           >
             {{ saving ? "正在保存…" : "保存" }}
           </button>
@@ -685,6 +691,8 @@ useForegroundRefresh(() => {
             !rich?.ready
           "
           @click="save"
+          title="保存（Ctrl+S / ⌘S）"
+          aria-keyshortcuts="Control+S Meta+S"
         >
           {{ saving ? "正在保存…" : "保存草稿" }}
         </button>

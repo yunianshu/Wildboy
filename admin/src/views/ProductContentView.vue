@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
 import { currentUser, errorMessage, request } from "../api";
 import { askConfirm } from "../confirm";
+import { useSaveShortcut } from "../saveShortcut";
 import AppIcon from "../components/AppIcon.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import FormModal from "../components/FormModal.vue";
@@ -369,6 +370,7 @@ async function saveAll(onlyBasic = false) {
     await editor.value.save();
   }
 }
+useSaveShortcut(() => saveAll(false));
 
 async function confirmSaveBasic() {
   const payload = pendingPayload.value;
@@ -693,6 +695,8 @@ onUnmounted(() => {
               type="button"
               class="primary"
               :disabled="!canSave"
+              title="保存（Ctrl+S / ⌘S）"
+              aria-keyshortcuts="Control+S Meta+S"
               @click="saveAll(false)"
             >
               {{ anyBusy ? "正在保存…" : "保存商品" }}

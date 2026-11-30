@@ -8,7 +8,9 @@ import {
   type Category,
   type NavigationPoint,
   type Status,
+  type EarlyBirdOffer,
 } from "../types";
+import { earlyBirdLabel } from "../earlyBird";
 import "../styles/wechat-prose.css";
 import AppIcon from "./AppIcon.vue";
 import MiniprogramPhoneShell from "./MiniprogramPhoneShell.vue";
@@ -29,7 +31,8 @@ export interface ActivityPreviewData {
   endAt: string;
   registrationDeadline: string;
   capacity: number;
-  priceCents: number;
+  priceCents: number | null;
+  earlyBird?: EarlyBirdOffer | null;
   registeredCount?: number;
   pendingPaymentCount?: number;
   status?: Status;
@@ -75,6 +78,8 @@ const categoryName = computed(
 
 const priceLabel = computed(() => {
   const cents = props.activity.priceCents;
+  if (cents === null || !Number.isSafeInteger(cents) || cents < 0)
+    return "价格待确认";
   if (cents === 0) return "免费参与";
   return `¥${(cents / 100).toFixed(2)} / 人`;
 });
@@ -103,12 +108,37 @@ const meetHasCoord = computed(() =>
 const meetingPoint = computed(() => {
   const meeting = props.activity.meetingPoint?.trim() || "";
   return meeting === "示例集合点"
-    ? (stopsInfo.value.navigationPoints.find((p) => p.kind === "MEETING" && p.address?.trim() && p.address.trim() !== meeting)?.address?.trim() || "")
+    ? stopsInfo.value.navigationPoints
+        .find(
+          (p) =>
+            p.kind === "MEETING" &&
+            p.address?.trim() &&
+            p.address.trim() !== meeting,
+        )
+        ?.address?.trim() || ""
     : meeting;
 });
-const showDestination = computed(() => Boolean(props.activity.location?.trim()));
-const showFee = computed(() => Number.isFinite(props.activity.priceCents) && props.activity.priceCents >= 0);
-const showSchedule = computed(() => Boolean(startText.value || endText.value || deadlineText.value || showDestination.value || capacity.value || showFee.value || meetingPoint.value || navPointsWithCoord.value.length));
+const showDestination = computed(() =>
+  Boolean(props.activity.location?.trim()),
+);
+const showFee = computed(
+  () =>
+    props.activity.priceCents === null ||
+    (Number.isSafeInteger(props.activity.priceCents) &&
+      props.activity.priceCents >= 0),
+);
+const showSchedule = computed(() =>
+  Boolean(
+    startText.value ||
+    endText.value ||
+    deadlineText.value ||
+    showDestination.value ||
+    capacity.value ||
+    showFee.value ||
+    meetingPoint.value ||
+    navPointsWithCoord.value.length,
+  ),
+);
 
 const renderedMarkdown = computed(() =>
   props.markdown?.trim() ? renderPreviewMarkdown(props.markdown) : "",
@@ -127,8 +157,13 @@ const capacity = computed(() =>
 const actionButton = computed(() => {
   const status = props.activity.status;
   if (status === "CANCELLED") return { label: "活动已取消", disabled: true };
-  if (status === "DRAFT") return { label: "草稿 · 发布后可报名", disabled: true };
-  const deadlineMs = Date.parse(normalizeIso(props.activity.registrationDeadline));
+  if (status === "DRAFT")
+    return { label: "草稿 · 发布后可报名", disabled: true };
+  if (props.activity.priceCents === null)
+    return { label: "价格待确认", disabled: true };
+  const deadlineMs = Date.parse(
+    normalizeIso(props.activity.registrationDeadline),
+  );
   if (Number.isFinite(deadlineMs) && deadlineMs < Date.now()) {
     return { label: "报名已截止", disabled: true };
   }
@@ -196,14 +231,18 @@ const actionButton = computed(() => {
             <span class="mp-fact-label">活动地点</span>
             <div class="mp-nav-value">
               <span class="mp-address">{{ activity.location }}</span>
-              <span class="mp-nav-tag">{{ destHasCoord ? "导航" : "复制" }}</span>
+              <span class="mp-nav-tag">{{
+                destHasCoord ? "导航" : "复制"
+              }}</span>
             </div>
           </div>
           <div v-if="meetingPoint" class="mp-fact-row">
             <span class="mp-fact-label">集合地点</span>
             <div class="mp-nav-value">
               <span class="mp-address">{{ meetingPoint }}</span>
-              <span class="mp-nav-tag">{{ meetHasCoord ? "导航" : "复制" }}</span>
+              <span class="mp-nav-tag">{{
+                meetHasCoord ? "导航" : "复制"
+              }}</span>
             </div>
           </div>
           <div v-if="deadlineText" class="mp-fact-row">
@@ -223,9 +262,22 @@ const actionButton = computed(() => {
             <span class="mp-fact-label">标准费用</span>
             <div>
               <span class="mp-fact-price">{{ priceLabel }}</span>
-              <span v-if="activity.priceCents > 0" class="mp-fee-note">
+              <span v-if="(activity.priceCents ?? 0) > 0" class="mp-fee-note">
                 会员优惠以报名报价为准
               </span>
+            </div>
+          </div>
+          <div v-if="activity.earlyBird" class="mp-fact-row">
+            <span class="mp-fact-label">早鸟优惠</span>
+            <div>
+              <span>{{ earlyBirdLabel(activity.earlyBird) }}</span>
+              <span class="mp-fee-note"
+                >{{
+                  activity.earlyBird.stackMember
+                    ? "可与会员优惠叠加"
+                    : "与会员优惠取较低价"
+                }}，以报名订单报价为准</span
+              >
             </div>
           </div>
         </div>
@@ -453,7 +505,6 @@ const actionButton = computed(() => {
   font-size: 11px;
   font-weight: 600;
 }
-
 
 .mp-fact-price {
   color: var(--rf-primary-text);

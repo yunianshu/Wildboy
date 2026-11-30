@@ -1,14 +1,49 @@
 import { request, sessionVersion, isSessionCurrent } from './api';
 import { PaymentRequest } from './models';
 import { money, checkoutRequestId, pendingCheckoutRequestId, finishCheckoutIntent } from './shop';
-export interface ActivityPriceLine {unitPriceCents:number; quantity:number; chargedUnitPriceCents:number; tierId:string|null; tierName:string|null; tierVersion:number; pricingMode:string|null; pricingValue:number}
-export interface ActivityQuote {participants:number;originalTotalCents:number;totalCents:number;currency:string;participantPricing:string|null;quote:{lines:ActivityPriceLine[];policyVersion:string}}
+export interface ActivityPriceLine {unitPriceCents:number; quantity:number; chargedUnitPriceCents:number; tierId:string|null; tierName:string|null; tierVersion:number|null; pricingMode:string|null; pricingValue:number|null;earlyBird?:{standaloneUnitPriceCents:number;unitDiscountCents:number;stacked:boolean}|null}
+export interface EarlyBirdQuote {participantLimit:number;remainingBeforeBooking:number;eligibleParticipants:number;pricingMode:'REDUCTION'|'DISCOUNT';pricingValue:number;stackMember:boolean}
+export interface ActivityQuote {participants:number;originalTotalCents:number;totalCents:number;currency:string;participantPricing:string|null;quote:{lines:ActivityPriceLine[];policyVersion:string;earlyBird?:EarlyBirdQuote|null}}
 export interface ActivityOrder {id:string;orderNo:string;activityId:string;activityTitle:string;userId:string;status:string;partySize:number;originalTotalCents:number;totalCents:number;currency:string;quote:ActivityQuote['quote'];paymentTransactionId:string|null;paymentAttempted:boolean;expiresAt:string;version:number}
 export interface ActivityRefund {status?:string;amount_cents?:number;reason?:string;decision_note?:string;version?:number;last_error?:string}
 export const activityOrderStatus = (s:string) => ({PENDING_PAYMENT:'待支付（名额暂保留）',PAID:'已支付 · 报名已确认',CONFIRMED_FREE:'免支付 · 报名已确认',CLOSED:'已取消',REFUND_PENDING:'退款处理中',REFUNDED:'已退款 · 报名已取消'}[s]||'状态待核对');
 export const activityRefundStatus = (s?:string) => ({REQUESTED:'待审核',REJECTED:'已拒绝',PROCESSING:'退款处理中',UNKNOWN:'退款结果待核对',SUCCESS:'退款成功',ABNORMAL:'退款异常待处理',CLOSED:'退款已关闭'}[s||'']||'尚无退款申请');
-export function validActivityQuote(q:ActivityQuote,count:number) {return !!q && q.participants===count && q.currency==='CNY' && !!q.quote && Array.isArray(q.quote.lines) && q.quote.lines.length>0 && q.quote.lines.every(x=>[x.quantity,x.unitPriceCents,x.chargedUnitPriceCents].every(Number.isSafeInteger)&&x.quantity>0&&x.unitPriceCents>=0&&x.chargedUnitPriceCents>=0&&x.chargedUnitPriceCents<=x.unitPriceCents) && q.quote.lines.reduce((n,x)=>n+x.quantity,0)===count && q.quote.lines.reduce((n,x)=>n+x.quantity*x.unitPriceCents,0)===q.originalTotalCents && q.quote.lines.reduce((n,x)=>n+x.quantity*x.chargedUnitPriceCents,0)===q.totalCents;}
-export function priceLines(q:ActivityQuote['quote']) {return (q?.lines||[]).map((x,i)=>({...x,key:String(i),label:`${x.tierName ? x.tierName+'会员价' : '标准价'} ${money(x.chargedUnitPriceCents)} × ${x.quantity} 人`}));}
+function validEarlyBirdQuote(q:ActivityQuote,count:number) {
+  const offer=q.quote.earlyBird;
+  if(!offer) return q.quote.lines.every(x=>!x.earlyBird);
+  if(![offer.participantLimit,offer.remainingBeforeBooking,offer.eligibleParticipants,offer.pricingValue].every(Number.isSafeInteger)
+    ||offer.participantLimit<1||offer.remainingBeforeBooking<0||offer.remainingBeforeBooking>offer.participantLimit
+    ||offer.eligibleParticipants<0||offer.eligibleParticipants>Math.min(count,offer.remainingBeforeBooking)
+    ||!['REDUCTION','DISCOUNT'].includes(offer.pricingMode)||offer.pricingValue<1
+    ||(offer.pricingMode==='DISCOUNT'?offer.pricingValue>9999:offer.pricingValue>100000000)) return false;
+  const eligible=q.quote.lines.reduce((n,line)=>n+(line.earlyBird?line.quantity:0),0);
+  return eligible===offer.eligibleParticipants&&q.quote.lines.every(line=>{
+    const early=line.earlyBird;
+    if(!early) return true;
+    return Number.isSafeInteger(early.standaloneUnitPriceCents)&&Number.isSafeInteger(early.unitDiscountCents)
+      &&early.standaloneUnitPriceCents>=0&&early.standaloneUnitPriceCents<=line.unitPriceCents
+      &&early.unitDiscountCents>=0&&early.unitDiscountCents<=line.unitPriceCents-line.chargedUnitPriceCents
+      &&early.stacked===offer.stackMember;
+  });
+}
+export function validActivityQuote(q:ActivityQuote,count:number) {return !!q && q.participants===count && q.currency==='CNY' && !!q.quote && Array.isArray(q.quote.lines) && q.quote.lines.length>0 && q.quote.lines.every(x=>[x.quantity,x.unitPriceCents,x.chargedUnitPriceCents].every(Number.isSafeInteger)&&x.quantity>0&&x.unitPriceCents>=0&&x.chargedUnitPriceCents<=x.unitPriceCents) && q.quote.lines.reduce((n,x)=>n+x.quantity,0)===count && q.quote.lines.reduce((n,x)=>n+x.quantity*x.unitPriceCents,0)===q.originalTotalCents && q.quote.lines.reduce((n,x)=>n+x.quantity*x.chargedUnitPriceCents,0)===q.totalCents && validEarlyBirdQuote(q,count);}
+export function priceLines(q:ActivityQuote['quote']) {return (q?.lines||[]).map((x,i)=>{
+  let source=x.tierName ? x.tierName+'会员价' : '标准价';
+  if(x.earlyBird) {
+    source=x.earlyBird.stacked&&x.tierName ? x.tierName+'会员 + 早鸟价'
+      :!x.earlyBird.stacked&&x.chargedUnitPriceCents<x.earlyBird.standaloneUnitPriceCents ? source+'（优于早鸟）'
+      :'早鸟价'+(x.tierName&&!x.earlyBird.stacked?'（与会员取较低价）':'');
+  }
+  return {...x,key:String(i),label:`${source} ${money(x.chargedUnitPriceCents)} × ${x.quantity} 人${x.earlyBird?.unitDiscountCents ? ` · 早鸟减 ${money(x.earlyBird.unitDiscountCents*x.quantity)}` : ''}`};
+});}
+export function earlyBirdQuoteLabel(q:ActivityQuote) {
+  const offer=q.quote.earlyBird;
+  if(!offer) return '';
+  const savings=q.quote.lines.reduce((total,line)=>total+(line.earlyBird?.unitDiscountCents||0)*line.quantity,0);
+  const rule=offer.stackMember?'先享会员价，再享早鸟优惠':'会员价与早鸟价自动取较低价';
+  return offer.eligibleParticipants===0?`早鸟优惠名额已用完 · ${rule}`
+    :`本单 ${offer.eligibleParticipants} 人获早鸟资格 · 早鸟减免 ${money(savings)} · ${rule}`;
+}
 export const activityIntent = (user:string,id:string) => checkoutRequestId(user,`activity:${id}`,1);
 export const pendingActivityIntent = (user:string,id:string) => pendingCheckoutRequestId(user,`activity:${id}`,1);
 export const finishActivityIntent = (user:string,id:string,key:string) => finishCheckoutIntent(user,`activity:${id}`,1,key);

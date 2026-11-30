@@ -116,7 +116,11 @@ public class ActivityService {
           r.getObject("updated_at", OffsetDateTime.class), r.getBoolean("identity_required"),
           occupied-pending,pending,
           json.readValue(r.getString("boarding_points"), new TypeReference<List<String>>() {}),
-          json.readValue(r.getString("navigation_points"), new TypeReference<List<NavigationPoint>>() {}));
+          json.readValue(r.getString("navigation_points"), new TypeReference<List<NavigationPoint>>() {}),
+          r.getInt("early_bird_participant_limit") == 0 ? null : new EarlyBirdOffer(
+              r.getInt("early_bird_participant_limit"), r.getInt("early_bird_remaining"),
+              EarlyBirdPricingMode.valueOf(r.getString("early_bird_pricing_mode")),
+              r.getInt("early_bird_pricing_value"), r.getBoolean("early_bird_stack_member")));
     } catch (java.io.IOException e) {
       throw new IllegalStateException("Invalid persisted gallery", e);
     }
@@ -124,7 +128,10 @@ public class ActivityService {
 
   private static final String ACTIVITY_SELECT = """
       SELECT a.*,COALESCE((SELECT SUM(o.party_size) FROM activity_order o
-        WHERE o.activity_id=a.id AND o.status='PENDING_PAYMENT'),0) AS pending_payment_count FROM activity a
+        WHERE o.activity_id=a.id AND o.status='PENDING_PAYMENT'),0) AS pending_payment_count,
+        GREATEST(a.early_bird_participant_limit-COALESCE((SELECT SUM(o.early_bird_participants) FROM activity_order o
+        WHERE o.activity_id=a.id AND o.status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')),0),0)::int
+        AS early_bird_remaining FROM activity a
       """;
 
   static void pageCheck(int page, int size) {
@@ -391,6 +398,8 @@ public class ActivityService {
     // Capacity includes confirmed participants and unpaid reservations.
     if (a.registeredCount() > i.capacity())
       throw ApiException.conflict("CAPACITY_BELOW_ENROLLED", "人数上限不能小于已报名人数");
+    if (a.earlyBird()!=null && i.capacity()<a.earlyBird().participantLimit())
+      throw ApiException.conflict("CAPACITY_BELOW_EARLY_BIRD", "人数上限不能小于早鸟优惠名额；请先调整优惠设置");
     if(a.registeredCount()>0&&i.identityRequired()!=null&&i.identityRequired()!=a.identityRequired())
       throw ApiException.conflict("ACTIVITY_IDENTITY_LOCKED","活动已有报名或待付款占位，暂不能更改实名要求");
     OffsetDateTime now = OffsetDateTime.now();

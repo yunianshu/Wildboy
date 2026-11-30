@@ -52,6 +52,12 @@ test("capacity and date boundaries close registration", () => {
       false,
     );
 });
+test("early-bird cards expose real limits, remaining slots and stacking policy", () => {
+  const view=d.activityView({...a,priceCents:1000,earlyBird:{participantLimit:10,remaining:3,pricingMode:'REDUCTION',pricingValue:500,stackMember:false}});
+  assert.equal(view.earlyBirdLabel,'前 10 名每人立减 ¥5.00 · 剩 3 名');
+  assert.equal(view.earlyBirdStackLabel,'与会员优惠取较低价');
+  assert.equal(d.activityView(a).earlyBirdLabel,'');
+});
 test("multiple participants require valid identity, phone and consent", () => {
   const first = {
     participantName: "王小明",

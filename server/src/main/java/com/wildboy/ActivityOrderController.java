@@ -17,7 +17,9 @@ public class ActivityOrderController {
   public record CreateInput(@NotBlank @Size(min=8,max=80) String requestKey,@NotNull @Valid Models.RegistrationInput registration,
       @JsonDeserialize(using=StrictIntegerDeserializer.class) @NotNull @Min(0) @Max(100000000) Integer expectedTotalCents) {}
   public record PriceInput(@JsonDeserialize(using=StrictIntegerDeserializer.class) @NotNull @Min(0) @Max(100000000) Integer priceCents,
-      @NotNull @Min(0) Long version) {}
+      @NotNull @Min(0) Long version, @Valid Models.EarlyBirdInput earlyBird) {
+    public PriceInput(Integer priceCents, Long version) { this(priceCents, version, null); }
+  }
   public record RefundActionInput(@NotBlank @Size(max=36) String refundId, @NotNull @Min(0) Long version,
       @Size(max=200) String note) {}
   @PostMapping("/activities/{id}/orders")
@@ -55,7 +57,7 @@ public class ActivityOrderController {
   @PostMapping("/admin/activity-orders/{id}/refund/verify")
   Map<String,Object> verify(@PathVariable String id,@AuthenticationPrincipal Models.User user,@Valid @RequestBody RefundActionInput in){return orders.verifyRefund(id,in.refundId(),in.version(),user.id());}
   @PostMapping("/admin/activities/{id}/price")
-  Models.Activity price(@PathVariable String id,@AuthenticationPrincipal Models.User user,@Valid @RequestBody PriceInput in){return orders.setPrice(id,in.priceCents(),in.version(),user.id());}
+  Models.Activity price(@PathVariable String id,@AuthenticationPrincipal Models.User user,@Valid @RequestBody PriceInput in){return orders.setPrice(id,in.priceCents(),in.version(),user.id(),in.earlyBird());}
   @GetMapping("/me/activity-orders")
   Models.Page<ActivityOrderModels.Order> mine(@AuthenticationPrincipal Models.User user,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) String activityId,
       @RequestParam(required=false) String status) {

@@ -1,5 +1,6 @@
 package com.wildboy;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.OffsetDateTime;
@@ -67,6 +68,17 @@ public final class Models {
       int totalParticipants,
       int totalUsers) {}
 
+  public enum EarlyBirdPricingMode { REDUCTION, DISCOUNT }
+
+  public record EarlyBirdOffer(int participantLimit, int remaining,
+      EarlyBirdPricingMode pricingMode, int pricingValue, boolean stackMember) {}
+
+  public record EarlyBirdInput(
+      @JsonDeserialize(using=StrictIntegerDeserializer.class) @Min(0) @Max(10000) int participantLimit,
+      @NotNull EarlyBirdPricingMode pricingMode,
+      @JsonDeserialize(using=StrictIntegerDeserializer.class) @Min(0) @Max(100000000) int pricingValue,
+      boolean stackMember) {}
+
   public record Activity(
       String id,
       String title,
@@ -89,7 +101,7 @@ public final class Models {
       OffsetDateTime createdAt,
       OffsetDateTime updatedAt, boolean identityRequired,
       int confirmedCount, int pendingPaymentCount, List<String> boardingPoints,
-      List<NavigationPoint> navigationPoints) {
+      List<NavigationPoint> navigationPoints, EarlyBirdOffer earlyBird) {
     public Activity(
         String id, String title, Category category, String coverUrl, List<String> galleryUrls,
         String summary, String description, String location, String meetingPoint,
@@ -100,7 +112,7 @@ public final class Models {
       this(id, title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint,
           startAt, endAt, registrationDeadline, capacity, registeredCount, status, priceCents,
           currency, version, createdAt, updatedAt, identityRequired, confirmedCount,
-          pendingPaymentCount, boardingPoints, List.of());
+          pendingPaymentCount, boardingPoints, List.of(), null);
     }
   }
 

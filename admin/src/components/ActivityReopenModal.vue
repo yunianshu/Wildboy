@@ -110,7 +110,9 @@ async function submit() {
     <div class="reopen-modal">
       <h2>复制活动，开新一期</h2>
       <p class="muted">
-        沿用「{{ activity.title }}」的图文、地点和价格。新一期单独接收报名。
+        沿用「{{
+          activity.title
+        }}」的图文、地点、价格和早鸟优惠规则。新一期单独接收报名，优惠名额重新计算。
       </p>
       <p v-if="error" role="alert" class="error-box">{{ error }}</p>
       <fieldset class="copy-schedule-field" :disabled="saving">

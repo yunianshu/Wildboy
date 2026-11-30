@@ -32,13 +32,18 @@
         <view class="booking-title">{{activity.title}}</view>
         <view class="muted">{{activity.dateText}} · {{activity.location}}</view>
       </view>
+      <view wx:if="{{activity.earlyBirdLabel}}" class="booking-summary early-bird-summary">
+        <view class="section-title">{{activity.earlyBirdLabel}}</view>
+        <view class="muted">{{activity.earlyBirdStackLabel}}；按成功提交报名的顺序占用优惠名额，以最终订单报价为准。</view>
+      </view>
       <view wx:if="{{activity.priceCents > 0}}" class="booking-summary">
         <view class="section-title">报名费用</view>
         <ui-state wx:if="{{quoteLoading}}" kind="loading" compact="{{true}}">正在确认费用…</ui-state>
         <view wx:elif="{{quote}}">
           <view>应付 {{quoteTotal}}<text wx:if="{{quote.originalTotalCents > quote.totalCents}}" class="muted"> · 优惠前 {{quoteOriginal}}</text></view>
           <view wx:for="{{quoteLines}}" wx:key="key">{{item.label}}</view>
-          <view wx:if="{{quote.participantPricing}}" class="muted">{{quote.participantPricing === 'ACCOUNT_ALL' ? '同行按报名账号等级优惠' : '每单最多 1 个优惠名额'}}</view>
+          <view wx:if="{{quote.participantPricing}}" class="muted">{{quote.participantPricing === 'ACCOUNT_ALL' ? '同行按报名账号等级优惠' : '每单最多 1 个会员优惠名额'}}</view>
+          <view wx:if="{{quoteEarlyBird}}" class="notice">{{quoteEarlyBird}}</view>
         </view>
         <view wx:elif="{{quoteLoginRequired}}">登录后确认报价<button class="secondary" bindtap="login">微信登录</button></view>
         <view wx:elif="{{quoteError}}" class="error">{{quoteError}}<button class="secondary" bindtap="refreshQuote" disabled="{{submitting}}">重试</button></view>

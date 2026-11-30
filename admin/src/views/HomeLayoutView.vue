@@ -9,6 +9,7 @@ import {
   uploadAdminVideo,
 } from "../api";
 import { askConfirm } from "../confirm";
+import { useSaveShortcut } from "../saveShortcut";
 import AppIcon from "../components/AppIcon.vue";
 import { displayDate } from "../forms";
 import defaultBrandPreview from "../assets/platform-brand-original-transparent.png";
@@ -1201,6 +1202,7 @@ async function save() {
     saving.value = false;
   }
 }
+useSaveShortcut(save);
 
 async function reloadAfterConflict() {
   if (
@@ -1266,6 +1268,8 @@ onUnmounted(() => {
           type="button"
           class="primary"
           :disabled="saving || loading || conflict || !layout"
+          title="保存（Ctrl+S / ⌘S）"
+          aria-keyshortcuts="Control+S Meta+S"
           @click="save"
         >
           {{ saving ? "正在保存…" : "保存首页配置" }}

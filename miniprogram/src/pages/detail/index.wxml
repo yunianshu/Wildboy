@@ -40,6 +40,7 @@
         <view wx:if="{{deadline}}" class="fact-row"><text class="fact-label">报名截止</text><text>{{deadline}}</text></view>
         <view wx:if="{{showCapacity}}" class="fact-row"><text class="fact-label">同行名额</text><text>共 {{activity.capacity}} 位，已占 {{activity.registeredCount}} 位<text wx:if="{{activity.pendingPaymentCount}}">（含 {{activity.pendingPaymentCount}} 位待付款）</text></text></view>
         <view wx:if="{{showFee}}" class="fact-row"><text class="fact-label">标准费用</text><view><text class="fact-price">{{activity.priceLabel}}</text><text wx:if="{{activity.priceCents > 0}}" class="fee-note">会员优惠以报名报价为准</text></view></view>
+        <view wx:if="{{activity.earlyBirdLabel}}" class="fact-row"><text class="fact-label">早鸟优惠</text><view><text>{{activity.earlyBirdLabel}}</text><text class="fee-note">{{activity.earlyBirdStackLabel}}，以报名时的剩余名额与订单报价为准</text></view></view>
       </view>
     </view>
 

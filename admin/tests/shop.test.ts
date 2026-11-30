@@ -228,6 +228,54 @@ describe("shop administration", () => {
     expect(wrapper.findAll("#shop-products tbody tr")).toHaveLength(2);
     wrapper.unmount();
   });
+  it("clears order filters when no orders match", async () => {
+    const fetch = vi.fn(async (path: string) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        path.includes("/admin/shop/products")
+          ? [product]
+          : path.includes("/categories")
+            ? []
+            : { ...orderPage, items: [], total: 0 },
+    }));
+    vi.stubGlobal("fetch", fetch);
+    const wrapper = mount(ShopView, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    await click(wrapper, "订单与发货");
+    await wrapper
+      .get('input[aria-label="搜索装备订单"]')
+      .setValue("不存在的订单");
+    await wrapper
+      .get('select[aria-label="装备订单状态"]')
+      .setValue("PAID");
+    await flushPromises();
+
+    const orders = wrapper.get("#shop-orders");
+    expect(orders.text()).toContain("没有符合条件的订单");
+    const clear = orders
+      .findAll("button")
+      .find((button) => button.text() === "清除筛选");
+    expect(clear).toBeDefined();
+    await clear!.trigger("click");
+    await flushPromises();
+
+    expect(
+      wrapper.get<HTMLInputElement>('input[aria-label="搜索装备订单"]').element
+        .value,
+    ).toBe("");
+    expect(
+      wrapper.get<HTMLSelectElement>('select[aria-label="装备订单状态"]')
+        .element.value,
+    ).toBe("");
+    expect(orders.text()).toContain("暂无装备订单");
+    const lastRead = fetch.mock.calls
+      .map(([path]) => String(path))
+      .filter((path) => path.includes("/admin/orders?"))
+      .at(-1);
+    expect(lastRead).toBe("/api/v1/admin/orders?page=0&size=20");
+    wrapper.unmount();
+  });
   it("shows free-confirmed orders without fake payment and permits fulfillment", async () => {
     const free = {
       ...order,

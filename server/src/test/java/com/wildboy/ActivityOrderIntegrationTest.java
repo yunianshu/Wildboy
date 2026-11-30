@@ -517,6 +517,132 @@ class ActivityOrderIntegrationTest {
     verify(pay,never()).createRefund(anyString(),anyString(),anyInt(),anyString(),anyInt(),anyString(),anyString());
   }
 
+  Activity earlyBirdActivity(int capacity,int limit,EarlyBirdPricingMode mode,int value,boolean stack) {
+    var a=activity(capacity);
+    return orders.setPrice(a.id(),1000,a.version(),"fixture",new EarlyBirdInput(limit,mode,value,stack));
+  }
+  @Test void earlyBirdReductionAllocatesOnlyRemainingParticipantSlots() {
+    var a=earlyBirdActivity(8,3,EarlyBirdPricingMode.REDUCTION,200,true);
+    var first=orders.preview(a.id(),user().id(),2);
+    assertThat(first.totalCents()).isEqualTo(1600);
+    assertThat(first.quote().earlyBird().eligibleParticipants()).isEqualTo(2);
+    var owner=user();
+    var created=orders.create(a.id(),owner.id(),input(2),"early-first",1600);
+    assertThat(created.quote().lines()).allSatisfy(line->{
+      assertThat(line.chargedUnitPriceCents()).isEqualTo(800);
+      assertThat(line.earlyBird().unitDiscountCents()).isEqualTo(200);
+    });
+    assertThat(activities.get(a.id(),false).earlyBird().remaining()).isOne();
+    var secondUser=user();
+    var second=orders.preview(a.id(),secondUser.id(),2);
+    assertThat(second.totalCents()).isEqualTo(1800);
+    assertThat(second.quote().earlyBird().remainingBeforeBooking()).isOne();
+    assertThat(second.quote().lines()).extracting(PriceLine::quantity).containsExactly(1,1);
+    orders.create(a.id(),secondUser.id(),input(2),"early-second",1800);
+    assertThat(orders.preview(a.id(),user().id(),1).totalCents()).isEqualTo(1000);
+    assertThat(activities.get(a.id(),false).earlyBird().remaining()).isZero();
+  }
+  @Test void earlyBirdDiscountCanStackWithMembershipOrUseTheLowerPrice() {
+    var u=user();
+    var rules=List.of(new MembershipModels.PricingRule(MembershipModels.Scope.ACTIVITY,true,MembershipModels.PricingMode.FIXED,900,"ONE_BENEFIT"),
+        new MembershipModels.PricingRule(MembershipModels.Scope.SHOP,false,MembershipModels.PricingMode.FIXED,900,null));
+    var tier=memberships.create(new MembershipModels.TierInput("QA early member",0,true,rules,null),"fixture");
+    memberships.assign(u.id(),new MembershipModels.Assignment(MembershipModels.CustomerType.MEMBER,tier.id(),0L),"fixture");
+    var separate=earlyBirdActivity(4,1,EarlyBirdPricingMode.DISCOUNT,8000,false);
+    var best=orders.preview(separate.id(),u.id(),2);
+    assertThat(best.totalCents()).isEqualTo(1800);
+    assertThat(best.quote().lines().getFirst().earlyBird().stacked()).isFalse();
+    assertThat(best.quote().lines().getFirst().earlyBird().unitDiscountCents()).isEqualTo(100);
+    var stacked=earlyBirdActivity(4,1,EarlyBirdPricingMode.DISCOUNT,8000,true);
+    var combined=orders.preview(stacked.id(),u.id(),2);
+    assertThat(combined.totalCents()).isEqualTo(1720);
+    assertThat(combined.quote().lines().getFirst().earlyBird().unitDiscountCents()).isEqualTo(180);
+    var memberBetter=earlyBirdActivity(4,2,EarlyBirdPricingMode.REDUCTION,50,false);
+    var member=orders.preview(memberBetter.id(),u.id(),1);
+    assertThat(member.totalCents()).isEqualTo(900);
+    assertThat(member.quote().lines().getFirst().earlyBird().unitDiscountCents()).isZero();
+  }
+  @Test void earlyBirdSnapshotsSurviveRuleChangesAndCancellationReleasesBenefit() {
+    var a=earlyBirdActivity(3,1,EarlyBirdPricingMode.REDUCTION,200,true);
+    var u=user();
+    var quote=orders.preview(a.id(),u.id(),1);
+    var order=orders.create(a.id(),u.id(),input(1),"early-snapshot",800);
+    var changed=orders.setPrice(a.id(),1000,activities.get(a.id(),true).version(),"fixture",
+        new EarlyBirdInput(1,EarlyBirdPricingMode.DISCOUNT,5000,true));
+    assertThat(orders.get(order.id(),u.id()).totalCents()).isEqualTo(800);
+    assertThat(orders.get(order.id(),u.id()).quote().earlyBird().pricingMode()).isEqualTo(EarlyBirdPricingMode.REDUCTION);
+    assertThatThrownBy(()->orders.reserve(a.id(),user().id(),input(1),quote.quote(),"stale-early-quote"))
+        .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code).isEqualTo("ACTIVITY_PRICE_CHANGED"));
+    orders.cancel(order.id(),u.id());
+    assertThat(orders.preview(a.id(),user().id(),1).totalCents()).isEqualTo(500);
+    var disabled=orders.setPrice(a.id(),1000,activities.get(a.id(),true).version(),"fixture",
+        new EarlyBirdInput(0,EarlyBirdPricingMode.REDUCTION,0,true));
+    assertThat(disabled.earlyBird()).isNull();
+    assertThat(orders.preview(a.id(),user().id(),1).quote().earlyBird()).isNull();
+  }
+  @Test void enablingEarlyBirdAfterRegistrationsDoesNotConsumeBenefitsForOldOrders() {
+    var a=activity(3);
+    var previous=orders.create(a.id(),user().id(),input(1),"before-early-bird",1000);
+    var configured=orders.setPrice(a.id(),1000,activities.get(a.id(),true).version(),"fixture",
+        new EarlyBirdInput(2,EarlyBirdPricingMode.REDUCTION,200,true));
+    assertThat(configured.earlyBird().remaining()).isEqualTo(2);
+    var next=orders.create(a.id(),user().id(),input(2),"after-early-bird",1600);
+    assertThat(next.quote().earlyBird().eligibleParticipants()).isEqualTo(2);
+    assertThat(activities.get(a.id(),true).earlyBird().remaining()).isZero();
+    orders.cancel(previous.id(),previous.userId());
+    assertThat(activities.get(a.id(),true).earlyBird().remaining()).isZero();
+    orders.cancel(next.id(),next.userId());
+    assertThat(activities.get(a.id(),true).earlyBird().remaining()).isEqualTo(2);
+  }
+  @Autowired ActivityCopyService activityCopies;
+  @Test void copyingAnActivityCarriesRulesWithFreshBenefitsAndCurrentVersion() {
+    var source=earlyBirdActivity(5,3,EarlyBirdPricingMode.DISCOUNT,8800,false);
+    var u=user();
+    orders.create(source.id(),u.id(),input(2),"early-copy-source",1760);
+    var current=activities.get(source.id(),true);
+    var admin=auth.user("fixture:copy-early-bird","QA copy admin","ADMIN");
+    var copied=activityCopies.copy(source.id(),new ActivityCopyService.Copy(current.startAt().plusDays(14),
+        "copy-with-early-bird",current.version(),false),admin.id());
+    assertThat(copied.earlyBird()).isNotNull();
+    assertThat(copied.earlyBird().participantLimit()).isEqualTo(3);
+    assertThat(copied.earlyBird().remaining()).isEqualTo(3);
+    assertThat(copied.earlyBird().stackMember()).isFalse();
+    assertThat(activities.get(copied.id(),true).version()).isEqualTo(copied.version());
+  }
+  @Test void earlyBirdConfigurationRejectsInvalidLimitsAndCannotHideUsedBenefits() {
+    var a=activity(5);
+    assertThatThrownBy(()->orders.setPrice(a.id(),1000,a.version(),"fixture",new EarlyBirdInput(6,EarlyBirdPricingMode.REDUCTION,100,true)))
+        .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code).isEqualTo("INVALID_EARLY_BIRD"));
+    assertThatThrownBy(()->orders.setPrice(a.id(),1000,a.version(),"fixture",new EarlyBirdInput(2,EarlyBirdPricingMode.DISCOUNT,10000,true)))
+        .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code).isEqualTo("INVALID_EARLY_BIRD"));
+    assertThatThrownBy(()->orders.setPrice(a.id(),0,a.version(),"fixture",new EarlyBirdInput(2,EarlyBirdPricingMode.REDUCTION,100,true)))
+        .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code).isEqualTo("INVALID_EARLY_BIRD"));
+    var configured=earlyBirdActivity(5,2,EarlyBirdPricingMode.REDUCTION,100,true);
+    orders.create(configured.id(),user().id(),input(2),"early-limit-used",1800);
+    assertThatThrownBy(()->orders.setPrice(configured.id(),1000,activities.get(configured.id(),true).version(),"fixture",
+        new EarlyBirdInput(1,EarlyBirdPricingMode.REDUCTION,100,true)))
+        .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code).isEqualTo("EARLY_BIRD_BELOW_USED"));
+    assertThatThrownBy(()->activities.edit(configured.id(),new ActivityInput(configured.title(),configured.category(),configured.coverUrl(),
+        configured.galleryUrls(),configured.summary(),configured.description(),configured.location(),configured.meetingPoint(),configured.startAt(),
+        configured.endAt(),configured.registrationDeadline(),1,0,activities.get(configured.id(),true).version(),false),"fixture"))
+        .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code).isIn("CAPACITY_BELOW_ENROLLED","CAPACITY_BELOW_EARLY_BIRD"));
+  }
+  @Test void concurrentEarlyBirdBookingsNeverOversellBenefit() throws Exception {
+    var a=earlyBirdActivity(2,1,EarlyBirdPricingMode.REDUCTION,200,true);
+    try(var pool=Executors.newFixedThreadPool(2)) {
+      var futures=new ArrayList<java.util.concurrent.Future<Order>>();
+      for(var u:List.of(user(),user()))futures.add(pool.submit(()->{
+        var preview=orders.preview(a.id(),u.id(),1);
+        try{return orders.create(a.id(),u.id(),input(1),"concurrent-early-"+u.id(),preview.totalCents());}
+        catch(ApiException e){assertThat(e.code).isEqualTo("ACTIVITY_PRICE_CHANGED");return null;}
+      }));
+      var created=new ArrayList<Order>();for(var future:futures){var order=future.get(10,TimeUnit.SECONDS);if(order!=null)created.add(order);}
+      assertThat(created).isNotEmpty();
+      assertThat(created.stream().mapToInt(o->o.quote().earlyBird().eligibleParticipants()).sum()).isOne();
+      assertThat(created.stream().mapToInt(Order::partySize).sum()).isEqualTo(activities.get(a.id(),true).registeredCount());
+    }
+  }
+
   @Test void organizerCancellationNotifiesSettledParticipantsAndAuditsActualAdministrator(){
     var a=activity(3);var admin=auth.user("fixture:organizer","Organizer","ADMIN");
     var closedByAdmin=reserve(a,user(),1,0);var voluntary=reserve(a,user(),1,0);var refundedByAdmin=reserve(a,user(),1,600);

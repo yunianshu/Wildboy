@@ -37,6 +37,7 @@ import {
   finishActivityIntent,
   validActivityQuote,
   priceLines,
+  earlyBirdQuoteLabel,
 } from "../../utils/activity-orders";
 import { money } from "../../utils/shop";
 const epoch = new RequestEpoch();
@@ -69,6 +70,7 @@ Page({
     quoteTotal: "",
     quoteOriginal: "",
     quoteLines: [] as ReturnType<typeof priceLines>,
+    quoteEarlyBird: "",
     quoteLoginRequired: false,
     activity: null as ReturnType<typeof activityView> | null,
     boardingChoices: [] as string[],
@@ -234,7 +236,7 @@ Page({
   clearQuote() {
     quoteEpoch.invalidate();
     this.setData({
-      quote: null, quoteSession: -1, quoteTotal: "", quoteOriginal: "", quoteLines: [],
+      quote: null, quoteSession: -1, quoteTotal: "", quoteOriginal: "", quoteLines: [], quoteEarlyBird: "",
       quoteLoading: false, quoteError: "", quoteLoginRequired: false,
     });
   },
@@ -255,7 +257,8 @@ Page({
       if (!current()) return;
       if (!validActivityQuote(quote, count)) throw new Error("费用报价异常，请重新获取");
       this.setData({ quote, quoteSession: session, quoteTotal: money(quote.totalCents),
-        quoteOriginal: money(quote.originalTotalCents), quoteLines: priceLines(quote.quote) });
+        quoteOriginal: money(quote.originalTotalCents), quoteLines: priceLines(quote.quote),
+        quoteEarlyBird: earlyBirdQuoteLabel(quote) });
     } catch (error) {
       if (current()) this.setData({ quoteError: message(error) });
     } finally {

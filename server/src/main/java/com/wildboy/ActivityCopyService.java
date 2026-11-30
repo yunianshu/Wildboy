@@ -55,6 +55,12 @@ public class ActivityCopyService {
     db.update("UPDATE activity SET price_cents=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",input.priceCents(),draft.id());
     return activities.get(draft.id(),true);
   }
+  private void copyEarlyBird(Activity source, String target) {
+    if(source.earlyBird()==null)return;
+    var offer=source.earlyBird();
+    db.update("UPDATE activity SET early_bird_participant_limit=?,early_bird_pricing_mode=?,early_bird_pricing_value=?,early_bird_stack_member=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        offer.participantLimit(),offer.pricingMode().name(),offer.pricingValue(),offer.stackMember(),target);
+  }
   @Transactional public Activity copy(String sourceId,Copy input,String actor) {
     // Per-actor row serializes idempotency without exposing another administrator's requests.
     db.queryForObject("SELECT id FROM app_user WHERE id=? FOR UPDATE",String.class,actor);
@@ -64,6 +70,8 @@ public class ActivityCopyService {
     var old=db.queryForList("SELECT source_id,start_at,activity_id FROM activity_copy_request WHERE actor_id=? AND request_id=?",actor,input.requestId());
     if(!old.isEmpty()) { var row=old.getFirst();var at=((java.sql.Timestamp)row.get("start_at")).toInstant();if(!sourceId.equals(row.get("source_id"))||!start.toInstant().equals(at))throw ApiException.conflict("REQUEST_CONFLICT","请求号已用于其他复制操作");return activities.get((String)row.get("activity_id"),true); }
     Activity source=activities.get(sourceId,true);activities.checkVersion(source,input.version());var a=createDraft(shifted(snapshot(source),start),actor);
+    copyEarlyBird(source,a.id());
+    a=activities.get(a.id(),true);
     db.update("INSERT INTO activity_copy_request(actor_id,request_id,source_id,start_at,activity_id) VALUES (?,?,?,?,?)",actor,input.requestId(),sourceId,start,a.id());copyRich(a.id(),rich(source.id()));activities.audit(actor,a.id(),"ACTIVITY_COPY");
     if (Boolean.TRUE.equals(input.publishImmediately())) {
       a = activities.publish(a.id(), a.version(), actor);

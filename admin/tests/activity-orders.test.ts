@@ -175,6 +175,33 @@ describe("activity order management", () => {
     await flushPromises();
     expect(fetcher.mock.calls.at(-1)![0]).not.toContain("activityId=");
   });
+  it("shows the immutable early-bird allocation and savings in order details", async () => {
+    order = {
+      ...order,
+      quote: {
+        earlyBird: {
+          participantLimit: 2,
+          eligibleParticipants: 1,
+          pricingMode: "DISCOUNT",
+          pricingValue: 8000,
+          stackMember: true,
+        },
+        lines: [
+          {
+            quantity: 1,
+            chargedUnitPriceCents: 7200,
+            earlyBird: { unitDiscountCents: 1800, stacked: true },
+          },
+        ],
+      },
+    } as typeof order;
+    await view();
+    await open();
+    expect(wrapper.text()).toContain("本单 1 人获早鸟资格");
+    expect(wrapper.text()).toContain("实际早鸟减免 ¥18.00");
+    expect(wrapper.text()).toContain("前 2 名8 折 · 会员价后叠加");
+    expect(wrapper.text()).toContain("后续优惠规则修改不影响此订单");
+  });
   it("paginates orders, masks user identity and uses backend price snapshots", async () => {
     await view();
     expect(wrapper.text()).toContain("¥160.00");

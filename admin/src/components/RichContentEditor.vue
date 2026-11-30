@@ -9,7 +9,11 @@ import ContentBlockList from "./ContentBlockList.vue";
 import AppIcon from "./AppIcon.vue";
 import FormModal from "./FormModal.vue";
 import WechatFragmentDialog from "./WechatFragmentDialog.vue";
-import { cleanWechatPreview, readWechatClipboard } from "../wechatPaste";
+import {
+  cleanWechatPreview,
+  importWechatHtml,
+  readWechatClipboard,
+} from "../wechatPaste";
 type Block = {
   type: "text" | "image" | "table" | "wechat";
   text?: string;
@@ -137,7 +141,7 @@ function editFragment(index: number) {
   const block = blocks.value[index];
   fragment.value = { key: block.key, initial: block.text, at: index };
 }
-function pasteFragment(event: ClipboardEvent) {
+async function pasteFragment(event: ClipboardEvent) {
   if (locked.value) return;
   const paste = readWechatClipboard(event);
   if (!paste) return;
@@ -154,7 +158,42 @@ function pasteFragment(event: ClipboardEvent) {
   const index = Array.from(
     editor.value?.querySelectorAll(".content-block") ?? [],
   ).indexOf(target as Element);
-  fragment.value = { paste, at: index < 0 ? blocks.value.length : index + 1 };
+  const at = index < 0 ? blocks.value.length : index + 1;
+  const n = generation;
+  const actor = currentUser.value;
+  uploading.value = true;
+  error.value = "";
+  notice.value = "正在导入公众号内容与图片…";
+  try {
+    const result = await importWechatHtml(paste);
+    if (n !== generation || actor !== currentUser.value) return;
+    if (!result.html.trim()) {
+      error.value = "没有可导入的正文，请重新复制文章内容。";
+      notice.value = "";
+      return;
+    }
+    if (blocks.value.length >= 30) {
+      error.value = "已达 30 块上限，请先删除一块。";
+      notice.value = "";
+      return;
+    }
+    blocks.value.splice(
+      Math.min(at, blocks.value.length),
+      0,
+      withKey({ type: "wechat", text: result.html }),
+    );
+    dirty.value = true;
+    notice.value = result.warnings.length
+      ? `已直接粘贴公众号片段（${result.warnings.join("；")}）`
+      : "已直接粘贴公众号片段";
+  } catch (cause) {
+    if (n === generation && actor === currentUser.value) {
+      error.value = errorMessage(cause);
+      notice.value = "";
+    }
+  } finally {
+    if (n === generation) uploading.value = false;
+  }
 }
 function applyFragment(html: string) {
   const draft = fragment.value;

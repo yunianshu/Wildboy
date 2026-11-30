@@ -12,7 +12,11 @@ import "vditor/dist/index.css";
 import { ApiError, request, currentUser, errorMessage } from "../api";
 import MarkdownBlockOrganizer from "./MarkdownBlockOrganizer.vue";
 import WechatFragmentDialog from "./WechatFragmentDialog.vue";
-import { cleanWechatPreview, readWechatClipboard } from "../wechatPaste";
+import {
+  cleanWechatPreview,
+  importWechatHtml,
+  readWechatClipboard,
+} from "../wechatPaste";
 import { decodeWechatFence, encodeWechatFence } from "./wechatFence";
 import { serializeBlockOrder } from "./markdownBlockOrder";
 
@@ -48,10 +52,13 @@ const fragment = shallowRef<{
   paste?: string;
   placement?: Placement;
 }>();
+const pastingWechat = ref(false);
+const pasteNotice = ref("");
 const writeBusy = computed(
   () =>
     busy.value ||
     choosingImage.value ||
+    pastingWechat.value ||
     !!fragment.value ||
     !!mediaPicker.value,
 );
@@ -203,48 +210,90 @@ async function resumeWriting(index?: number) {
   selection?.addRange(range);
   element.scrollIntoView({ block: "nearest" });
 }
-function pasteWechat(event: ClipboardEvent) {
+function insertWechatFragment(
+  html: string,
+  placement?: Placement,
+  index?: number,
+): string | null {
+  if (props.disabled || !vditor) return null;
+  const elements = readElements();
+  const fence = "```";
+  const value =
+    fence + "wildboy-wechat\n" + encodeWechatFence(html) + "\n" + fence;
+  if (index === undefined) {
+    const template = document.createElement("template");
+    template.innerHTML = vditor.vditor.lute.Md2VditorDOM(value);
+    const imported = template.content.firstElementChild;
+    if (!imported) return null;
+    const before = placement?.before
+      ? Array.from(placement.editor.children).indexOf(placement.before)
+      : -1;
+    elements.splice(before >= 0 ? before : elements.length, 0, imported);
+  } else {
+    const code = elements[index]?.querySelector(
+      "pre > code.language-wildboy-wechat",
+    );
+    if (!code) return null;
+    code.textContent = encodeWechatFence(html);
+  }
+  const next = serializeBlockOrder(elements, vditor.vditor.lute);
+  if (next.length > articleLimit) {
+    return "加入片段后正文超过 20 万字符。请精简本次粘贴的内容，或分篇保存。";
+  }
+  vditor.setValue(next);
+  syncDirty();
+  return null;
+}
+async function pasteWechat(event: ClipboardEvent) {
   if (!props.components || !canInsert()) return;
   const paste = readWechatClipboard(event);
   if (!paste) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  fragment.value = { paste, placement: selectedPlacement() };
+  const placement = selectedPlacement();
+  const n = generation;
+  const actor = currentUser.value;
+  pastingWechat.value = true;
+  error.value = "";
+  pasteNotice.value = "正在导入公众号内容与图片…";
+  try {
+    const result = await importWechatHtml(paste);
+    if (disposed || n !== generation || actor !== currentUser.value || !vditor)
+      return;
+    if (!result.html.trim()) {
+      error.value = "没有可导入的正文，请重新复制文章内容。";
+      pasteNotice.value = "";
+      return;
+    }
+    const validationErr = insertWechatFragment(result.html, placement);
+    if (validationErr) {
+      error.value = validationErr;
+      pasteNotice.value = "";
+      return;
+    }
+    pasteNotice.value = result.warnings.length
+      ? `已直接粘贴公众号内容（${result.warnings.join("；")}，可点击片段「编辑」替换）`
+      : "已直接粘贴公众号内容，点击片段右上角「编辑」可修改文字或图片。";
+  } catch (cause) {
+    if (!disposed && n === generation && actor === currentUser.value) {
+      error.value = errorMessage(cause);
+      pasteNotice.value = "";
+    }
+  } finally {
+    if (!disposed) pastingWechat.value = false;
+  }
 }
 function applyWechat(html: string) {
   const draft = fragment.value;
   if (!draft || props.disabled || !vditor) return;
-  const elements = readElements();
-  const fence = "```";
-  const value =
-    fence + "wildboy-wechat\n" + encodeWechatFence(html) + "\n" + fence;
-  if (draft.index === undefined) {
-    const template = document.createElement("template");
-    template.innerHTML = vditor.vditor.lute.Md2VditorDOM(value);
-    const imported = template.content.firstElementChild;
-    if (!imported) return;
-    const target = draft.placement;
-    const before = target?.before
-      ? Array.from(target.editor.children).indexOf(target.before)
-      : -1;
-    elements.splice(before >= 0 ? before : elements.length, 0, imported);
-  } else {
-    const code = elements[draft.index]?.querySelector(
-      "pre > code.language-wildboy-wechat",
-    );
-    if (!code) return;
-    code.textContent = encodeWechatFence(html);
-  }
-  const next = serializeBlockOrder(elements, vditor.vditor.lute);
-  if (next.length > articleLimit) {
-    fragmentValidation.value =
-      "加入片段后正文超过 20 万字符。请精简本次粘贴的内容，或分篇保存。";
+  const validationErr = insertWechatFragment(html, draft.placement, draft.index);
+  if (validationErr) {
+    fragmentValidation.value = validationErr;
     return;
   }
   fragment.value = undefined;
   fragmentValidation.value = "";
-  vditor.setValue(next);
-  syncDirty();
+  pasteNotice.value = "";
 }
 function renderWechat(panel: HTMLElement) {
   const preview = document.createElement("div");
@@ -668,6 +717,17 @@ onUnmounted(() => {
 <template>
   <section class="md-editor">
     <p v-if="error" role="alert" class="error-box">{{ error }}</p>
+    <p v-if="pasteNotice" role="status" class="md-paste-notice">
+      <span>{{ pasteNotice }}</span>
+      <button
+        v-if="!pastingWechat"
+        type="button"
+        class="text-button"
+        @click="pasteNotice = ''"
+      >
+        关闭
+      </button>
+    </p>
     <UiState v-if="!loaded && loading" kind="loading" compact
       >正在读取正文…</UiState
     >
@@ -1030,5 +1090,18 @@ onUnmounted(() => {
 }
 .md-editor :deep(.vditor-wysiwyg code) {
   background: var(--admin-paper);
+}
+.md-paste-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--rf-line, #dce3dd);
+  background: var(--rf-soft, #edf7f1);
+  color: var(--rf-primary-text, #126743);
+  font-size: 12px;
 }
 </style>

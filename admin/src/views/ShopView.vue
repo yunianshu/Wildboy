@@ -166,6 +166,13 @@ const hasProductFilters = computed(() =>
     appliedCategory.value || productStatus.value || productQuery.value.trim(),
   ),
 );
+const hasOrderFilters = computed(() =>
+  Boolean(orderQuery.value.trim() || orderStatus.value),
+);
+function clearOrderFilters() {
+  orderQuery.value = orderStatus.value = "";
+  searchOrders();
+}
 function clear() {
   generation++;
   products.value = [];
@@ -846,6 +853,15 @@ useForegroundRefresh(() => {
           </option>
         </select>
         <button class="secondary" :disabled="busy">查询</button>
+        <button
+          v-if="hasOrderFilters && (orders.items.length || error)"
+          class="text-button"
+          type="button"
+          :disabled="busy"
+          @click="clearOrderFilters"
+        >
+          清除筛选
+        </button>
       </form>
       <div class="privacy-note">
         收货资料仅用于订单履约，请勿公开或用于无关营销。
@@ -854,7 +870,15 @@ useForegroundRefresh(() => {
         >正在加载订单…</UiState
       >
       <UiState v-else-if="!orders.items.length && !error" compact>
-        {{ orderQuery || orderStatus ? "没有符合条件的订单" : "暂无装备订单" }}
+        {{ hasOrderFilters ? "没有符合条件的订单" : "暂无装备订单" }}
+        <button
+          v-if="hasOrderFilters"
+          class="text-button"
+          type="button"
+          @click="clearOrderFilters"
+        >
+          清除筛选
+        </button>
       </UiState>
       <article
         v-for="order in orders.items"
