@@ -88,6 +88,20 @@ function hasPhoto(nodes: WechatRichTextNode[]): boolean {
     ((node.name === "img" && Boolean(node.attrs?.src)) || hasPhoto(node.children ?? [])));
 }
 
+// Six distinct WXML scopes cover table > group > row > cell > paragraph >
+// leaf. Unwrap excess ancestors without dropping text or tappable images.
+const maxPhotoTemplateDepth = 6;
+function limitPhotoDepth(nodes: PreviewNode[], depth = 1): PreviewNode[] {
+  const result = depth >= maxPhotoTemplateDepth
+    ? nodes.flatMap(function leaves(node): PreviewNode[] {
+        return "children" in node ? node.children.flatMap(leaves) : [node];
+      })
+    : nodes.map(node => "children" in node
+        ? { ...node, children: limitPhotoDepth(node.children, depth + 1) }
+        : node);
+  return result.map((node, key) => ({ ...node, key }));
+}
+
 export function wechatPhotoPreview(nodes: WechatRichTextNode[]) {
   const urls = new Set<string>();
   function build(input: WechatRichTextNode[], inTable = false): PreviewNode[] {
@@ -127,5 +141,5 @@ export function wechatPhotoPreview(nodes: WechatRichTextNode[]) {
     return result;
   }
   const items = build(nodes);
-  return { items: urls.size ? items : [], urls: [...urls] };
+  return { items: urls.size ? limitPhotoDepth(items) : [], urls: [...urls] };
 }

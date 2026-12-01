@@ -1,17 +1,78 @@
-<template name="photo-fragment">
+<!-- WXML stops re-entry into a named template. Use distinct scopes; the
+     data builder flattens deeper wrappers at photo-fragment-6. -->
+<template name="photo-leaf">
+  <image wx:if="{{entry.kind === 'image'}}" class="fragment-photo" src="{{entry.url}}" mode="widthFix" lazy-load style="{{entry.style}}" data-url="{{entry.url}}" catchtap="openPhoto" aria-label="{{entry.alt}}" />
+  <rich-text wx:else class="fragment-run" nodes="{{entry.nodes}}" user-select />
+</template>
+
+<template name="photo-fragment-1">
   <block wx:for="{{items}}" wx:for-item="entry" wx:key="key">
-    <image wx:if="{{entry.kind === 'image'}}" class="fragment-photo" src="{{entry.url}}" mode="widthFix" lazy-load style="{{entry.style}}" data-url="{{entry.url}}" catchtap="openPhoto" aria-label="{{entry.alt}}" />
-    <view wx:elif="{{entry.kind === 'layout'}}" class="fragment-tag-{{entry.tag}}" style="{{entry.style}}">
-      <template is="photo-fragment" data="{{items: entry.children}}" />
+    <view wx:if="{{entry.kind === 'layout'}}" class="fragment-tag-{{entry.tag}}" style="{{entry.style}}">
+      <template is="photo-fragment-2" data="{{items: entry.children}}" />
     </view>
     <scroll-view wx:elif="{{entry.kind === 'table'}}" scroll-x class="fragment-scroll">
-      <template is="photo-fragment" data="{{items: entry.children}}" />
+      <template is="photo-fragment-2" data="{{items: entry.children}}" />
     </scroll-view>
-    <rich-text wx:else class="fragment-run" nodes="{{entry.nodes}}" user-select />
+    <template wx:else is="photo-leaf" data="{{entry: entry}}" />
   </block>
 </template>
+
+<template name="photo-fragment-2">
+  <block wx:for="{{items}}" wx:for-item="entry" wx:key="key">
+    <view wx:if="{{entry.kind === 'layout'}}" class="fragment-tag-{{entry.tag}}" style="{{entry.style}}">
+      <template is="photo-fragment-3" data="{{items: entry.children}}" />
+    </view>
+    <scroll-view wx:elif="{{entry.kind === 'table'}}" scroll-x class="fragment-scroll">
+      <template is="photo-fragment-3" data="{{items: entry.children}}" />
+    </scroll-view>
+    <template wx:else is="photo-leaf" data="{{entry: entry}}" />
+  </block>
+</template>
+
+<template name="photo-fragment-3">
+  <block wx:for="{{items}}" wx:for-item="entry" wx:key="key">
+    <view wx:if="{{entry.kind === 'layout'}}" class="fragment-tag-{{entry.tag}}" style="{{entry.style}}">
+      <template is="photo-fragment-4" data="{{items: entry.children}}" />
+    </view>
+    <scroll-view wx:elif="{{entry.kind === 'table'}}" scroll-x class="fragment-scroll">
+      <template is="photo-fragment-4" data="{{items: entry.children}}" />
+    </scroll-view>
+    <template wx:else is="photo-leaf" data="{{entry: entry}}" />
+  </block>
+</template>
+
+<template name="photo-fragment-4">
+  <block wx:for="{{items}}" wx:for-item="entry" wx:key="key">
+    <view wx:if="{{entry.kind === 'layout'}}" class="fragment-tag-{{entry.tag}}" style="{{entry.style}}">
+      <template is="photo-fragment-5" data="{{items: entry.children}}" />
+    </view>
+    <scroll-view wx:elif="{{entry.kind === 'table'}}" scroll-x class="fragment-scroll">
+      <template is="photo-fragment-5" data="{{items: entry.children}}" />
+    </scroll-view>
+    <template wx:else is="photo-leaf" data="{{entry: entry}}" />
+  </block>
+</template>
+
+<template name="photo-fragment-5">
+  <block wx:for="{{items}}" wx:for-item="entry" wx:key="key">
+    <view wx:if="{{entry.kind === 'layout'}}" class="fragment-tag-{{entry.tag}}" style="{{entry.style}}">
+      <template is="photo-fragment-6" data="{{items: entry.children}}" />
+    </view>
+    <scroll-view wx:elif="{{entry.kind === 'table'}}" scroll-x class="fragment-scroll">
+      <template is="photo-fragment-6" data="{{items: entry.children}}" />
+    </scroll-view>
+    <template wx:else is="photo-leaf" data="{{entry: entry}}" />
+  </block>
+</template>
+
+<template name="photo-fragment-6">
+  <block wx:for="{{items}}" wx:for-item="entry" wx:key="key">
+    <template is="photo-leaf" data="{{entry: entry}}" />
+  </block>
+</template>
+
 <view wx:if="{{previewItems.length}}" class="fragment-body">
-  <template is="photo-fragment" data="{{items: previewItems}}" />
+  <template is="photo-fragment-1" data="{{items: previewItems}}" />
 </view>
 <scroll-view wx:else scroll-x class="fragment-scroll">
   <rich-text class="fragment-body" nodes="{{renderNodes}}" user-select />
