@@ -11,6 +11,7 @@ import {
   AttendeeSummary,
   NavigationPoint,
   Registration,
+  RouteDetails,
   PageResult,
 } from "../../utils/models";
 import { ActivityOrder, activityOrderStatus } from "../../utils/activity-orders";
@@ -24,6 +25,20 @@ import {
 import { enterPage } from "../../utils/page-motion";
 
 const epoch = new RequestEpoch();
+
+export function routeDisplay(value?: RouteDetails | null) {
+  const keys = [["intensity", "强度"], ["scenery", "风景"], ["climbing", "攀爬"], ["water", "补水"]] as const;
+  const routeRatings = keys.flatMap(([key, label]) => {
+    const score = value?.[key];
+    return typeof score === "number" && Number.isInteger(score) && score >= 0 && score <= 5
+      ? [{ key, label, score, stars: "★".repeat(score) + "☆".repeat(5 - score) }]
+      : [];
+  });
+  const routeSteps = (Array.isArray(value?.steps) ? value.steps : [])
+    .filter((step) => step && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(step.time) && typeof step.text === "string" && step.text.trim())
+    .map((step, index) => ({ ...step, key: index }));
+  return { routeRatings, routeSteps };
+}
 
 function activityTimeText(value: unknown): string {
   return typeof value === "string" && Number.isFinite(Date.parse(value))
@@ -189,7 +204,7 @@ Page({
       const showFee = Number.isFinite(a.priceCents) && a.priceCents >= 0;
       const meetingPoint = facts.meetingPoint?.trim() || "";
       this.setData({
-        activity: { ...facts, meetingPoint, precautions: a.precautions?.trim() || "" },
+        activity: { ...facts, meetingPoint, precautions: a.precautions?.trim() || "", ...routeDisplay(a.routeDetails) },
         showSchedule: Boolean(deadline || showCapacity || showFee || navPoints.length),
         showCapacity,
         showFee,

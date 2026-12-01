@@ -27,6 +27,14 @@ export interface EarlyBirdOffer {
   pricingValue: number;
   stackMember: boolean;
 }
+export interface RouteDetails {
+  intensity?: number | null;
+  scenery?: number | null;
+  climbing?: number | null;
+  water?: number | null;
+  steps?: { time: string; text: string }[] | null;
+}
+
 export interface Activity {
   earlyBird?: EarlyBirdOffer | null;
   categoryId?: string;
@@ -41,6 +49,7 @@ export interface Activity {
   summary: string;
   description: string;
   precautions?: string;
+  routeDetails?: RouteDetails | null;
   location: string;
   meetingPoint: string;
   startAt: string;

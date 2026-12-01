@@ -19,6 +19,13 @@
 .fact-label { color: var(--rf-muted); }
 .fact-price { color: var(--rf-primary-text); font-weight: 600; }
 .fee-note { display: block; color: var(--rf-muted); font-size: 12px; }
+.route-ratings { display: flex; flex-wrap: wrap; gap: 7px 12px; }
+.route-rating { display: flex; flex: 1 0 128px; gap: 8px; align-items: baseline; }
+.route-stars { color: #24704d; white-space: nowrap; }
+.route-step { display: flex; gap: 12px; align-items: baseline; padding: 7px 0; }
+.route-step + .route-step { border-top: 1px solid #e2e9e1; }
+.route-time { flex: 0 0 54px; color: #24704d; font-weight: 600; font-variant-numeric: tabular-nums; }
+.route-step-text { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; white-space: pre-wrap; }
 .signup-copy { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .registration-count { margin-bottom: 8px; font-weight: 600; color: var(--rf-primary-text); }
 .participant-line { padding: 4px 0; }

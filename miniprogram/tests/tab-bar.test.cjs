@@ -38,6 +38,7 @@ function bar() {
   } };
   component.attached = () => definition.lifetimes.attached.call(component);
   component.show = () => definition.pageLifetimes.show.call(component);
+  component.hide = () => definition.pageLifetimes.hide.call(component);
   return component;
 }
 function page(route, component = bar()) {
@@ -67,7 +68,54 @@ test('the four declared Tab destinations match the native routing whitelist', ()
   const nav = source('utils/tab-bar.ts');
   const config = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../src/app.json'), 'utf8'));
   assert.equal(config.tabBar.custom, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(nav.TAB_ITEMS)), config.tabBar.list);
+  const destinations = Array.from(nav.TAB_ITEMS, ({ pagePath, text }) => ({ pagePath, text }));
+  assert.deepEqual(destinations, config.tabBar.list);
+});
+
+test('each tab displays its packaged icon and retains the visible and accessible label', () => {
+  const root = path.resolve(__dirname, '../src');
+  const icons = {
+    'pages/home/index': 'mountain.svg',
+    'pages/activities/index': 'activity.svg',
+    'pages/shop/index': 'bag.svg',
+    'pages/mine/index': 'user.svg',
+  };
+  for (const { pagePath, icon } of source('utils/tab-bar.ts').TAB_ITEMS) {
+    assert.equal(icon, '/assets/icons/' + icons[pagePath], pagePath);
+    assert.match(fs.readFileSync(path.join(root, icon), 'utf8'), /<svg\b/);
+  }
+  const markup = fs.readFileSync(path.join(root, 'custom-tab-bar/index.wxml'), 'utf8');
+  assert.match(markup, /<image\b[^>]*\bsrc="\{\{item\.icon\}\}"/);
+  assert.match(markup, /<text\b[^>]*>\s*\{\{item\.text\}\}\s*<\/text>/);
+  assert.match(markup, /<button\b[^>]*\baria-label="[^"]*item\.text[^"]*当前页面/);
+});
+
+test('tab motion keeps the static icon until ready and respects the host motion preference', () => {
+  const css = fs.readFileSync(path.resolve(__dirname, '../src/custom-tab-bar/index.wxss'), 'utf8');
+  assert.match(css, /\.tab-row\s*\{[^}]*height:\s*50px\b/);
+  assert.match(css, /\.tab-bar\s*\{[^}]*padding-bottom:\s*env\(safe-area-inset-bottom\)/);
+  assert.match(css, /\.tab-motion\s*\{[^}]*opacity:\s*0/);
+  assert.match(css, /\.tab-item\.is-current \.tab-motion\.is-ready\s*\{[^}]*opacity:\s*1/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*display:\s*none/);
+  assert.match(css, /@import\s+["']\.\/tab-motion\.wxss["']/);
+});
+
+test('all four selected icons have packaged frames matching their Lottie timelines', () => {
+  const project = path.resolve(__dirname, '..');
+  const css = fs.readFileSync(path.join(project, 'dist/custom-tab-bar/tab-motion.wxss'), 'utf8');
+  const motions = Array.from(source('utils/tab-bar.ts').TAB_ITEMS, item => item.motion);
+  assert.equal(new Set(motions).size, 4);
+  for (const name of motions) {
+    const animation = JSON.parse(fs.readFileSync(path.join(project, 'artwork/tab-bar', name + '.json')));
+    const frames = animation.op - animation.ip;
+    assert.ok(frames > 1 && animation.fr > 0);
+    assert.ok(animation.layers.length > 0);
+    const sheet = fs.readFileSync(path.join(project, 'dist/assets/tab-motion', name + '.png'));
+    assert.equal(sheet.subarray(1, 4).toString(), 'PNG');
+    assert.equal(sheet.readUInt32BE(16), sheet.readUInt32BE(20) * frames);
+    assert.ok(css.includes('.tab-motion-' + name + '.is-ready'));
+    assert.match(css, new RegExp('steps\\(' + (frames - 1) + ',\\s*end\\)'));
+  }
 });
 
 test('each independent component initializes and resynchronizes from the actual visible route', () => {
@@ -80,6 +128,32 @@ test('each independent component initializes and resynchronizes from the actual 
   const home = instances[0]; activate(home); home.component.show();
   assert.equal(home.component.data.selected, home.route);
   assert.equal(calls.length, 0);
+});
+
+test('cached tabs re-enter the selected state when shown again without starting a new navigation', () => {
+  const home = page('pages/home/index'), shop = page('pages/shop/index');
+  activate(home);
+  home.component.attached();
+  assert.equal(home.component.data.selected, home.route);
+  const firstHomeCycle = home.component.data.replayAlt;
+  home.component.selectTab(event(shop.route));
+  assert.equal(home.component.data.replayAlt, firstHomeCycle);
+  assert.equal(home.component.data.selected, home.route);
+  home.component.hide();
+  assert.equal(home.component.data.selected, '');
+  activate(shop);
+  shop.component.attached();
+  assert.equal(shop.component.data.selected, shop.route);
+  shop.component.selectTab(event(home.route));
+  shop.component.hide();
+  activate(home);
+  home.component.show();
+  assert.equal(home.component.data.selected, home.route);
+  assert.notEqual(home.component.data.replayAlt, firstHomeCycle);
+  home.component.show();
+  assert.notEqual(home.component.data.replayAlt, firstHomeCycle);
+  assert.equal(shop.component.data.selected, '');
+  assert.deepEqual(calls.map(call => call.url), ['/pages/shop/index', '/pages/home/index']);
 });
 
 test('all four real page onShow hooks synchronize external navigation without wrapping their loads', () => {

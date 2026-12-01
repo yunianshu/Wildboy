@@ -109,6 +109,8 @@ class MembershipMergeMigrationTest {
       assertThat(beforeEarlyBird.migrate().migrationsExecuted).isEqualTo(1);
       var beforeProductOptions = Flyway.configure().dataSource(source).target("44").load();
       assertThat(beforeProductOptions.migrate().migrationsExecuted).isEqualTo(1);
+      var beforeRouteDetails = Flyway.configure().dataSource(source).target("45").load();
+      assertThat(beforeRouteDetails.migrate().migrationsExecuted).isEqualTo(1);
       var latest = Flyway.configure().dataSource(source).load();
       assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
       assertThat(db.queryForObject("SELECT cardinality(sizes)+cardinality(colors)+cardinality(gallery_urls) FROM product WHERE id='gear'", Integer.class)).isZero();

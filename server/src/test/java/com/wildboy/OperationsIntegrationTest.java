@@ -23,6 +23,40 @@ class OperationsIntegrationTest {
  @Autowired ActivityCopyService copies; @Autowired ActivityService activities; @Autowired OperationsService operations; @Autowired AuthService auth; @Autowired JdbcTemplate db; @Autowired MockMvc mvc; @Autowired ObjectMapper json;
  Models.User admin; Models.Activity source; String token;
  @BeforeEach void setup(){admin=auth.user("ops-qa:"+UUID.randomUUID(),"QA ADMIN","ADMIN");token="Bearer "+auth.login(admin).token();var start=OffsetDateTime.now().plusDays(7);source=activities.create(new Models.ActivityInput("QA路线",Models.Category.WEEKLY,"/assets/hiking.jpg",List.of(),"路线简介","路线说明","厦门","集合点",start,start.plusHours(4),start.minusDays(1),20,0,null,false),admin.id());}
+ @Test void savesRouteDetailsWithDraftVersionAndKeepsOldClientsCompatible() throws Exception {
+   String adminPath = "/api/v1/admin/activities/" + source.id();
+   String publicPath = "/api/v1/activities/" + source.id();
+   var payload = json.valueToTree(copies.snapshot(source));
+   var object = (com.fasterxml.jackson.databind.node.ObjectNode) payload;
+   object.put("version", source.version());
+   var route = object.putObject("routeDetails");
+   route.put("intensity", 2).put("climbing", 0);
+   route.putArray("steps").addObject().put("time","07:40").put("text"," 集合 ");
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(object.toString()))
+       .andExpect(status().isOk()).andExpect(jsonPath("$.routeDetails.climbing").value(0))
+       .andExpect(jsonPath("$.routeDetails.steps[0].text").value("集合"));
+   var current = activities.get(source.id(),true);
+   assertThat(copies.shifted(copies.snapshot(current), OffsetDateTime.now().plusDays(12)).routeDetails())
+       .isEqualTo(current.routeDetails());
+   db.update("UPDATE activity SET status='PUBLISHED' WHERE id=?",source.id());
+   mvc.perform(get(publicPath)).andExpect(status().isOk()).andExpect(jsonPath("$.routeDetails.steps[0].time").value("07:40"))
+       .andExpect(jsonPath("$.description").value(source.description()));
+   route.put("intensity",6);
+   object.put("version", current.version());
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(object.toString()))
+       .andExpect(status().isBadRequest());
+   route.put("intensity",2);
+   ((com.fasterxml.jackson.databind.node.ObjectNode)route.withArray("steps").get(0)).put("time","24:00");
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(object.toString()))
+       .andExpect(status().isBadRequest());
+   object.remove("routeDetails");
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(object.toString()))
+       .andExpect(status().isOk()).andExpect(jsonPath("$.routeDetails.intensity").value(2));
+   object.put("version",activities.get(source.id(),true).version()).putObject("routeDetails").putArray("steps");
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(object.toString()))
+       .andExpect(status().isOk()).andExpect(jsonPath("$.routeDetails.steps").isEmpty())
+       .andExpect(jsonPath("$.routeDetails.intensity").doesNotExist());
+ }
  @Test void httpAuthorizationAndValidation() throws Exception {
    String normal="Bearer "+auth.login(auth.user("ops-user:"+UUID.randomUUID(),"USER","USER")).token();
    for(String path:List.of("/admin/dashboard","/admin/exceptions","/admin/audit")){

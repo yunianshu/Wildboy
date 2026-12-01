@@ -30,6 +30,14 @@ export interface EarlyBirdInput {
   pricingValue: number;
   stackMember: boolean;
 }
+export interface RouteDetails {
+  intensity?: number | null;
+  scenery?: number | null;
+  climbing?: number | null;
+  water?: number | null;
+  steps?: { time: string; text: string }[] | null;
+}
+
 export interface ActivityInput {
   title: string;
   category: Category;
@@ -40,6 +48,7 @@ export interface ActivityInput {
   summary: string;
   description: string;
   precautions?: string;
+  routeDetails?: RouteDetails | null;
   location: string;
   meetingPoint: string;
   boardingPoints?: string[];

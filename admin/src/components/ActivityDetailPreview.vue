@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { routeRatingFields } from "../activityRouteDetails";
 import { computed } from "vue";
 import { activityStops } from "../boarding";
 import { fromShanghaiInput, toShanghaiInput } from "../forms";
@@ -9,6 +10,7 @@ import {
   type NavigationPoint,
   type Status,
   type EarlyBirdOffer,
+  type RouteDetails,
 } from "../types";
 import { earlyBirdLabel } from "../earlyBird";
 import "../styles/wechat-prose.css";
@@ -25,6 +27,7 @@ export interface ActivityPreviewData {
   summary: string;
   description: string;
   precautions?: string;
+  routeDetails?: RouteDetails | null;
   location: string;
   meetingPoint: string;
   boardingPoints?: string[];
@@ -49,6 +52,17 @@ const props = defineProps<{
 }>();
 
 defineEmits<{ retryContent: [] }>();
+
+const routeRatings = computed(() => routeRatingFields.flatMap(([key, label]) => {
+  const value = props.activity.routeDetails?.[key];
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 5
+    ? [{ key, label, score: value, stars: "★".repeat(value) + "☆".repeat(5 - value) }]
+    : [];
+}));
+const routeSteps = computed(() =>
+  (props.activity.routeDetails?.steps ?? []).filter((step) => step.time && step.text?.trim()),
+);
+
 
 function normalizeIso(value: string | null): string {
   if (!value) return "";
@@ -275,6 +289,25 @@ const actionButton = computed(() => {
         </div>
       </section>
 
+      <section v-if="routeRatings.length || routeSteps.length" class="mp-section">
+        <template v-if="routeRatings.length">
+          <div class="mp-section-bar">线路星标</div>
+          <dl class="mp-section-body mp-route-ratings">
+            <div v-for="rating in routeRatings" :key="rating.key">
+              <dt>{{ rating.label }}</dt>
+              <dd :aria-label="rating.score + ' 星，共 5 星'">{{ rating.stars }}</dd>
+            </div>
+          </dl>
+        </template>
+        <template v-if="routeSteps.length">
+          <div class="mp-section-bar">线路流程</div>
+          <ol class="mp-section-body mp-route-steps">
+            <li v-for="(step, index) in routeSteps" :key="index">
+              <time>{{ step.time }}</time><span>{{ step.text }}</span>
+            </li>
+          </ol>
+        </template>
+      </section>
       <section v-if="activity.precautions?.trim()" class="mp-section">
         <div class="mp-section-bar">注意事项</div>
         <div class="mp-section-body">
@@ -621,4 +654,13 @@ const actionButton = computed(() => {
   background: var(--rf-surface-subtle);
   font-size: 12px;
 }
+
+.mp-route-ratings { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 7px 12px; margin: 0; }
+.mp-route-ratings div { display: flex; align-items: baseline; gap: 8px; }
+.mp-route-ratings dd { margin: 0; color: #24704d; white-space: nowrap; }
+.mp-route-steps { margin: 0; list-style: none; }
+.mp-route-steps li { display: grid; grid-template-columns: 54px 1fr; gap: 12px; padding: 7px 0; }
+.mp-route-steps li + li { border-top: 1px solid #e2e9e1; }
+.mp-route-steps time { color: #24704d; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mp-route-steps span { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 </style>

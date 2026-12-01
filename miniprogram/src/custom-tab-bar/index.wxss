@@ -1,3 +1,4 @@
+@import "./tab-motion.wxss";
 :host { display: block; }
 .tab-bar {
   position: fixed;
@@ -16,13 +17,15 @@
   right: 0;
   height: 1px;
   content: "";
-  background: #fff;
+  background: #DFE7DE;
   pointer-events: none;
 }
 .tab-row { display: flex; height: 50px; }
 .tab-item {
   display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: 2px;
   align-items: center;
   justify-content: center;
   min-width: 0;
@@ -36,11 +39,43 @@
   background: transparent;
   color: #5D7064;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 400;
-  line-height: 20px;
+  line-height: 15px;
   white-space: nowrap;
 }
 .tab-item::after { border: 0; }
-.tab-item.is-current { color: #247A52; font-weight: 600; }
+.tab-symbol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 24px;
+  border-radius: 12px;
+}
+.tab-icon-window {
+  position: relative;
+  width: 21px;
+  height: 21px;
+}
+.tab-icon { display: block; width: 100%; height: 100%; opacity: .68; }
+.tab-motion {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.tab-frames { display: block; height: 100%; max-width: none; }
+.tab-item.is-current { color: #1D6342; font-weight: 600; }
+.tab-item.is-current .tab-icon { opacity: 1; }
+.tab-item.is-current .tab-symbol { background: #DCEEDF; }
+.tab-item.is-current .tab-motion.is-ready {
+  opacity: 1;
+  background: #DCEEDF;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-item.is-current .tab-motion { display: none; }
+  .tab-item.is-current .tab-motion.is-ready .tab-frames { animation: none; }
+}
 .tab-item-pressed { opacity: .7; }

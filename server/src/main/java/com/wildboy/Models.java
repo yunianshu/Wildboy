@@ -85,6 +85,15 @@ public final class Models {
       @JsonDeserialize(using=StrictIntegerDeserializer.class) @Min(0) @Max(100000000) int pricingValue,
       boolean stackMember) {}
 
+  public record RouteStep(
+      @NotBlank @Pattern(regexp = "(?:[01][0-9]|2[0-3]):[0-5][0-9]") String time,
+      @NotBlank @Size(max = 200) String text) {}
+
+  public record RouteDetails(
+      @Min(0) @Max(5) Integer intensity, @Min(0) @Max(5) Integer scenery,
+      @Min(0) @Max(5) Integer climbing, @Min(0) @Max(5) Integer water,
+      @Size(max = 40) List<@NotNull @Valid RouteStep> steps) {}
+
   public record Activity(
       String id,
       String title,
@@ -108,12 +117,12 @@ public final class Models {
       OffsetDateTime updatedAt, boolean identityRequired,
       int confirmedCount, int pendingPaymentCount, List<String> boardingPoints,
       List<NavigationPoint> navigationPoints, String precautions, String categoryId, String categoryName,
-      EarlyBirdOffer earlyBird) {
+      EarlyBirdOffer earlyBird, RouteDetails routeDetails) {
     public Activity withNavigationPoints(List<NavigationPoint> points) {
       return new Activity(id, title, category, coverUrl, galleryUrls, summary, description,
           location, meetingPoint, startAt, endAt, registrationDeadline, capacity,
           registeredCount, status, priceCents, currency, version, createdAt, updatedAt,
-          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions, categoryId, categoryName, earlyBird);
+          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions, categoryId, categoryName, earlyBird, routeDetails);
     }
     public Activity(
         String id, String title, Category category, String coverUrl, List<String> galleryUrls,
@@ -125,7 +134,7 @@ public final class Models {
       this(id, title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint,
           startAt, endAt, registrationDeadline, capacity, registeredCount, status, priceCents,
           currency, version, createdAt, updatedAt, identityRequired, confirmedCount,
-          pendingPaymentCount, boardingPoints, List.of(), "", category.name(), null, null);
+          pendingPaymentCount, boardingPoints, List.of(), "", category.name(), null, null, null);
     }
   }
 
@@ -147,9 +156,14 @@ public final class Models {
       @Size(max = 20) List<@NotBlank @Size(max = 200) String> boardingPoints,
       @Size(max = 30) List<@Valid NavigationPoint> navigationPoints,
       @Size(max = 4000) String precautions,
-      @Size(max = 36) String categoryId) {
+      @Size(max = 36) String categoryId,
+      @Valid RouteDetails routeDetails) {
     @com.fasterxml.jackson.annotation.JsonCreator
     public ActivityInput {}
+
+    public ActivityInput(String title, Category category, String coverUrl, List<String> galleryUrls, String summary, String description, String location, String meetingPoint, OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime registrationDeadline, int capacity, int priceCents, Long version, Boolean identityRequired, List<String> boardingPoints, List<NavigationPoint> navigationPoints, String precautions, String categoryId) {
+      this(title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint, startAt, endAt, registrationDeadline, capacity, priceCents, version, identityRequired, boardingPoints, navigationPoints, precautions, categoryId, null);
+    }
 
     public ActivityInput(String title, Category category, String coverUrl, List<String> galleryUrls, String summary, String description, String location, String meetingPoint, OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime registrationDeadline, int capacity, int priceCents, Long version, Boolean identityRequired, List<String> boardingPoints, List<NavigationPoint> navigationPoints, String precautions) {
       this(title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint, startAt, endAt, registrationDeadline, capacity, priceCents, version, identityRequired, boardingPoints, navigationPoints, precautions, null);

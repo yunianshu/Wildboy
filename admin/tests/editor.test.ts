@@ -86,6 +86,41 @@ it("offers configured activity categories and saves a custom ID", async () => {
     wrapper.unmount();
   }
 });
+it("previews imported route content and saves the exact checked rows and zero stars", async () => {
+  const fetch = vi.fn(async (url: string, options: RequestInit = {}) => ({
+    ok: true,
+    status: 200,
+    json: async () => url.endsWith("/markdown")
+      ? { markdown: "# 原图文", version: 1 }
+      : options.method === "PUT" ? { ...base, ...JSON.parse(String(options.body)), version: 3 } : base,
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const { wrapper } = await render("/activities/activity-1/edit");
+  try {
+    await sectionButton(wrapper, "活动详情").trigger("click");
+    const climbing = wrapper.findAll(".route-rating-inputs select")[2]!;
+    await climbing.setValue(climbing.findAll("option")[1]!.attributes("value"));
+    const clickText = (label: string) => wrapper.findAll("button").find((b) => b.text() === label)!.trigger("click");
+    await clickText("粘贴行程");
+    await wrapper.get(".route-paste textarea").setValue("【07：40】 集合\n12:30 午餐（自带干粮）");
+    expect(wrapper.findAll(".route-paste-list li")).toHaveLength(2);
+    await clickText("添加到行程");
+    await clickText("小程序详情预览");
+    await flushPromises();
+    expect(wrapper.get(".mp-route-ratings").text()).toContain("攀爬☆☆☆☆☆");
+    expect(wrapper.get(".mp-route-steps").text()).toContain("12:30午餐（自带干粮）");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    const put = fetch.mock.calls.find(([url, options]) => url.endsWith("/activity-1") && options?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body)).routeDetails).toEqual({
+      intensity: null, scenery: null, climbing: 0, water: null,
+      steps: [{ time: "07:40", text: "集合" }, { time: "12:30", text: "午餐（自带干粮）" }],
+    });
+  } finally {
+    wrapper.unmount();
+  }
+});
+
 // 封面与更多图片走上传：向 ImageUpload 的文件输入注入 PNG 并打桩上传接口
 const pngBuffer = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -490,9 +525,10 @@ describe("editor workflow", () => {
       },
       {
         title: "活动详情",
-        groups: [],
+        groups: ["线路星标", "线路流程"],
         controls: [
-          "textarea|textarea||填写行程、路线难度、装备及安全提示",
+          "textarea|textarea||填写路线特色、沿途看点等介绍",
+          ...Array(4).fill("select|select-one||"),
           "textarea|textarea||填写活动安全、装备等提醒",
         ],
       },

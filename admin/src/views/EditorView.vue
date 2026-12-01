@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parsePastedRouteSteps, routeDetailsForm, routeDetailsPayload, routeRatingFields, routeStepLimit } from "../activityRouteDetails";
 import { activityStops } from "../boarding";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { useSaveShortcut } from "../saveShortcut";
@@ -106,7 +107,21 @@ watch(id, () => {
   previewMarkdown.value = "";
   previewContentLoading.value = false;
   previewContentError.value = "";
+  resetRoutePaste();
 });
+const routePasteOpen = ref(false);
+const routePasteText = ref("");
+const routePaste = computed(() => parsePastedRouteSteps(routePasteText.value));
+const routePasteTooLong = computed(() => routePaste.value.steps.length + fields.routeDetails.steps.length > routeStepLimit);
+function resetRoutePaste() {
+  routePasteOpen.value = false;
+  routePasteText.value = "";
+}
+function addPastedRouteSteps() {
+  if (routePaste.value.error || routePasteTooLong.value) return;
+  fields.routeDetails.steps.push(...routePaste.value.steps);
+  resetRoutePaste();
+}
 const fields = reactive({
     title: "",
     category: "WEEKLY" as ActivityInput["category"],
@@ -116,6 +131,7 @@ const fields = reactive({
     galleryUrls: [] as string[],
     summary: "",
     description: "",
+    routeDetails: routeDetailsForm(),
     precautions:
       "天气、路况可能变化，请量力报名、备齐装备、出发前核对安排，并听从领队、不留痕迹。取消规则以报名截止和活动开始时间为准。",
     location: "",
@@ -166,7 +182,7 @@ const sectionFields: Record<SectionId, readonly string[]> = {
     "boardingPoints",
   ],
   pricing: ["priceCents", "earlyBird"],
-  detail: ["description", "precautions"],
+  detail: ["description", "routeDetails", "precautions"],
   rich: [],
 };
 const currentSectionIndex = computed(() =>
@@ -234,6 +250,7 @@ const previewActivity = computed<ActivityPreviewData>(() => {
     galleryUrls: fields.galleryUrls,
     summary: fields.summary,
     description: fields.description,
+    routeDetails: routeDetailsPayload(fields.routeDetails),
     precautions: fields.precautions,
     location: fields.location,
     meetingPoint: fields.meetingPoint,
@@ -312,6 +329,7 @@ function assign(data: Activity) {
     galleryUrls: [...(data.galleryUrls || [])],
     summary: data.summary,
     description: data.description,
+    routeDetails: routeDetailsForm(data.routeDetails),
     precautions: data.precautions ?? "",
     location: data.location,
     meetingPoint: stops.meetingPoint,
@@ -384,6 +402,7 @@ function input(): ActivityInput {
     galleryUrls: [...fields.galleryUrls],
     summary: fields.summary.trim(),
     description: fields.description.trim(),
+    routeDetails: routeDetailsPayload(fields.routeDetails),
     precautions: fields.precautions.trim(),
     location: fields.location.trim(),
     meetingPoint:
@@ -1407,11 +1426,46 @@ useForegroundRefresh(() => {
                     v-model="fields.description"
                     rows="10"
                     maxlength="20000"
-                    placeholder="填写行程、路线难度、装备及安全提示"
+                    placeholder="填写路线特色、沿途看点等介绍"
                   /><small class="field-error">{{
                     errors.description
                   }}</small></label
                 >
+                <section class="route-editor-group" aria-labelledby="route-stars-label">
+                  <h3 id="route-stars-label">线路星标 <small>选填</small></h3>
+                  <div class="route-rating-inputs">
+                    <label v-for="[key, label] in routeRatingFields" :key="key">
+                      {{ label }}
+                      <select v-model="fields.routeDetails[key]">
+                        <option :value="null">不显示</option>
+                        <option v-for="star in [0, 1, 2, 3, 4, 5]" :key="star" :value="star">{{ star }} 星</option>
+                      </select>
+                    </label>
+                  </div>
+                </section>
+                <section class="route-editor-group" aria-labelledby="route-steps-label">
+                  <h3 id="route-steps-label">线路流程 <small>选填</small></h3>
+                  <div v-for="(step, index) in fields.routeDetails.steps" :key="index" class="route-step-input">
+                    <input v-model="step.time" type="time" :aria-label="`第 ${index + 1} 项时间`" />
+                    <input v-model="step.text" maxlength="200" placeholder="如：开始徒步" :aria-label="`第 ${index + 1} 项事项`" />
+                    <button type="button" class="secondary" :aria-label="`移除第 ${index + 1} 项`" @click="fields.routeDetails.steps.splice(index, 1)">移除</button>
+                  </div>
+                  <div class="route-step-actions">
+                    <button type="button" class="secondary" :disabled="fields.routeDetails.steps.length >= routeStepLimit" @click="fields.routeDetails.steps.push({ time: '', text: '' })">新增一项</button>
+                    <button type="button" class="secondary" :aria-expanded="routePasteOpen" @click="routePasteOpen ? resetRoutePaste() : (routePasteOpen = true)">{{ routePasteOpen ? "取消粘贴" : "粘贴行程" }}</button>
+                  </div>
+                  <div v-if="routePasteOpen" class="route-paste">
+                    <label>每行一项
+                      <textarea v-model="routePasteText" rows="4" maxlength="9000" placeholder="07:40 集合" />
+                    </label>
+                    <p v-if="routePasteText.trim() && (routePaste.error || routePasteTooLong)" class="field-error">{{ routePaste.error || "加上现有行程后最多 40 项。" }}</p>
+                    <ol v-else-if="routePaste.steps.length" class="route-paste-list">
+                      <li v-for="(step, index) in routePaste.steps" :key="index">{{ step.time }} {{ step.text }}</li>
+                    </ol>
+                    <button type="button" class="secondary" :disabled="!!routePaste.error || routePasteTooLong" @click="addPastedRouteSteps">添加到行程</button>
+                  </div>
+                  <small v-if="errors.routeDetails" class="field-error">{{ errors.routeDetails }}</small>
+                </section>
                 <label>
                   注意事项
                   <textarea
@@ -2248,4 +2302,15 @@ useForegroundRefresh(() => {
     position: static;
   }
 }
+
+.route-editor-group { display: grid; gap: 10px; padding-block: 14px; border-top: 1px solid var(--rf-line, #e2e9e1); }
+.route-editor-group h3 { margin: 0; font-size: 16px; }
+.route-editor-group h3 small { margin-left: 6px; font-size: 12px; font-weight: 400; }
+.route-rating-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 10px; }
+.route-step-input { display: grid; grid-template-columns: minmax(95px, 117px) minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.route-step-input input { width: 100%; min-width: 0; }
+.route-step-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.route-paste { display: grid; justify-items: start; gap: 8px; }
+.route-paste label { width: 100%; }
+.route-paste-list { margin: 0; padding-left: 24px; overflow-wrap: anywhere; }
 </style>

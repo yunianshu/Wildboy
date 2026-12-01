@@ -121,9 +121,10 @@ public class ActivityService {
           r.getInt("early_bird_participant_limit") == 0 ? null : new EarlyBirdOffer(
               r.getInt("early_bird_participant_limit"), r.getInt("early_bird_remaining"),
               EarlyBirdPricingMode.valueOf(r.getString("early_bird_pricing_mode")),
-              r.getInt("early_bird_pricing_value"), r.getBoolean("early_bird_stack_member")));
+              r.getInt("early_bird_pricing_value"), r.getBoolean("early_bird_stack_member")),
+           json.readValue(r.getString("route_details"), RouteDetails.class));
     } catch (java.io.IOException e) {
-      throw new IllegalStateException("Invalid persisted gallery", e);
+      throw new IllegalStateException("Invalid persisted activity JSON", e);
     }
   }
 
@@ -398,6 +399,18 @@ public class ActivityService {
     return result;
   }
 
+  private String routeDetailsJson(RouteDetails details) {
+    if (details == null) return "null";
+    var steps = details.steps() == null ? List.<RouteStep>of() : details.steps().stream()
+        .map(row -> new RouteStep(row.time(), row.text().strip())).toList();
+    try {
+      return json.writeValueAsString(new RouteDetails(details.intensity(), details.scenery(),
+          details.climbing(), details.water(), steps));
+    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+      throw new IllegalStateException("Unable to serialize route details", e);
+    }
+  }
+
   private String navigationPointsJson(List<NavigationPoint> normalized) {
     try {
       return json.writeValueAsString(normalized);
@@ -421,8 +434,8 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "INSERT INTO"
-            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points,precautions,category_id)"
-            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?,?,?)",
+            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points,precautions,category_id,route_details)"
+            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?,?,?,?)",
         id,
         i.title().strip(),
         i.category().name(),
@@ -439,7 +452,7 @@ public class ActivityService {
         pointsJson,
         navJson,
         i.precautions() == null ? DEFAULT_PRECAUTIONS : i.precautions().strip(),
-        selectedCategory(i, null));
+        selectedCategory(i, null), routeDetailsJson(i.routeDetails()));
     audit(actor, id, "ACTIVITY_CREATE");
     return get(id, true);
   }
@@ -502,7 +515,7 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "UPDATE activity SET"
-            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,precautions=?,category_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
+            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,precautions=?,category_id=?,route_details=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
             + " WHERE id=?",
         i.title().strip(),
         i.category().name(),
@@ -520,6 +533,7 @@ public class ActivityService {
         navJson,
         i.precautions() == null ? a.precautions() : i.precautions().strip(),
         selectedCategory(i, a),
+        routeDetailsJson(i.routeDetails() == null ? a.routeDetails() : i.routeDetails()),
         id);
     audit(actor, id, "ACTIVITY_EDIT");
     Activity edited = get(id, true);

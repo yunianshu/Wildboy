@@ -77,6 +77,24 @@
       </view>
     </view>
     <view class="notice error" wx:if="{{registrationError}}">报名状态暂未同步：{{registrationError}}</view>
+    <view wx:if="{{activity.routeRatings.length || activity.routeSteps.length}}" class="article-section">
+      <block wx:if="{{activity.routeRatings.length}}">
+        <view class="section-bar">线路星标</view>
+        <view class="section-body route-ratings">
+          <view wx:for="{{activity.routeRatings}}" wx:key="key" class="route-rating">
+            <text>{{item.label}}</text><text class="route-stars" aria-label="{{item.score}} 星，共 5 星">{{item.stars}}</text>
+          </view>
+        </view>
+      </block>
+      <block wx:if="{{activity.routeSteps.length}}">
+        <view class="section-bar">线路流程</view>
+        <view class="section-body route-steps">
+          <view wx:for="{{activity.routeSteps}}" wx:key="key" class="route-step">
+            <text class="route-time">{{item.time}}</text><text class="route-step-text">{{item.text}}</text>
+          </view>
+        </view>
+      </block>
+    </view>
     <view wx:if="{{activity.precautions}}" class="article-section">
       <view class="section-bar">注意事项</view>
       <text class="section-body signup-copy">{{activity.precautions}}</text>
