@@ -67,6 +67,33 @@ async function main() {
       await page.locator('[name="password"]').fill("qa");
       await page.getByRole("button", { name: "登录", exact: true }).click();
 
+      const editHeader = page.locator(".activity-page-heading");
+      const editNav = editHeader.getByRole("navigation", { name: "活动编辑分区" });
+      await editNav.getByRole("button", { name: "基本信息", exact: true }).waitFor();
+      assert.deepEqual((await editNav.getByRole("button").allTextContents()).map((text) => text.trim()),
+        ["基本信息", "时间与地点", "报名与优惠", "活动详情", "图文详情"]);
+      assert.equal(await page.locator(".activity-savebar").count(), 1);
+      const left = await page.locator(".activity-basic-fields").boundingBox();
+      const media = await page.locator(".activity-media").boundingBox();
+      if (width === 1440) assert.ok(media.x >= left.x + left.width && Math.abs(media.y - left.y) < 3);
+      else assert.ok(media.y >= left.y + left.height && Math.abs(media.x - left.x) < 3);
+      assert.equal(await editNav.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
+      const screenshotDir = process.env.WILDBOY_EDITOR_SCREENSHOTS;
+      if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "basic-" + width + ".png") });
+      const title = page.getByPlaceholder("活动名称");
+      await title.fill("切换分区不丢草稿");
+      await editNav.getByRole("button", { name: "报名与优惠", exact: true }).click();
+      await page.getByText("人数上限", { exact: false }).first().waitFor();
+      assert.equal(await page.locator(".activity-identity input").isVisible(), true);
+      if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, "pricing-" + width + ".png") });
+      await editNav.getByRole("button", { name: "时间与地点", exact: true }).click();
+      await page.getByRole("button", { name: "换时间重开一期", exact: true }).waitFor();
+      await editNav.getByRole("button", { name: "基本信息", exact: true }).click();
+      assert.equal(await title.inputValue(), "切换分区不丢草稿");
+      assert.equal(writes.length, 0);
+      assert.equal(await page.locator(".activity-savebar").evaluate(
+        (element) => getComputedStyle(element).position), width === 1440 ? "sticky" : "static");
+
       const gallery = page.locator(".activity-gallery-head");
       await gallery.locator("input[type=file]").setInputFiles(files(["ga.png", "gb.png"]));
       await page.locator('.activity-gallery img[src="/assets/gb.png"]').waitFor();
@@ -108,8 +135,9 @@ async function main() {
       }, Array.from(png));
       await editor.dispatchEvent("drop", { dataTransfer: transfer, clientY: 9999 });
       await editor.locator('img[src="/assets/drop-b.png"]').waitFor();
-      await card.getByRole("button", { name: "保存图文", exact: true }).click();
-      await card.getByText(/图文已保存/).waitFor();
+      const saveBar = page.locator(".activity-savebar");
+      await saveBar.getByRole("button", { name: "保存图文", exact: true }).click();
+      await saveBar.getByText(/图文已保存/).waitFor();
       assert.deepEqual(uploads, ["ga.png","gb.png","library-a.png","library-b.png","first.png","bad.png","last.png",
         "toolbar-a.png","toolbar-b.png","drop-a.png","drop-b.png"]);
       for (const [first, last] of [["first.png","last.png"],["toolbar-a.png","toolbar-b.png"],["drop-a.png","drop-b.png"]]) {

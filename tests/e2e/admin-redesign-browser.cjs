@@ -1239,6 +1239,7 @@ async function userOrderHistory(page, activity, order) {
 
 async function copyActivityWorkflow(page, activity) {
   await route(page, `/activities/${activity.id}/edit`, /编辑活动/);
+  await button(page, /^时间与地点$/).click();
   await button(page, /换时间重开一期/).click();
   const editor = dialog(page, /复制活动/);
   assert.ok(await editor.locator("#reopen-start-at").inputValue());

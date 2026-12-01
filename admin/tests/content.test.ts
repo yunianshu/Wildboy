@@ -520,9 +520,10 @@ it("edits activity rich content inline, separately from activity details, and gu
   await flushPromises();
   expect(instances[0].getValue()).toBe("# 原行程");
   const card = w.get(".activity-rich-card");
+  const saveBar = w.get(".activity-savebar");
   expect(card.find('[role="dialog"]').exists()).toBe(false);
   const save = () =>
-    card.findAll("button").find((b) => b.text() === "保存图文")!;
+    saveBar.findAll("button").find((b) => b.text() === "保存图文")!;
   expect(save().attributes("disabled")).toBeDefined();
   instances[0].value = "# 新行程";
   instances[0].fireInput();
@@ -554,6 +555,6 @@ it("edits activity rich content inline, separately from activity details, and gu
     markdown: "# 新行程",
     version: 5,
   });
-  expect(card.get('[role="status"]').text()).toContain("版本 6");
+  expect(saveBar.get('[role="status"]').text()).toContain("版本 6");
   w.unmount();
 });

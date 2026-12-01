@@ -62,14 +62,21 @@ const previewContentLoading = ref(false);
 const previewContentError = ref("");
 let previewEpoch = 0;
 const galleryUploading = ref(false);
+const editorError = ref<HTMLElement | null>(null);
+function revealEditorError() {
+  void nextTick(() => {
+    editorError.value?.focus({ preventScroll: true });
+    editorError.value?.scrollIntoView?.({ block: "nearest" });
+  });
+}
 const contentEditor = ref<InstanceType<typeof MarkdownEditor>>();
-async function jumpToContent() {
+async function jumpToContent(scroll = true) {
   editSection.value = "rich";
   contentVisible.value = true;
   await nextTick();
   const heading = document.getElementById("activity-rich-heading");
   heading?.focus({ preventScroll: true });
-  heading?.scrollIntoView?.({ block: "start" });
+  if (scroll) heading?.scrollIntoView?.({ block: "start" });
 }
 async function canLeaveContent() {
   return (
@@ -155,7 +162,7 @@ const earlyBirdBaseline = ref(JSON.stringify(earlyBird));
 const earlyBirdDirty = computed(
   () => earlyBirdBaseline.value !== JSON.stringify(earlyBird),
 );
-// 新建与编辑共用同一组板块：左侧导航、中间内容、右侧预览。
+// 新建与编辑共用分区；切换分区不会提交或清空草稿。
 const sections = [
   { id: "basic", label: "基本信息" },
   { id: "schedule", label: "时间与地点" },
@@ -166,14 +173,7 @@ const sections = [
 type SectionId = (typeof sections)[number]["id"];
 const editSection = ref<SectionId>("basic");
 const sectionFields: Record<SectionId, readonly string[]> = {
-  basic: [
-    "title",
-    "category",
-    "coverUrl",
-    "galleryUrls",
-    "summary",
-    "capacity",
-  ],
+  basic: ["title", "category", "coverUrl", "galleryUrls", "summary"],
   schedule: [
     "startAt",
     "endAt",
@@ -182,22 +182,15 @@ const sectionFields: Record<SectionId, readonly string[]> = {
     "meetingPoint",
     "boardingPoints",
   ],
-  pricing: ["priceCents", "earlyBird"],
+  pricing: ["capacity", "priceCents", "earlyBird"],
   detail: ["description", "routeDetails", "precautions"],
   rich: [],
 };
-const currentSectionIndex = computed(() =>
-  sections.findIndex((section) => section.id === editSection.value),
-);
-function goToSection(offset: number) {
-  const section = sections[currentSectionIndex.value + offset];
-  if (section) selectSection(section.id);
-}
 function sectionErrorCount(section: SectionId) {
   return sectionFields[section].filter((field) => errors.value[field]).length;
 }
 function selectSection(section: SectionId) {
-  if (section === "rich") void jumpToContent();
+  if (section === "rich") void jumpToContent(false);
   else editSection.value = section;
 }
 function moveGalleryImage(index: number, direction: -1 | 1) {
@@ -486,6 +479,7 @@ async function save() {
     editSection.value =
       sections.find(({ id }) => sectionErrorCount(id))?.id ?? "basic";
     error.value = "请检查标记的内容后再保存。";
+    revealEditorError();
     return;
   }
   const pendingPrice = pricingDirty.value ? priceYuan.value : null;
@@ -725,6 +719,7 @@ function requestAction(action: "publish" | "cancel") {
     );
     editSection.value = "schedule";
     error.value = "请先补齐开始时间、结束时间和报名截止时间，保存后再发布。";
+    revealEditorError();
     return;
   }
   dialog.value = action;
@@ -857,33 +852,53 @@ useForegroundRefresh(() => {
 <template>
   <main class="workspace editor-workspace activity-editor-page">
     <div class="activity-editor-shell">
-      <section class="page-heading activity-page-heading">
-        <div class="activity-title-block">
-          <button
-            type="button"
-            class="text-button activity-back"
-            @click="closeEditor"
+      <header class="page-heading activity-page-heading">
+        <div class="activity-title-line">
+          <h1>{{ id ? "编辑活动" : "新建活动" }}</h1>
+          <span
+            v-if="current"
+            class="status-pill inline"
+            :class="`tone-${activityStatusTone(current.status)}`"
+            >{{ statuses[current.status] }}</span
           >
-            <AppIcon name="back" :size="16" /> 活动列表
-          </button>
-          <div class="activity-title-line">
-            <h1>{{ id ? "编辑活动" : "新建活动" }}</h1>
-            <span
-              v-if="current"
-              class="status-pill inline"
-              :class="`tone-${activityStatusTone(current.status)}`"
-              >{{ statuses[current.status] }}</span
-            >
-          </div>
-          <p class="muted">
-            {{
-              current
-                ? "修改会保留在对应板块，保存后生效。"
-                : "按步骤完善活动，切换板块不会丢失已填写内容。"
-            }}
-            · 时间均为北京时间
-          </p>
         </div>
+        <nav
+          v-if="!loading && (!id || current)"
+          class="activity-section-nav"
+          aria-label="活动编辑分区"
+        >
+          <div class="activity-section-list">
+            <button
+              v-for="section in sections"
+              :key="section.id"
+              type="button"
+              class="activity-section-button"
+              :aria-controls="
+                section.id === 'rich' && !contentVisible
+                  ? undefined
+                  : 'activity-section-' + section.id
+              "
+              :aria-pressed="editSection === section.id"
+              :aria-current="
+                editSection === section.id ? 'location' : undefined
+              "
+              @click="selectSection(section.id)"
+            >
+              <span class="section-label">{{ section.label }}</span>
+              <span
+                v-if="sectionErrorCount(section.id)"
+                class="status-pill inline tone-danger"
+              >
+                {{ sectionErrorCount(section.id) }} 处待修正
+              </span>
+              <span
+                v-else-if="section.id === 'rich' && contentEditor?.dirty"
+                class="status-pill inline tone-warning"
+                >未保存</span
+              >
+            </button>
+          </div>
+        </nav>
         <div class="action-row activity-heading-actions">
           <button
             v-if="!id || current"
@@ -895,49 +910,19 @@ useForegroundRefresh(() => {
           >
             <AppIcon name="eye" :size="16" /> 小程序详情预览
           </button>
-          <button
-            v-if="current"
-            type="button"
-            class="secondary"
-            :disabled="saving"
-            @click="reopenOpen = true"
-          >
-            换时间重开一期
+          <button type="button" class="secondary" @click="closeEditor">
+            <AppIcon name="back" :size="16" />返回活动
           </button>
         </div>
-      </section>
-      <div
-        v-if="current"
-        class="activity-quick-facts"
-        aria-label="活动报名概况"
-      >
-        <span
-          ><small>名额占用</small
-          ><strong
-            >{{ current.registeredCount }} / {{ current.capacity }}</strong
-          ></span
-        >
-        <span v-if="current.priceCents > 0"
-          ><small>已确认</small
-          ><strong>{{
-            current.confirmedCount ??
-            current.registeredCount - (current.pendingPaymentCount ?? 0)
-          }}</strong></span
-        >
-        <span v-if="current.priceCents > 0 && current.pendingPaymentCount"
-          ><small>待支付</small
-          ><strong>{{ current.pendingPaymentCount }}</strong></span
-        >
-        <span v-if="current.earlyBird"
-          ><small>早鸟名额</small
-          ><strong
-            >剩余 {{ current.earlyBird.remaining }} /
-            {{ current.earlyBird.participantLimit }}</strong
-          ></span
-        >
-      </div>
+      </header>
       <p v-if="success" role="status" class="success-box">{{ success }}</p>
-      <p v-if="error" role="alert" class="error-box">
+      <p
+        v-if="error"
+        ref="editorError"
+        role="alert"
+        tabindex="-1"
+        class="error-box"
+      >
         {{ error }}
         <button v-if="conflict" class="text-button" @click="reload">
           采用最新版本</button
@@ -955,51 +940,33 @@ useForegroundRefresh(() => {
       <UiState v-if="loading" kind="loading" compact>正在加载活动…</UiState>
       <form v-else-if="!id || current" @submit.prevent="save">
         <div class="editor-grid activity-workbench">
-          <nav class="activity-section-nav" aria-label="活动编辑步骤">
-            <div class="activity-section-list">
-              <button
-                v-for="section in sections"
-                :key="section.id"
-                type="button"
-                class="secondary"
-                :aria-pressed="editSection === section.id"
-                :aria-current="editSection === section.id ? 'step' : undefined"
-                @click="selectSection(section.id)"
-              >
-                <span class="section-label">{{ section.label }}</span>
-                <span
-                  v-if="sectionErrorCount(section.id)"
-                  class="status-pill inline tone-danger"
-                >
-                  {{ sectionErrorCount(section.id) }} 处待修正
-                </span>
-                <span
-                  v-else-if="section.id === 'rich' && contentEditor?.dirty"
-                  class="status-pill inline tone-warning"
-                  >未保存</span
-                >
-              </button>
-            </div>
-          </nav>
-
           <div class="editor-main">
-            <section v-show="editSection === 'basic'" class="form-section">
+            <section
+              v-show="editSection === 'basic'"
+              id="activity-section-basic"
+              class="form-section"
+            >
               <div class="section-title">
                 <div>
                   <h2>基本信息</h2>
-                  <p>标题、分类、封面和摘要会展示在小程序活动卡片上。</p>
+                  <p>设置小程序活动卡片展示的标题、分类、摘要与图片。</p>
                 </div>
               </div>
-              <fieldset :disabled="saving || readonly">
-                <label
-                  >活动标题 <span class="required-mark">*</span
-                  ><input
-                    v-model="fields.title"
-                    maxlength="100"
-                    placeholder="活动名称"
-                  /><small class="field-error">{{ errors.title }}</small></label
-                >
-                <div class="field-row">
+              <fieldset
+                class="activity-basic-layout"
+                :disabled="saving || readonly"
+              >
+                <div class="activity-basic-fields">
+                  <label
+                    >活动标题 <span class="required-mark">*</span
+                    ><input
+                      v-model="fields.title"
+                      maxlength="100"
+                      placeholder="活动名称"
+                    /><small class="field-error">{{
+                      errors.title
+                    }}</small></label
+                  >
                   <label
                     >活动分类 <span class="required-mark">*</span
                     ><select v-model="selectedCategoryId">
@@ -1015,44 +982,17 @@ useForegroundRefresh(() => {
                     }}</small></label
                   >
                   <label
-                    >人数上限 <span class="required-mark">*</span
-                    ><input
-                      v-model.number="fields.capacity"
-                      type="number"
-                      min="1"
-                      max="10000"
-                      step="1"
+                    >活动摘要 <span class="required-mark">*</span
+                    ><textarea
+                      v-model="fields.summary"
+                      rows="2"
+                      maxlength="300"
+                      placeholder="活动简介"
                     /><small class="field-error">{{
-                      errors.capacity
+                      errors.summary
                     }}</small></label
                   >
                 </div>
-                <label class="activity-identity field checkbox-field">
-                  <input
-                    v-model="fields.identityRequired"
-                    type="checkbox"
-                    :disabled="identityLocked"
-                  />
-                  <span>
-                    <strong>核验身份证</strong>
-                    <small>{{
-                      identityLocked
-                        ? "已有名额占用，设置已锁定。"
-                        : "仅在活动确有需要时开启，并在线路介绍中告知用途。"
-                    }}</small>
-                  </span>
-                </label>
-                <label
-                  >活动摘要 <span class="required-mark">*</span
-                  ><textarea
-                    v-model="fields.summary"
-                    rows="2"
-                    maxlength="300"
-                    placeholder="活动简介"
-                  /><small class="field-error">{{
-                    errors.summary
-                  }}</small></label
-                >
                 <div id="activity-media-options" class="activity-media">
                   <div class="activity-cover-row">
                     <img
@@ -1107,7 +1047,10 @@ useForegroundRefresh(() => {
                       :max-files="8 - fields.galleryUrls.length"
                       :disabled="saving || readonly"
                       @busy="galleryUploading = $event"
-                      @uploaded="fields.galleryUrls.length < 8 && fields.galleryUrls.push($event)"
+                      @uploaded="
+                        fields.galleryUrls.length < 8 &&
+                        fields.galleryUrls.push($event)
+                      "
                     />
                   </div>
                   <div
@@ -1161,7 +1104,11 @@ useForegroundRefresh(() => {
                 </div>
               </fieldset>
             </section>
-            <section v-show="editSection === 'schedule'" class="form-section">
+            <section
+              v-show="editSection === 'schedule'"
+              id="activity-section-schedule"
+              class="form-section"
+            >
               <div class="section-title">
                 <div>
                   <h2>时间与地点</h2>
@@ -1169,6 +1116,15 @@ useForegroundRefresh(() => {
                     时间均为北京时间；草稿可暂不填时间，发布前需补齐。地点可选填，上车点在「上车点设置」中维护。
                   </p>
                 </div>
+                <button
+                  v-if="current"
+                  type="button"
+                  class="secondary"
+                  :disabled="saving"
+                  @click="reopenOpen = true"
+                >
+                  换时间重开一期
+                </button>
               </div>
               <fieldset :disabled="saving || readonly">
                 <div class="field-row">
@@ -1229,15 +1185,80 @@ useForegroundRefresh(() => {
             </section>
             <section
               v-show="editSection === 'pricing'"
+              id="activity-section-pricing"
               class="form-section activity-pricing-section"
               aria-labelledby="activity-pricing-heading"
             >
               <div class="section-title">
                 <div>
                   <h2 id="activity-pricing-heading">报名与优惠</h2>
-                  <p>原价、早鸟和订单集中管理。规则修改只影响后续新订单。</p>
+                  <p>管理报名名额、费用与优惠。价格规则只影响新订单。</p>
                 </div>
               </div>
+              <div
+                v-if="current"
+                class="activity-quick-facts"
+                aria-label="活动报名概况"
+              >
+                <span
+                  ><small>名额占用</small
+                  ><strong
+                    >{{ current.registeredCount }} /
+                    {{ current.capacity }}</strong
+                  ></span
+                >
+                <span v-if="current.priceCents > 0"
+                  ><small>已确认</small
+                  ><strong>{{
+                    current.confirmedCount ??
+                    current.registeredCount - (current.pendingPaymentCount ?? 0)
+                  }}</strong></span
+                >
+                <span
+                  v-if="current.priceCents > 0 && current.pendingPaymentCount"
+                  ><small>待支付</small
+                  ><strong>{{ current.pendingPaymentCount }}</strong></span
+                >
+                <span v-if="current.earlyBird"
+                  ><small>早鸟名额</small
+                  ><strong
+                    >剩余 {{ current.earlyBird.remaining }} /
+                    {{ current.earlyBird.participantLimit }}</strong
+                  ></span
+                >
+              </div>
+              <fieldset
+                class="activity-registration-fields"
+                :disabled="saving || readonly"
+              >
+                <label
+                  >人数上限 <span class="required-mark">*</span
+                  ><input
+                    v-model.number="fields.capacity"
+                    type="number"
+                    min="1"
+                    max="10000"
+                    step="1"
+                  /><small class="field-error">{{
+                    errors.capacity
+                  }}</small></label
+                >
+                <label class="activity-identity field checkbox-field">
+                  <input
+                    v-model="fields.identityRequired"
+                    type="checkbox"
+                    :disabled="identityLocked"
+                  />
+                  <span>
+                    <strong>核验身份证</strong>
+                    <small>{{
+                      identityLocked
+                        ? "已有名额占用，设置已锁定。"
+                        : "仅在活动确有需要时开启，并在线路介绍中告知用途。"
+                    }}</small>
+                  </span>
+                </label>
+              </fieldset>
               <div class="pricing-base-grid">
                 <label class="pricing-price-field">
                   <span class="pricing-field-label"
@@ -1415,7 +1436,11 @@ useForegroundRefresh(() => {
                 </button>
               </div>
             </section>
-            <section v-show="editSection === 'detail'" class="form-section">
+            <section
+              v-show="editSection === 'detail'"
+              id="activity-section-detail"
+              class="form-section"
+            >
               <div class="section-title">
                 <div>
                   <h2>活动详情</h2>
@@ -1434,56 +1459,171 @@ useForegroundRefresh(() => {
                     errors.description
                   }}</small></label
                 >
-                <section class="route-editor-group" aria-labelledby="route-stars-label">
+                <section
+                  class="route-editor-group"
+                  aria-labelledby="route-stars-label"
+                >
                   <h3 id="route-stars-label">线路星标 <small>选填</small></h3>
                   <div class="route-rating-inputs">
-                    <div v-for="[key, label] in routeRatingFields" :key="key" class="route-rating-control" role="group" :aria-label="label">
+                    <div
+                      v-for="[key, label] in routeRatingFields"
+                      :key="key"
+                      class="route-rating-control"
+                      role="group"
+                      :aria-label="label"
+                    >
                       <div class="route-rating-label">
                         <strong>{{ label }}</strong>
-                        <small aria-live="polite">{{ fields.routeDetails[key] === null ? '未设置' : fields.routeDetails[key] + ' 星' }}</small>
+                        <small aria-live="polite">{{
+                          fields.routeDetails[key] === null
+                            ? "未设置"
+                            : fields.routeDetails[key] + " 星"
+                        }}</small>
                       </div>
                       <div class="route-star-buttons">
                         <button
-                          v-for="star in 5" :key="star" type="button" class="route-star"
-                          :class="{ filled: star <= (fields.routeDetails[key] ?? 0) }"
+                          v-for="star in 5"
+                          :key="star"
+                          type="button"
+                          class="route-star"
+                          :class="{
+                            filled: star <= (fields.routeDetails[key] ?? 0),
+                          }"
                           :aria-label="label + ' ' + star + ' 星'"
                           :aria-pressed="fields.routeDetails[key] === star"
                           @click="fields.routeDetails[key] = star"
                         >
-                          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
-                            <path d="m12 2.7 2.8 5.7 6.3.9-4.55 4.43 1.08 6.27L12 17.05l-5.63 2.95 1.08-6.27L2.9 9.3l6.3-.9z" />
+                          <svg
+                            viewBox="0 0 24 24"
+                            width="21"
+                            height="21"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="m12 2.7 2.8 5.7 6.3.9-4.55 4.43 1.08 6.27L12 17.05l-5.63 2.95 1.08-6.27L2.9 9.3l6.3-.9z"
+                            />
                           </svg>
                         </button>
                       </div>
                       <div class="route-rating-actions">
-                        <button type="button" :aria-label="label + ' 0 星'" :aria-pressed="fields.routeDetails[key] === 0" @click="fields.routeDetails[key] = 0">0 星</button>
-                        <button type="button" :aria-label="label + ' 不显示'" :aria-pressed="fields.routeDetails[key] === null" @click="fields.routeDetails[key] = null">不显示</button>
+                        <button
+                          type="button"
+                          :aria-label="label + ' 0 星'"
+                          :aria-pressed="fields.routeDetails[key] === 0"
+                          @click="fields.routeDetails[key] = 0"
+                        >
+                          0 星
+                        </button>
+                        <button
+                          type="button"
+                          :aria-label="label + ' 不显示'"
+                          :aria-pressed="fields.routeDetails[key] === null"
+                          @click="fields.routeDetails[key] = null"
+                        >
+                          不显示
+                        </button>
                       </div>
                     </div>
                   </div>
                 </section>
-                <section class="route-editor-group" aria-labelledby="route-steps-label">
+                <section
+                  class="route-editor-group"
+                  aria-labelledby="route-steps-label"
+                >
                   <h3 id="route-steps-label">线路流程 <small>选填</small></h3>
-                  <div v-for="(step, index) in fields.routeDetails.steps" :key="index" class="route-step-input">
-                    <input v-model="step.time" type="time" :aria-label="`第 ${index + 1} 项时间`" />
-                    <input v-model="step.text" maxlength="200" placeholder="如：开始徒步" :aria-label="`第 ${index + 1} 项事项`" />
-                    <button type="button" class="secondary" :aria-label="`移除第 ${index + 1} 项`" @click="fields.routeDetails.steps.splice(index, 1)">移除</button>
+                  <div
+                    v-for="(step, index) in fields.routeDetails.steps"
+                    :key="index"
+                    class="route-step-input"
+                  >
+                    <input
+                      v-model="step.time"
+                      type="time"
+                      :aria-label="`第 ${index + 1} 项时间`"
+                    />
+                    <input
+                      v-model="step.text"
+                      maxlength="200"
+                      placeholder="如：开始徒步"
+                      :aria-label="`第 ${index + 1} 项事项`"
+                    />
+                    <button
+                      type="button"
+                      class="secondary"
+                      :aria-label="`移除第 ${index + 1} 项`"
+                      @click="fields.routeDetails.steps.splice(index, 1)"
+                    >
+                      移除
+                    </button>
                   </div>
                   <div class="route-step-actions">
-                    <button type="button" class="secondary" :disabled="fields.routeDetails.steps.length >= routeStepLimit" @click="fields.routeDetails.steps.push({ time: '', text: '' })">新增一项</button>
-                    <button type="button" class="secondary" :aria-expanded="routePasteOpen" @click="routePasteOpen ? resetRoutePaste() : (routePasteOpen = true)">{{ routePasteOpen ? "取消粘贴" : "粘贴行程" }}</button>
+                    <button
+                      type="button"
+                      class="secondary"
+                      :disabled="
+                        fields.routeDetails.steps.length >= routeStepLimit
+                      "
+                      @click="
+                        fields.routeDetails.steps.push({ time: '', text: '' })
+                      "
+                    >
+                      新增一项
+                    </button>
+                    <button
+                      type="button"
+                      class="secondary"
+                      :aria-expanded="routePasteOpen"
+                      @click="
+                        routePasteOpen
+                          ? resetRoutePaste()
+                          : (routePasteOpen = true)
+                      "
+                    >
+                      {{ routePasteOpen ? "取消粘贴" : "粘贴行程" }}
+                    </button>
                   </div>
                   <div v-if="routePasteOpen" class="route-paste">
-                    <label>每行一项
-                      <textarea v-model="routePasteText" rows="4" maxlength="9000" placeholder="07:40 集合" />
+                    <label
+                      >每行一项
+                      <textarea
+                        v-model="routePasteText"
+                        rows="4"
+                        maxlength="9000"
+                        placeholder="07:40 集合"
+                      />
                     </label>
-                    <p v-if="routePasteText.trim() && (routePaste.error || routePasteTooLong)" class="field-error">{{ routePaste.error || "加上现有行程后最多 40 项。" }}</p>
-                    <ol v-else-if="routePaste.steps.length" class="route-paste-list">
-                      <li v-for="(step, index) in routePaste.steps" :key="index">{{ step.time }} {{ step.text }}</li>
+                    <p
+                      v-if="
+                        routePasteText.trim() &&
+                        (routePaste.error || routePasteTooLong)
+                      "
+                      class="field-error"
+                    >
+                      {{ routePaste.error || "加上现有行程后最多 40 项。" }}
+                    </p>
+                    <ol
+                      v-else-if="routePaste.steps.length"
+                      class="route-paste-list"
+                    >
+                      <li
+                        v-for="(step, index) in routePaste.steps"
+                        :key="index"
+                      >
+                        {{ step.time }} {{ step.text }}
+                      </li>
                     </ol>
-                    <button type="button" class="secondary" :disabled="!!routePaste.error || routePasteTooLong" @click="addPastedRouteSteps">添加到行程</button>
+                    <button
+                      type="button"
+                      class="secondary"
+                      :disabled="!!routePaste.error || routePasteTooLong"
+                      @click="addPastedRouteSteps"
+                    >
+                      添加到行程
+                    </button>
                   </div>
-                  <small v-if="errors.routeDetails" class="field-error">{{ errors.routeDetails }}</small>
+                  <small v-if="errors.routeDetails" class="field-error">{{
+                    errors.routeDetails
+                  }}</small>
                 </section>
                 <label>
                   注意事项
@@ -1500,13 +1640,20 @@ useForegroundRefresh(() => {
             <section
               v-if="contentVisible && (!id || current?.id === id)"
               v-show="editSection === 'rich'"
+              id="activity-section-rich"
               class="activity-rich-card"
               aria-labelledby="activity-rich-heading"
             >
               <header>
                 <div>
                   <h2 id="activity-rich-heading" tabindex="-1">图文详情</h2>
-                  <p>在页面内编辑行程、插入图片和表格，也可粘贴公众号排版。</p>
+                  <p>
+                    {{
+                      id
+                        ? "可插入图片、表格或粘贴公众号排版，图文单独保存。"
+                        : "可插入图片、表格或粘贴公众号排版，图文随草稿一起保存。"
+                    }}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -1538,105 +1685,87 @@ useForegroundRefresh(() => {
                 managed-navigation
                 @saved="savedContentVersion = $event"
               />
-              <footer class="activity-rich-footer">
-                <span role="status">{{
-                  !id
-                    ? "图文随活动草稿保存"
-                    : contentEditor?.dirty
-                      ? "图文有未保存修改"
-                      : savedContentVersion !== null
-                        ? "图文已保存 · 版本 " + savedContentVersion
-                        : "活动信息与图文分别保存"
-                }}</span>
-                <div v-if="id" class="footer-actions">
-                  <button
-                    v-if="contentEditor?.versionConflict"
-                    type="button"
-                    class="secondary"
-                    :disabled="contentEditor.busy"
-                    @click="reloadContent"
-                  >
-                    读取最新版本
-                  </button>
-                  <button
-                    type="button"
-                    class="primary"
-                    :disabled="
-                      saving ||
-                      readonly ||
-                      !contentEditor?.ready ||
-                      !contentEditor.loaded ||
-                      !contentEditor.dirty ||
-                      contentEditor.busy ||
-                      contentEditor.versionConflict
-                    "
-                    title="保存图文（Ctrl+S / ⌘S）"
-                    aria-keyshortcuts="Control+S Meta+S"
-                    @click="contentEditor?.save()"
-                  >
-                    保存图文
-                  </button>
-                </div>
-              </footer>
             </section>
           </div>
         </div>
-        <div class="section-navigation" aria-label="切换活动板块">
-          <button
-            v-if="currentSectionIndex > 0"
-            type="button"
-            class="text-button"
-            @click="goToSection(-1)"
-          >
-            上一步
-          </button>
-          <span
-            >{{ sections[currentSectionIndex].label }} ·
-            {{ currentSectionIndex + 1 }} / {{ sections.length }}</span
-          >
-          <button
-            v-if="currentSectionIndex < sections.length - 1"
-            type="button"
-            class="secondary"
-            @click="goToSection(1)"
-          >
-            下一步：{{ sections[currentSectionIndex + 1].label }}
-          </button>
-        </div>
-        <div v-show="editSection !== 'rich' || !id" class="editor-actions">
-          <span class="footer-status"
-            >{{
+        <footer class="editor-actions activity-savebar" aria-label="保存活动">
+          <template v-if="editSection === 'rich' && id">
+            <span class="footer-status" role="status">{{
               readonly
                 ? "已取消的活动只读"
-                : dirty
-                  ? "● 有尚未保存的修改"
-                  : current
-                    ? "内容已保存"
-                    : "尚未保存"
-            }}{{ current ? ` · 版本 ${current.version}` : "" }}</span
-          >
-          <div class="footer-actions">
-            <button
-              v-if="!readonly"
-              :class="current?.status === 'DRAFT' ? 'secondary' : 'primary'"
-              :disabled="saving || galleryUploading || conflict || uncertainCreate"
-              title="保存（Ctrl+S / ⌘S）"
-              aria-keyshortcuts="Control+S Meta+S"
+                : contentEditor?.dirty
+                  ? "图文有未保存修改"
+                  : savedContentVersion !== null
+                    ? "图文已保存 · 版本 " + savedContentVersion
+                    : "活动信息与图文分别保存"
+            }}</span>
+            <div v-if="!readonly" class="footer-actions">
+              <button
+                v-if="contentEditor?.versionConflict"
+                type="button"
+                class="secondary"
+                :disabled="contentEditor.busy"
+                @click="reloadContent"
+              >
+                读取最新版本
+              </button>
+              <button
+                type="button"
+                class="primary"
+                :disabled="
+                  saving ||
+                  readonly ||
+                  !contentEditor?.ready ||
+                  !contentEditor.loaded ||
+                  !contentEditor.dirty ||
+                  contentEditor.busy ||
+                  contentEditor.versionConflict
+                "
+                title="保存图文（Ctrl+S / ⌘S）"
+                aria-keyshortcuts="Control+S Meta+S"
+                @click="contentEditor?.save()"
+              >
+                保存图文
+              </button>
+            </div>
+          </template>
+          <template v-else>
+            <span class="footer-status" role="status"
+              >{{
+                readonly
+                  ? "已取消的活动只读"
+                  : dirty || (!id && contentEditor?.dirty)
+                    ? "有尚未保存的修改"
+                    : current
+                      ? "内容已保存"
+                      : "尚未保存"
+              }}{{ current ? ` · 版本 ${current.version}` : "" }}</span
             >
-              {{
-                saving ? "正在保存…" : current ? "保存修改" : "保存草稿"
-              }}</button
-            ><button
-              v-if="id && current?.status === 'DRAFT'"
-              type="button"
-              class="primary"
-              :disabled="saving || conflict"
-              @click="requestAction('publish')"
-            >
-              发布活动
-            </button>
-          </div>
-        </div>
+            <div class="footer-actions">
+              <button
+                v-if="!readonly"
+                :class="current?.status === 'DRAFT' ? 'secondary' : 'primary'"
+                :disabled="
+                  saving || galleryUploading || conflict || uncertainCreate
+                "
+                title="保存（Ctrl+S / ⌘S）"
+                aria-keyshortcuts="Control+S Meta+S"
+              >
+                {{
+                  saving ? "正在保存…" : current ? "保存修改" : "保存草稿"
+                }}</button
+              ><button
+                v-if="id && current?.status === 'DRAFT'"
+                type="button"
+                class="primary"
+                :disabled="saving || conflict"
+                @click="requestAction('publish')"
+              >
+                发布活动
+              </button>
+            </div>
+          </template>
+        </footer>
         <div
           v-if="
             current &&
@@ -1715,136 +1844,146 @@ useForegroundRefresh(() => {
   />
 </template>
 <style scoped>
-.activity-editor-shell {
-  width: min(100%, 1180px);
-  margin: 0 auto;
+/* Match the product editor's compact header and section panel. */
+.activity-editor-page {
+  max-width: 1400px;
 }
-.activity-title-block {
+.activity-editor-shell {
   min-width: 0;
 }
-.activity-back {
-  display: inline-flex;
+.activity-page-heading {
+  display: flex;
+  flex-flow: row wrap;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0;
+  justify-content: flex-start;
+  gap: 8px 16px;
+  margin-bottom: 12px;
 }
 .activity-title-line {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-}
-.activity-title-block .muted {
-  margin-top: 6px;
-  line-height: 1.6;
+  gap: 8px;
 }
 .activity-heading-actions {
-  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+.activity-section-nav {
+  min-width: 0;
+}
+.activity-section-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.activity-section-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--rf-muted);
+  font-size: 13px;
+}
+.activity-section-button:hover,
+.activity-section-button[aria-current="location"] {
+  background: var(--rf-soft);
+  color: var(--rf-primary-text);
+}
+.activity-section-button[aria-current="location"] {
+  font-weight: 650;
+}
+.activity-section-list .status-pill {
+  padding: 2px 6px;
+  font-size: 11px;
 }
 .activity-quick-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 16px;
+  gap: 6px 18px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rf-line);
 }
 .activity-quick-facts > span {
   display: inline-flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--rf-line);
-  border-radius: 8px;
-  background: var(--rf-surface);
+  gap: 6px;
 }
 .activity-quick-facts small {
   color: var(--rf-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .activity-quick-facts strong {
   color: var(--rf-ink);
   font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 .editor-grid.activity-workbench {
   display: block;
 }
-.activity-workbench > * {
+.activity-workbench > *,
+.activity-basic-layout,
+.activity-basic-fields,
+.activity-registration-fields {
   min-width: 0;
 }
-.activity-section-nav {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  margin-bottom: 16px;
-  padding: 8px;
-  overflow: hidden;
+.activity-workbench .form-section,
+.activity-workbench .activity-rich-card {
+  margin: 0;
+  padding: clamp(14px, 1.6vw, 20px);
   border: 1px solid var(--rf-line);
   border-radius: 12px;
-  background: rgb(255 255 255 / 94%);
-  box-shadow: var(--rf-shadow-sm);
-  backdrop-filter: blur(12px);
+  background: var(--rf-surface);
+  box-shadow: none;
 }
-.activity-section-list {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  counter-reset: activity-step;
-  scrollbar-width: thin;
-}
-.activity-section-list button {
-  --button-border: transparent;
-  --button-background: transparent;
-  position: relative;
-  flex: 1 0 144px;
-  justify-content: center;
-  gap: 6px;
-  min-height: 52px;
-  padding: 10px 12px 10px 38px;
-  counter-increment: activity-step;
-  white-space: nowrap;
-}
-.activity-section-list button::before {
-  position: absolute;
-  left: 12px;
-  color: var(--rf-muted);
-  content: counter(activity-step, decimal-leading-zero);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.activity-section-list button:hover {
-  --button-hover: var(--rf-info-bg);
-}
-.activity-section-list button[aria-pressed="true"] {
-  --button-border: var(--rf-line);
-  --button-background: var(--rf-soft);
-  --button-hover: var(--rf-soft);
-  --button-color: var(--rf-primary-text);
-  font-weight: 680;
-}
-.activity-section-list button[aria-pressed="true"]::before {
-  color: var(--rf-primary-text);
-}
-.activity-section-list .status-pill {
-  padding: 2px 6px;
-  font-size: 10px;
-  white-space: nowrap;
-}
-.activity-workbench .form-section {
-  margin-bottom: 16px;
-  padding: 24px;
-  border-radius: 14px;
+#activity-section-basic {
+  container: activity-basic / inline-size;
 }
 .activity-workbench .section-title {
-  margin-bottom: 20px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 16px;
 }
 .activity-workbench .section-title h2 {
-  font-size: 18px;
+  font-size: 17px;
 }
 .activity-workbench .section-title p {
   font-size: 12px;
   line-height: 1.6;
+}
+.activity-basic-layout,
+.activity-basic-fields,
+.activity-registration-fields {
+  display: grid;
+  align-items: start;
+  gap: 12px 20px;
+}
+.activity-basic-fields > label,
+.activity-registration-fields > label {
+  margin: 0;
+  min-width: 0;
+}
+.activity-registration-fields {
+  grid-template-columns: minmax(128px, 220px) minmax(0, 1fr);
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+@container activity-basic (min-width: 840px) {
+  .activity-basic-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 36%, 395px);
+    gap: 24px;
+  }
+  .activity-basic-layout .activity-media {
+    margin-top: 0;
+    padding: 0 0 0 20px;
+    border-top: 0;
+    border-inline-start: 1px solid var(--rf-line);
+  }
 }
 .pricing-base-grid {
   display: grid;
@@ -1996,44 +2135,24 @@ useForegroundRefresh(() => {
 .pricing-records .pricing-dirty {
   color: var(--rf-warning);
 }
-.section-navigation {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 12px;
-  margin: 4px 0 12px;
-  color: var(--rf-muted);
-  font-size: 12px;
-}
-.section-navigation > :first-child {
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: start;
-}
-.section-navigation > span {
-  grid-column: 2;
-  grid-row: 1;
-  text-align: center;
-}
-.section-navigation > :last-child {
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: end;
-}
-.activity-workbench .editor-actions {
+.activity-savebar {
+  position: sticky;
+  bottom: 12px;
   z-index: 20;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin-top: 0;
-  padding: 12px 16px;
-  box-shadow: var(--rf-shadow-sm);
-}
-.activity-workbench .editor-actions > span {
-  font-size: 12px;
-}
-.activity-workbench .editor-actions .footer-actions {
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 16px;
+}
+.activity-savebar .footer-status {
+  font-size: 13px;
+}
+.activity-savebar .footer-actions {
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .editor-secondary-actions {
   display: flex;
@@ -2048,10 +2167,6 @@ useForegroundRefresh(() => {
 .editor-secondary-actions > span {
   margin-right: auto;
 }
-.activity-workbench .activity-rich-card {
-  margin: 0;
-  padding: 16px;
-}
 @media (max-width: 960px) {
   .pricing-base-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -2064,26 +2179,30 @@ useForegroundRefresh(() => {
   }
 }
 @media (max-width: 720px) {
-  .activity-page-heading {
-    align-items: flex-start;
-  }
   .activity-heading-actions {
     width: 100%;
+    margin-inline-start: 0;
     justify-content: flex-start;
   }
-  .activity-heading-actions .secondary {
-    flex: 1 1 auto;
+  .activity-section-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .activity-section-nav {
+    flex-basis: 100%;
+  }
+  .activity-section-button {
+    min-width: 0;
     justify-content: center;
+    flex-wrap: wrap;
+    gap: 2px 6px;
   }
-  .activity-section-list button {
-    flex: 0 0 136px;
-    padding-left: 34px;
+  .activity-registration-fields {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .activity-section-list button::before {
-    left: 10px;
-  }
-  .activity-workbench .form-section {
-    padding: 18px 16px;
+  .activity-savebar {
+    position: static;
   }
   .early-bird-fields {
     grid-template-columns: minmax(0, 1fr);
@@ -2103,30 +2222,18 @@ useForegroundRefresh(() => {
     align-items: flex-start;
     flex-direction: column;
   }
-  .section-navigation {
-    gap: 8px;
-  }
-  .section-navigation .secondary {
-    white-space: normal;
-  }
-  .activity-workbench .editor-actions {
-    align-items: flex-start;
-  }
 }
 @media (max-width: 420px) {
-  .activity-quick-facts > span {
-    flex: 1 1 calc(50% - 4px);
-  }
   .early-bird-heading {
     flex-direction: column;
   }
   .early-bird-settings {
     padding: 14px;
   }
-  .activity-workbench .editor-actions .footer-actions {
+  .activity-savebar .footer-actions {
     width: 100%;
   }
-  .activity-workbench .editor-actions .footer-actions > button {
+  .activity-savebar .footer-actions > button {
     flex: 1 1 auto;
     justify-content: center;
   }
@@ -2194,7 +2301,7 @@ useForegroundRefresh(() => {
 }
 .activity-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr));
   gap: 10px;
 }
 .activity-gallery .gallery-item {
@@ -2266,14 +2373,6 @@ useForegroundRefresh(() => {
   }
 }
 
-.activity-rich-card {
-  min-width: 0;
-  margin: 24px 0;
-  padding: 24px;
-  border-radius: 14px;
-  background: var(--rf-surface);
-  box-shadow: var(--rf-shadow-sm);
-}
 .activity-rich-card header {
   display: flex;
   flex-wrap: wrap;
@@ -2291,37 +2390,6 @@ useForegroundRefresh(() => {
   color: var(--rf-muted);
   font-size: 13px;
 }
-.activity-rich-footer {
-  position: sticky;
-  bottom: 12px;
-  z-index: 20;
-  padding: 12px 14px;
-  border: 1px solid var(--rf-line);
-  border-radius: 12px;
-  background: #fffffff2;
-  box-shadow: 0 10px 28px #183c2914;
-  backdrop-filter: blur(14px);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 14px;
-  color: var(--rf-muted);
-  font-size: 13px;
-}
-.activity-rich-footer .footer-actions {
-  margin: 0 0 0 auto;
-}
-@media (max-width: 720px) {
-  .activity-rich-card {
-    padding: 16px;
-  }
-  .activity-rich-footer {
-    position: static;
-  }
-}
-
 .route-editor-group { display: grid; gap: 10px; padding-block: 14px; border-top: 1px solid var(--rf-line, #e2e9e1); }
 .route-editor-group h3 { margin: 0; font-size: 16px; }
 .route-editor-group h3 small { margin-left: 6px; font-size: 12px; font-weight: 400; }
