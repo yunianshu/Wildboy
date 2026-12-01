@@ -38,9 +38,26 @@ test('membership UI has only activity and shop controls and no course entry or d
  assert.doesNotMatch(markup,/课程|COURSE/i);
  assert.deepEqual(membership.scopeLabels,['活动','商品']);
 });
+test('the summary opens a dialog that can show progress and retry before details are available', () => {
+  const markup = require('node:fs').readFileSync(path.join(__dirname, '../src/pages/mine/index.wxml'), 'utf8');
+  assert.match(markup, /<button\b[^>]*wx:if="\{\{membershipSummary\}\}"[^>]*bindtap="openMembership"/);
+  const dialog = markup.match(/<ui-dialog\b[^>]*wx:if="\{\{membershipOpen\}\}"[^>]*>([\s\S]*?)<\/ui-dialog>/);
+  assert.ok(dialog, 'the dialog opens while details are pending');
+  assert.match(dialog[1], /<button\b[^>]*bindtap="retryMembership"/);
+  assert.match(dialog[1], /正在读取身份/);
+});
 function minePage() {
   api.getCurrentUser = async () => ({ id: user.id, nickname: user.nickname, role: 'USER' });
   return page('mine');
+}
+
+const silverMember = { ...user, customerType: 'MEMBER', tierId: tier.id, tierName: tier.name, tierEnabled: true };
+async function mineWithMembership() {
+  const p = minePage();
+  respond = async path => path === '/me/membership' ? silverMember : { ready: true };
+  await p.load();
+  assert.equal(p.data.membershipSummary, '会员 · 银卡');
+  return p;
 }
 
 test('My shows the assigned tier and copies the full account ID from its identity dialog', async () => {
@@ -87,6 +104,7 @@ test('signed-out My does not request a member identity or open the identity dial
   await p.load();
   p.openMembership();
   assert.equal(p.data.membership, null);
+  assert.equal(p.data.membershipSummary, '');
   assert.equal(p.data.membershipOpen, false);
   assert.deepEqual(calls, []);
 });
@@ -98,6 +116,7 @@ test('My ignores a membership response when the account changes during the reque
   const pending = p.load();
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(calls.some(call => call.p === '/me/membership'));
+  assert.equal(p.data.membershipSummary, '');
   session++;
   result.resolve(user);
   await pending;
@@ -124,17 +143,126 @@ test('a changed session cannot copy the previous ID, and hidden My discards late
     return result.promise;
   };
   const reload = p.load();
+  assert.equal(p.data.membershipSummary, '');
   await requestStarted.promise;
   assert.equal(p.data.membership, null);
   assert.equal(p.data.membershipOpen, false);
   p.onHide();
   result.resolve(nextUser);
   await reload;
+  assert.equal(p.data.membershipSummary, '');
   assert.equal(p.data.membership, null);
   assert.equal(p.data.membershipOpen, false);
   p.copyMemberId();
   assert.deepEqual(copied, []);
 });
+
+test('My retains only the verified summary on return and lets the open dialog retry failed details', async () => {
+  const p = await mineWithMembership();
+  p.openMembership();
+  p.onHide();
+  assert.equal(p.data.membershipSummary, '会员 · 银卡');
+  assert.equal(p.data.membership, null);
+  assert.equal(p.data.membershipIdentity, '');
+  assert.equal(p.data.membershipTier, '');
+  assert.equal(p.data.membershipOpen, false);
+
+  const profile = deferred(), details = deferred();
+  api.getCurrentUser = () => profile.promise;
+  respond = path => path === '/me/membership' ? details.promise : { ready: true };
+  const reloading = p.load();
+  assert.equal(p.data.loading, false);
+  assert.equal(p.data.membershipSummary, '会员 · 银卡');
+  p.openMembership();
+  assert.equal(p.data.membershipOpen, true);
+  const copied = [];
+  wx.setClipboardData = options => copied.push(options.data);
+  p.copyMemberId();
+  assert.deepEqual(copied, []);
+
+  profile.resolve({ id: user.id, nickname: '同一账号的新昵称', role: 'USER' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(p.data.membershipLoading, true);
+  assert.equal(p.data.membershipSummary, '会员 · 银卡');
+  details.reject(new api.ApiError('network unavailable', 503, 'UNAVAILABLE'));
+  await reloading;
+  assert.equal(p.data.membershipOpen, true);
+  assert.equal(p.data.membershipFailed, true);
+  assert.equal(p.data.membership, null);
+  assert.equal(p.data.membershipSummary, '会员 · 银卡');
+
+  const retry = deferred();
+  respond = () => retry.promise;
+  p.retryMembership();
+  assert.equal(p.data.membershipLoading, true);
+  assert.equal(p.data.membershipSummary, '会员 · 银卡');
+  retry.resolve({ ...user, customerType: 'LEADER' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(p.data.membershipFailed, false);
+  assert.equal(p.data.membershipOpen, true);
+  assert.equal(p.data.membershipSummary, '领队');
+  p.copyMemberId();
+  assert.deepEqual(copied, [user.id]);
+});
+
+test('My clears a cached summary when the current account cannot be confirmed', async () => {
+  const p = await mineWithMembership();
+  const profile = deferred();
+  api.getCurrentUser = () => profile.promise;
+  const reloading = p.load();
+  p.openMembership();
+  assert.equal(p.data.membershipOpen, true);
+  profile.reject(new Error('account unavailable'));
+  await reloading;
+  assert.equal(p.data.user, null);
+  assert.equal(p.data.membershipSummary, '');
+  assert.equal(p.data.membership, null);
+  assert.equal(p.data.membershipOpen, false);
+});
+
+test('My clears the previous summary on a different account ID within the same session and rejects mismatched details', async () => {
+  const p = await mineWithMembership();
+  const first = deferred();
+  respond = path => path === '/me/membership' ? first.promise : { ready: true };
+  const oldLoad = p.load();
+  await new Promise(resolve => setImmediate(resolve));
+  const nextUser = { ...user, id: 'different-user', role: 'USER' };
+  api.getCurrentUser = async () => nextUser;
+  const second = deferred();
+  respond = path => path === '/me/membership' ? second.promise : { ready: true };
+  const newLoad = p.load();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(p.data.user.id, nextUser.id);
+  assert.equal(p.data.membershipSummary, '');
+  assert.equal(p.data.membership, null);
+  first.resolve(silverMember);
+  await oldLoad;
+  assert.equal(p.data.membershipSummary, '');
+  second.resolve(silverMember);
+  await newLoad;
+  assert.equal(p.data.membershipFailed, true);
+  assert.equal(p.data.membershipSummary, '');
+  assert.equal(p.data.membership, null);
+});
+
+for (const [scenario, readMembership] of [
+  ['mismatched account', () => ({ ...silverMember, id: 'another-account' })],
+  ['forbidden access', () => { throw new api.ApiError('access denied', 403, 'FORBIDDEN'); }],
+]) {
+  test('My invalidates the cached label when membership returns ' + scenario, async () => {
+    const p = await mineWithMembership();
+    p.openMembership();
+    respond = async path => path === '/me/membership' ? readMembership() : { ready: true };
+    const reloading = p.load();
+    assert.equal(p.data.membershipOpen, false);
+    assert.equal(p.data.membership, null);
+    assert.equal(p.data.membershipSummary, '会员 · 银卡');
+    await reloading;
+    assert.equal(p.data.membershipSummary, '');
+    assert.equal(p.data.membershipFailed, true);
+    assert.equal(p.data.membership, null);
+  });
+}
 test('product detail shows independent member and original prices, latest quantity wins',async()=>{
   const p=page('product');p.data.id='gear';p.data.product={id:'gear',priceCents:1000,stock:100};
   respond=async()=>({productId:'gear',quantity:1,originalTotalCents:1000,totalCents:800,pricing:{originalPriceCents:1000,priceCents:800,tierName:'银卡'}});

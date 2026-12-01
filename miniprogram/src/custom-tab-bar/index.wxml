@@ -1,5 +1,24 @@
 <view class="tab-bar">
-  <view class="tab-row">
-    <button wx:for="{{items}}" wx:key="pagePath" class="tab-item {{selected === item.pagePath ? 'is-current' : ''}}" data-path="{{item.pagePath}}" bindtap="selectTab" hover-class="tab-item-pressed" aria-label="{{item.text}}{{selected === item.pagePath ? '，当前页面' : ''}}">{{item.text}}</button>
+  <view class="tab-row {{replayAlt ? 'replay-alt' : ''}}">
+    <button
+      wx:for="{{items}}"
+      wx:key="pagePath"
+      class="tab-item {{selected === item.pagePath ? 'is-current' : ''}}"
+      data-path="{{item.pagePath}}"
+      bindtap="selectTab"
+      hover-class="tab-item-pressed"
+      aria-label="{{item.text}}{{selected === item.pagePath ? '，当前页面' : ''}}"
+    >
+      <view class="tab-symbol" aria-hidden="{{true}}">
+        <view class="tab-icon-window">
+          <image class="tab-icon" src="{{item.icon}}" mode="aspectFit" aria-hidden="{{true}}" />
+          <view class="tab-motion tab-motion-{{item.motion}} {{readyIcons[item.motion] ? 'is-ready' : ''}}">
+            <image class="tab-frames" mode="scaleToFill" src="/assets/tab-motion/{{item.motion}}.png"
+              data-motion="{{item.motion}}" bindload="onFramesLoaded" aria-hidden="{{true}}" />
+          </view>
+        </view>
+      </view>
+      <text class="tab-label">{{item.text}}</text>
+    </button>
   </view>
 </view>

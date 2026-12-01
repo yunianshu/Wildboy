@@ -1,5 +1,6 @@
 import { displayAvatar } from "../../utils/display-profile";
 import {
+  ApiError,
   request,
   getCurrentUser,
   logout,
@@ -72,6 +73,7 @@ Page({
     epoch.invalidate();
     this.setData({
       ...emptyMembership,
+      membershipSummary: isSessionCurrent(this._viewSession) ? this.data.membershipSummary : "",
       loading: false,
       requiresConsent: false,
       legalStatusLoading: false,
@@ -97,6 +99,7 @@ Page({
     this._viewRequest = n;
     this.setData({
       ...emptyMembership,
+      membershipSummary: retain ? this.data.membershipSummary : "",
       ...(retain ? {} : { user: null, avatarUrl: "", activityUser: false }),
       error: "",
       loading: loggedIn && !retain,
@@ -112,6 +115,7 @@ Page({
       const user = await getCurrentUser();
       if (!this.isCurrentView(n, session)) return;
       this.setData({
+        ...(user.id === this.data.user?.id ? {} : emptyMembership),
         user,
         avatarUrl: displayAvatar(user),
         activityUser: isActivityUser(user),
@@ -119,7 +123,9 @@ Page({
       membershipStatus = this.loadMembership(n, session);
       if (user.role === "USER") legalStatus = this.loadLegalStatus(n, session);
     } catch (e) {
-      if (this.isCurrentView(n, session)) this.setData({ error: message(e), user: null });
+      if (this.isCurrentView(n, session)) {
+        this.setData({ ...emptyMembership, error: message(e), user: null, avatarUrl: "", activityUser: false });
+      }
     } finally {
       if (epoch.valid(n)) this.setData({ loading: false });
     }
@@ -144,8 +150,15 @@ Page({
         membershipTier: tier ? tier + (membership.tierEnabled ? "" : "（已停用）") : "未分配等级",
         membershipLoading: false,
       });
-    } catch {
-      if (this.isCurrentView(n, session)) this.setData({ ...emptyMembership, membershipFailed: true });
+    } catch (e) {
+      if (!this.isCurrentView(n, session)) return;
+      const temporary = !(e instanceof ApiError) || e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500;
+      this.setData({
+        ...emptyMembership,
+        membershipSummary: temporary ? this.data.membershipSummary : "",
+        membershipOpen: temporary && this.data.membershipOpen,
+        membershipFailed: true,
+      });
     }
   },
   retryMembership() {
@@ -154,7 +167,7 @@ Page({
     }
   },
   openMembership() {
-    if (this.isCurrentView(this._viewRequest, this._viewSession) && hasSession() && this.data.membership) {
+    if (this.isCurrentView(this._viewRequest, this._viewSession) && hasSession() && this.data.membershipSummary) {
       this.setData({ membershipOpen: true });
     }
   },

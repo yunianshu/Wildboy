@@ -17,11 +17,11 @@
               <text class="profile-name">{{user.nickname || '山野同行者'}}</text>
               <text wx:if="{{user.role === 'ADMIN'}}" class="profile-admin">管理员</text>
             </button>
-            <button wx:if="{{membership}}" class="identity-action" bindtap="openMembership" hover-class="tap-pressed" aria-label="查看会员身份，{{membershipSummary}}">
+            <button wx:if="{{membershipSummary}}" class="identity-action" bindtap="openMembership" hover-class="tap-pressed" aria-label="查看会员身份，{{membershipSummary}}">
               <view class="identity-chip"><text>{{membershipSummary}}</text><image class="identity-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
             </button>
             <button wx:elif="{{membershipFailed}}" class="identity-action" bindtap="retryMembership" hover-class="tap-pressed">身份加载失败，重试</button>
-            <text wx:elif="{{membershipLoading}}" class="identity-pending">正在读取身份…</text>
+            <text wx:else class="identity-pending">正在读取身份…</text>
           </block>
           <view wx:else class="profile-name" bindtap="displayProfile">一起走进山野</view>
         </view>
@@ -61,11 +61,13 @@
     </view>
   </view>
 </view>
-<ui-dialog wx:if="{{membershipOpen && membership}}" title="会员身份" bindclose="closeMembership" fit-content="{{true}}">
-  <view class="identity-details">
+<ui-dialog wx:if="{{membershipOpen}}" title="会员身份" bindclose="closeMembership" fit-content="{{true}}">
+  <view wx:if="{{membership}}" class="identity-details">
     <view class="identity-field"><text class="identity-label">当前身份</text><text>{{membershipIdentity}}</text></view>
     <view wx:if="{{membership.customerType === 'MEMBER'}}" class="identity-field"><text class="identity-label">会员等级</text><text>{{membershipTier}}</text></view>
     <view class="identity-field"><text class="identity-label">用户编号</text><text user-select="{{true}}">{{membership.id}}</text></view>
   </view>
-  <view slot="footer" class="dialog-actions"><button class="secondary" bindtap="copyMemberId">复制用户编号</button></view>
+  <button wx:elif="{{membershipFailed}}" class="secondary" bindtap="retryMembership">身份加载失败，重试</button>
+  <text wx:else class="identity-pending">正在读取身份…</text>
+  <view wx:if="{{membership}}" slot="footer" class="dialog-actions"><button class="secondary" bindtap="copyMemberId">复制用户编号</button></view>
 </ui-dialog>

@@ -1,18 +1,21 @@
 export const TAB_ITEMS = [
-  { pagePath: "pages/home/index", text: "探索" },
-  { pagePath: "pages/activities/index", text: "活动" },
-  { pagePath: "pages/shop/index", text: "商城" },
-  { pagePath: "pages/mine/index", text: "我的" },
+  { pagePath: "pages/home/index", text: "探索", icon: "/assets/icons/mountain.svg", motion: "explore" },
+  { pagePath: "pages/activities/index", text: "活动", icon: "/assets/icons/activity.svg", motion: "activities" },
+  { pagePath: "pages/shop/index", text: "商城", icon: "/assets/icons/bag.svg", motion: "shop" },
+  { pagePath: "pages/mine/index", text: "我的", icon: "/assets/icons/user.svg", motion: "mine" },
 ];
 
+type TabBar = { setData(update: { selected: string; replayAlt: boolean }): void };
 type TabPage = {
   route?: string;
-  getTabBar?: () => { setData(update: { selected: string }): void } | undefined;
+  getTabBar?: () => TabBar | undefined;
 };
 
 type SwitchRequest = { from: string; target: string };
 let pending: SwitchRequest | undefined;
 let arrival: SwitchRequest | undefined;
+let lastVisibleTab = "";
+const replayByTab = new Map<string, boolean>();
 
 function tabRoute(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -27,7 +30,7 @@ function visiblePage(): TabPage | undefined {
 }
 
 /** Each native Tab owns a different component; select from the visible route only. */
-export function syncTabBar(page?: TabPage): string {
+export function syncTabBar(page?: TabPage, attachedBar?: TabBar): string {
   const active = visiblePage();
   const route = tabRoute((active || page)?.route);
   if (route && arrival && route !== arrival.from && route !== arrival.target)
@@ -35,9 +38,16 @@ export function syncTabBar(page?: TabPage): string {
   if (!route) return "";
   // A page becoming visible settles the previous navigation even if its callback is late.
   if (pending && route !== pending.from) pending = undefined;
+  // A cached WebView may never paint its hidden state. Change the animation
+  // name on each actual return, once across all of that visit's lifecycle hooks.
+  if (route !== lastVisibleTab) {
+    lastVisibleTab = route;
+    replayByTab.set(route, !replayByTab.get(route));
+  }
   const owner = active || page;
   try {
-    owner?.getTabBar?.()?.setData({ selected: route });
+    const bar = owner?.getTabBar?.() || attachedBar;
+    bar?.setData({ selected: route, replayAlt: replayByTab.get(route) === true });
   } catch (_) {
     // attached/pageLifetimes.show retries if the page component is not mounted yet.
   }
