@@ -247,7 +247,13 @@ const actionButton = computed(() => {
         </div>
       </section>
 
-      <section class="mp-section">
+      <section v-if="activity.description?.trim()" class="mp-section">
+        <div class="mp-section-bar">线路介绍</div>
+        <div class="mp-section-body">
+          <p class="mp-body-copy">{{ activity.description }}</p>
+        </div>
+      </section>
+      <section v-if="contentLoading || renderedMarkdown || contentError" class="mp-section">
         <div class="mp-section-bar">活动详情</div>
         <div class="mp-section-body">
           <p v-if="contentLoading" class="mp-muted">正在加载图文详情…</p>
@@ -256,9 +262,6 @@ const actionButton = computed(() => {
             class="mp-markdown"
             v-html="renderedMarkdown"
           ></div>
-          <p v-else class="mp-body-copy">
-            {{ activity.description || "暂未填写活动详情说明" }}
-          </p>
           <p v-if="contentError" class="mp-content-error">
             {{ contentError }}
             <button

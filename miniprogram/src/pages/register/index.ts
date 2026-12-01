@@ -21,7 +21,7 @@ import {
 } from "../../utils/models";
 import {
   activityView,
-  boardingAddress,
+  boardingChoiceLabel,
   message,
   safeId,
   validateParticipants,
@@ -184,7 +184,7 @@ Page({
       };
       this.setData({
         activity: activityView(a),
-        boardingChoices: stops.length ? ["请选择上车地点", ...stops.map((name) => boardingAddress(a, name))] : [],
+        boardingChoices: stops.length ? ["请选择上车地点", ...stops.map((name) => boardingChoiceLabel(a, name))] : [],
         participants: this.data.participants.map(restoreChoice),
         participantDraft: restoreChoice(this.data.participantDraft),
       });

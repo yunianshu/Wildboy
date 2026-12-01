@@ -43,7 +43,7 @@ export function validateActivity(input: ActivityInput, registered = 0, requireSc
   if (!input.summary.trim() || input.summary.length > 300)
     errors.summary = "请输入不超过 300 字的活动摘要";
   if (!input.description.trim() || input.description.length > 20000)
-    errors.description = "请输入完整活动说明（不超过 20,000 字）";
+    errors.description = "请输入完整线路介绍（不超过 20,000 字）";
   if (input.location.length > 200) errors.location = "目的地最多 200 字";
   if (input.meetingPoint.length > 200) errors.meetingPoint = "集合地点最多 200 字";
   const boardingPoints = input.boardingPoints ?? [];

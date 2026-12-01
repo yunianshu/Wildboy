@@ -1017,7 +1017,7 @@ useForegroundRefresh(() => {
                     <small>{{
                       identityLocked
                         ? "已有名额占用，设置已锁定。"
-                        : "仅在活动确有需要时开启，并在活动说明中告知用途。"
+                        : "仅在活动确有需要时开启，并在线路介绍中告知用途。"
                     }}</small>
                   </span>
                 </label>
@@ -1397,12 +1397,12 @@ useForegroundRefresh(() => {
               <div class="section-title">
                 <div>
                   <h2>活动详情</h2>
-                  <p>纯文本活动说明；图片和表格请使用图文详情。</p>
+                  <p>线路介绍会在小程序单独显示；图片和表格请使用图文详情。</p>
                 </div>
               </div>
               <fieldset :disabled="saving || readonly">
                 <label
-                  >活动说明（纯文本） <span class="required-mark">*</span
+                  >线路介绍（纯文本） <span class="required-mark">*</span
                   ><textarea
                     v-model="fields.description"
                     rows="10"

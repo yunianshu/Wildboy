@@ -145,6 +145,10 @@ export function message(error: unknown): string {
 export function boardingAddress(a: Activity, name: string) {
   return a.navigationPoints?.find((p) => p.kind === "BOARDING" && p.label === name)?.address?.trim() || name;
 }
+export function boardingChoiceLabel(a: Activity, name: string) {
+  const point = a.navigationPoints?.find((p) => p.kind === "BOARDING" && p.label === name);
+  return point?.displayName?.trim() || point?.address?.trim() || name;
+}
 export function activityView(a: Activity) {
   const meetingPoint = a.meetingPoint === "示例集合点"
     ? a.navigationPoints?.find((p) => p.kind === "MEETING" && p.address?.trim() && p.address.trim() !== a.meetingPoint)?.address.trim() || ""

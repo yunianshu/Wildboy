@@ -101,7 +101,8 @@ describe("ActivityDetailPreview & ProductDetailPreview", () => {
     expect(wrapper.text()).toContain("共 24 位，已占 6 位");
     expect(wrapper.text()).toContain("打开地图导航");
     expect(wrapper.html()).toContain("<h3>第一天</h3>");
-    expect(wrapper.text()).not.toContain("兜底纯文本说明");
+    expect(wrapper.text()).toContain("线路介绍");
+    expect(wrapper.text()).toContain("兜底纯文本说明");
     expect(wrapper.text()).toContain("立即报名");
 
     expect(wrapper.text()).toContain("集合位置");
@@ -110,8 +111,10 @@ describe("ActivityDetailPreview & ProductDetailPreview", () => {
     expect(wrapper.text()).not.toContain("体育馆北门");
     await wrapper.setProps({ activity: {
       ...wrapper.props("activity"), startAt: "", endAt: "", registrationDeadline: "",
-      location: "", meetingPoint: "", capacity: 0, priceCents: 0,
+      location: "", meetingPoint: "", capacity: 0, priceCents: 0, description: " ",
     } });
+    expect(wrapper.text()).not.toContain("线路介绍");
+    expect(wrapper.html()).toContain("<h3>第一天</h3>");
     expect(wrapper.get(".mp-meta").text()).not.toContain("出发");
     expect(wrapper.findAll(".mp-fact-label").map((row) => row.text())).toEqual(["标准费用"]);
     expect(wrapper.text()).toContain("免费参与");

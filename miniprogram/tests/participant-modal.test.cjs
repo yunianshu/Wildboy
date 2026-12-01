@@ -82,12 +82,14 @@ test("each participant selects their own boarding stop", () => {
   const p = page(true);
   p.data.activity.boardingPoints = ["North gate", "South gate"];
   p.data.activity.navigationPoints = [
-    { kind: "BOARDING", label: "North gate", address: "North road 15" },
-    { kind: "BOARDING", label: "South gate", address: "South road 32" },
+    { kind: "BOARDING", label: "North gate", address: "North road 15", displayName: " 北门集合点 " },
+    { kind: "BOARDING", label: "South gate", address: "South road 32", displayName: " " },
   ];
-  const { boardingAddress } = require("../dist/utils/domain.js");
-  p.data.boardingChoices = ["请选择上车地点", ...p.data.activity.boardingPoints.map(name => boardingAddress(p.data.activity, name))];
-  assert.deepEqual(p.data.boardingChoices.slice(1), ["North road 15", "South road 32"]);
+  const { boardingAddress, boardingChoiceLabel } = require("../dist/utils/domain.js");
+  p.data.boardingChoices = ["请选择上车地点", ...p.data.activity.boardingPoints.map(name => boardingChoiceLabel(p.data.activity, name))];
+  assert.deepEqual(p.data.boardingChoices.slice(1), ["北门集合点", "South road 32"]);
+  assert.equal(boardingAddress(p.data.activity, "North gate"), "North road 15");
+  assert.equal(boardingChoiceLabel(p.data.activity, "旧上车点"), "旧上车点");
   const choose = (value, index) =>
     p.chooseBoardingPoint({ currentTarget: { dataset: { index } }, detail: { value } });
   choose("1", 0);
@@ -133,4 +135,34 @@ test("markup connects the bottom sheet buttons and uses isolated draft inputs", 
   assert.match(html, /participantDraft\.participantName/);
   assert.match(html, /participantDraft\.phone/);
   assert.match(html, /bindinput="inputParticipantDraft"/);
+});
+
+test("registration loads the configured display name without changing the boarding key", async (t) => {
+  const api = require("../dist/utils/api.js");
+  const legal = require("../dist/utils/legal.js");
+  const p = page();
+  p.data.id = "activity-1";
+  t.mock.method(api, "request", async (endpoint) => {
+    assert.equal(endpoint, "/activities/activity-1");
+    return {
+      id: "activity-1", priceCents: 0, status: "PUBLISHED",
+      capacity: 10, registeredCount: 0,
+      boardingPoints: ["stable-stop-key"],
+      navigationPoints: [
+        { kind: "BOARDING", label: "stable-stop-key", address: "101路、102路等线路", displayName: "科技园公交站" },
+      ],
+    };
+  });
+  t.mock.method(legal, "currentLegal", async () => null);
+  await p.load();
+  assert.deepEqual(p.data.boardingChoices, ["请选择上车地点", "科技园公交站"]);
+  p.chooseBoardingPoint({ currentTarget: { dataset: { index: 0 } }, detail: { value: "1" } });
+  assert.equal(p.data.participants[0].boardingPoint, "stable-stop-key");
+});
+
+test("activity detail keeps the route introduction independent from rich content", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../dist/pages/detail/index.wxml"), "utf8");
+  assert.match(html, /<view wx:if="{{activity.description}}" class="article-section">[\s\S]*?线路介绍[\s\S]*?<text class="section-body signup-copy">{{activity.description}}<\/text>/);
+  assert.match(html, /<view wx:if="{{contentBlocks.length \|\| contentError}}" class="article-section">[\s\S]*?<content-view wx:if="{{contentBlocks.length}}"/);
+  assert.doesNotMatch(html, /<text wx:else[^>]*>{{activity.description}}/);
 });

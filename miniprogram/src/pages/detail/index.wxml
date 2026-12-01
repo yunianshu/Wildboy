@@ -58,9 +58,16 @@
       </view>
     </view>
 
-    <view class="article-section">
+    <view wx:if="{{activity.description}}" class="article-section">
+      <view class="section-bar">线路介绍</view>
+      <text class="section-body signup-copy">{{activity.description}}</text>
+    </view>
+    <view wx:if="{{contentBlocks.length || contentError}}" class="article-section">
       <view class="section-bar">活动详情</view>
-      <view class="section-body"><content-view wx:if="{{contentBlocks.length}}" blocks="{{contentBlocks}}" preview-images="{{true}}" activity-layout="{{true}}"/><text wx:else class="body-copy">{{activity.description}}</text><view wx:if="{{contentError}}" class="muted" bindtap="loadRichContent">{{contentError}} · 重试</view></view>
+      <view class="section-body">
+        <content-view wx:if="{{contentBlocks.length}}" blocks="{{contentBlocks}}" preview-images="{{true}}" activity-layout="{{true}}"/>
+        <view wx:if="{{contentError}}" class="muted" bindtap="loadRichContent">{{contentError}} · 重试</view>
+      </view>
     </view>
     <view class="article-section" wx:if="{{registration && registration.status === 'CONFIRMED'}}">
       <view class="section-bar">我的报名</view>
