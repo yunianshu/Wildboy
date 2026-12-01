@@ -109,6 +109,24 @@ async function main() {
       await page.keyboard.press("Escape");
       await picker.waitFor({ state: "hidden" });
       assert.equal(await page.locator(".cover-preview").getAttribute("src"), "/assets/cover.png");
+      await editNav.getByRole("button", { name: "活动详情", exact: true }).click();
+      const gear = page.getByRole("region", { name: "建议装备", exact: true });
+      await gear.scrollIntoViewIfNeeded();
+      const gearBox = await gear.boundingBox();
+      const fieldsetBox = await page.locator("#activity-section-detail fieldset").boundingBox();
+      assert.ok(gearBox.width > fieldsetBox.width * .95, "gear section should span the entire editor");
+      assert.equal(await gear.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+      const copyBox = await gear.locator(".activity-gear-copy").boundingBox();
+      const buttonsBox = await gear.locator(".image-upload").boundingBox();
+      if (width === 1440) assert.ok(buttonsBox.x >= copyBox.x + copyBox.width);
+      else assert.ok(buttonsBox.y >= copyBox.y + copyBox.height);
+      if (screenshotDir) await gear.screenshot({ path: path.join(screenshotDir, "gear-empty-" + width + ".png") });
+      await gear.locator("input[type=file]").setInputFiles(files(["gear-a.png", "gear-b.png"]));
+      await gear.locator('img[src="/assets/gear-b.png"]').waitFor();
+      await gear.getByRole("button", { name: "下移", exact: true }).first().click();
+      assert.deepEqual(await gear.locator("img").evaluateAll(images => images.map(i => i.getAttribute("src"))),
+        ["/assets/gear-b.png", "/assets/gear-a.png"]);
+      if (screenshotDir) await gear.screenshot({ path: path.join(screenshotDir, "gear-populated-" + width + ".png") });
       await page.getByRole("button", { name: "图文详情", exact: true }).click();
       const card = page.locator(".activity-rich-card");
       await card.locator('[data-vditor-ready="1"]').waitFor();
@@ -138,7 +156,7 @@ async function main() {
       const saveBar = page.locator(".activity-savebar");
       await saveBar.getByRole("button", { name: "保存图文", exact: true }).click();
       await saveBar.getByText(/图文已保存/).waitFor();
-      assert.deepEqual(uploads, ["ga.png","gb.png","library-a.png","library-b.png","first.png","bad.png","last.png",
+      assert.deepEqual(uploads, ["ga.png","gb.png","library-a.png","library-b.png","gear-a.png","gear-b.png","first.png","bad.png","last.png",
         "toolbar-a.png","toolbar-b.png","drop-a.png","drop-b.png"]);
       for (const [first, last] of [["first.png","last.png"],["toolbar-a.png","toolbar-b.png"],["drop-a.png","drop-b.png"]]) {
         assert.ok(writes[0].markdown.includes(first));

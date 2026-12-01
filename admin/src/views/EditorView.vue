@@ -1631,11 +1631,11 @@ useForegroundRefresh(() => {
                     errors.routeDetails
                   }}</small>
                 </section>
-                <section class="activity-gallery" aria-label="建议装备">
-                  <div class="activity-gallery-head">
-                    <div>
+                <section class="route-editor-group activity-gear" aria-label="建议装备">
+                  <div class="activity-gear-head">
+                    <div class="activity-gear-copy">
                       <h3>建议装备 <small>{{ fields.recommendedGearUrls.length }} / {{ gearImageLimit }}</small></h3>
-                      <p class="media-hint">选填，可批量上传。未设置图片时，小程序不显示此区块。</p>
+                      <p class="media-hint">可批量添加图片。留空时，小程序不显示。</p>
                     </div>
                     <ImageUpload
                       v-if="fields.recommendedGearUrls.length < gearImageLimit || gearUploading"
@@ -2434,6 +2434,34 @@ useForegroundRefresh(() => {
 .route-editor-group { display: grid; gap: 10px; padding-block: 14px; border-top: 1px solid var(--rf-line, #e2e9e1); }
 .route-editor-group h3 { margin: 0; font-size: 16px; }
 .route-editor-group h3 small { margin-left: 6px; font-size: 12px; font-weight: 400; }
+.activity-gear,
+.activity-gear-head,
+.activity-gear-copy {
+  min-width: 0;
+}
+.activity-gear-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.activity-gear-copy {
+  flex: 1 1 230px;
+}
+.activity-gear-copy h3 small {
+  color: var(--rf-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.activity-gear-head :deep(.image-upload) {
+  max-width: 100%;
+}
+.activity-gear .gallery-item img {
+  display: block;
+  object-fit: contain;
+  background: var(--rf-surface-subtle);
+}
 .route-rating-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 202px), 1fr)); gap: 12px 20px; }
 .route-rating-control { min-width: 0; }
 .route-rating-label { display: flex; align-items: baseline; gap: 8px; }
