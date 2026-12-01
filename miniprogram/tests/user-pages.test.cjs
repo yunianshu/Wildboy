@@ -1,7 +1,7 @@
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const api = require("../dist/utils/api.js");
-let definition, navigations, calls, signedIn, role, response;
+let definition, navigations, calls, signedIn, role, response, session;
 const legal = {
   ready: true,
   privacy: {
@@ -84,6 +84,7 @@ beforeEach(() => {
   navigations = [];
   calls = [];
   signedIn = true;
+  session = 1;
   role = "USER";
   response = async () => ({ items: [], page: 0, total: 0, hasMore: false });
   api.request = async (path, method, data) => {
@@ -92,8 +93,8 @@ beforeEach(() => {
     return response(path, method, data);
   };
   api.hasSession = () => signedIn;
-  api.sessionVersion = () => 1;
-  api.isSessionCurrent = () => true;
+  api.sessionVersion = () => session;
+  api.isSessionCurrent = (version) => version === session;
   api.getCurrentUser = async () => ({ id: "u", nickname: "微信用户", role });
   api.login = async () => {
     signedIn = true;
@@ -204,6 +205,82 @@ test("detail will not start a new registration during the existing registration 
   await pending;
   assert.equal(p.data.registrationSyncing, false);
   assert.equal(p.data.registration.id, registration.id);
+  assert.deepEqual(Object.keys(p.data.registration.participants[0]), ["id", "participantName"]);
+});
+
+test("returning from a native map keeps the paid signup button steady during refresh", async (t) => {
+  const p = page("detail");
+  const point = { label: "集合点", address: "测试地址", latitude: 24.48, longitude: 118.08 };
+  t.mock.method(p, "setData");
+  global.wx.openLocation = t.mock.fn(() => p.onHide());
+  t.after(() => { delete global.wx.openLocation; });
+  const paid = { ...activity, priceCents: 8800, navigationPoints: [{ ...point, kind: "MEETING", id: "pin" }] };
+  let resolveOrders;
+  response = async (path) => {
+    if (path === "/activities/" + activity.id) return paid;
+    if (path.startsWith("/me/activity-orders")) return new Promise(resolve => { resolveOrders = resolve; });
+    return { items: [], blocks: [] };
+  };
+  const emptyOrders = { items: [] };
+  p.onLoad({ id: activity.id });
+  p.onShow();
+  await waitForActivitySearch();
+  assert.equal(p.data.showSignupLoading, true);
+  resolveOrders(emptyOrders);
+  await waitForActivitySearch();
+  assert.equal(p.data.activity.label, "报名并确认费用");
+  assert.equal(p.data.showSignupLoading, false);
+  const before = p.setData.mock.callCount();
+  p.openAllNavPicker();
+  assert.equal(wx.openLocation.mock.calls[0].arguments[0].latitude, point.latitude);
+  p.onShow();
+  await waitForActivitySearch();
+  assert.equal(p.data.activity.label, "报名并确认费用");
+  assert.equal(p.data.registrationSyncing, true);
+  p.register();
+  assert.deepEqual(navigations, []);
+  resolveOrders(emptyOrders);
+  await waitForActivitySearch();
+  const updates = p.setData.mock.calls.slice(before).map(call => call.arguments[0]);
+  assert.ok(updates.every(update => !("pageMotionClass" in update) && update.showSignupLoading !== true));
+  p.register();
+  assert.deepEqual(navigations, ["/pages/register/index?id=activity-1"]);
+  assert.equal(calls.filter(call => call.path.startsWith("/me/activity-orders")).length, 2);
+});
+
+test("a returning detail refresh picks up a new order and hides it when the account changes", async () => {
+  const p = page("detail");
+  const paid = { ...activity, priceCents: 8800 };
+  const order = { id: "order-1", activityId: activity.id, status: "PENDING_PAYMENT" };
+  let results = { items: [] };
+  response = async path => path.startsWith("/me/activity-orders") ? results :
+    path === "/activities/" + activity.id ? paid : { items: [], blocks: [] };
+  p.onLoad({ id: activity.id });
+  await p.load();
+  results = { items: [order] };
+  p.onHide();
+  await p.load();
+  assert.equal(p.data.activeOrder.id, order.id);
+  let resolveOrders;
+  results = new Promise(resolve => { resolveOrders = resolve; });
+  p.onHide();
+  const pending = p.load();
+  await waitForActivitySearch();
+  assert.equal(p.data.activeOrder.id, order.id);
+  assert.equal(p.data.showSignupLoading, false);
+  p.activityOrders();
+  assert.deepEqual(navigations, []);
+  session++;
+  const nextAccount = p.load();
+  assert.equal(p.data.activeOrder, null);
+  assert.equal(p.data.showSignupLoading, true);
+  results = { items: [] };
+  await nextAccount;
+  // The older refresh must not put the previous account's order back.
+  resolveOrders({ items: [order] });
+  await pending;
+  assert.equal(p.data.activeOrder, null);
+  assert.equal(p.data.showSignupLoading, false);
 });
 test("My failed account load cannot retain identity", async () => {
   role = "USER";

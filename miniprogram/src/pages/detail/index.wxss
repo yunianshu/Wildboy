@@ -4,7 +4,7 @@
 .article-page { padding-bottom: calc(110px + env(safe-area-inset-bottom)); background: var(--rf-bg); }
 /* Native navigation stays above this cover; do not position into its capsule area. */
 .article-cover-wrap { position: relative; }
-.article-cover { width: 100%; height: 46vw; max-height: 240px; background: var(--rf-soft); }
+.article-cover { display: block; width: 100%; background: var(--rf-soft); }
 .article-head { padding: 18px 16px 0; background: var(--rf-surface); }
 .article-title { color: var(--rf-ink); font-size: 24px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 .article-meta { margin-top: 8px; color: var(--rf-muted); font-size: 12px; line-height: 1.6; }

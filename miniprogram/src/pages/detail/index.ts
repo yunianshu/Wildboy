@@ -64,6 +64,10 @@ type AttendeeChip = {
   partySize: number;
 };
 
+type SignupSummary = Pick<Registration, "id" | "status"> & {
+  participants: Pick<Registration["participants"][number], "id" | "participantName">[];
+};
+
 const kindTextMap: Record<NavDisplayItem["kind"], string> = {
   DESTINATION: "目的地",
   MEETING: "集合点",
@@ -114,6 +118,8 @@ Page({
   _contentGeneration: 0,
   _navMeasurement: 0,
   _attendeeGeneration: 0,
+  _hasEntered: false,
+  _verifiedSignupSession: undefined as number | undefined,
   data: {
     pageMotionClass: "",
     id: "",
@@ -132,13 +138,14 @@ Page({
     visibleAttendees: [] as AttendeeChip[],
     attendeeTotalParticipants: 0,
     attendeesExpanded: false,
-    registration: null as Registration | null,
-    activeOrder: null as ActivityOrder | null,
+    registration: null as SignupSummary | null,
+    activeOrder: null as Pick<ActivityOrder, "id"> | null,
     activeOrderText: "",
     loading: true,
     error: "",
     registrationError: "",
     registrationSyncing: false,
+    showSignupLoading: false,
     departureTime: "",
     deadline: "",
     cancelling: false,
@@ -149,7 +156,11 @@ Page({
     if (!id) this.setData({ loading: false, error: "活动链接无效" });
   },
   onShow() {
-    enterPage(this);
+    // Native map/photo/checkout return already animates the page transition.
+    if (!this._hasEntered) {
+      this._hasEntered = true;
+      enterPage(this);
+    }
     if (this.data.id) {
       void this.load();
       void this.loadAttendees();
@@ -160,12 +171,8 @@ Page({
     epoch.invalidate();
     this._attendeeGeneration++;
     this.setData({
-      registration: null,
-      activeOrder: null,
-      activeOrderText: "",
       cancelling: false,
       navPickerOpen: false,
-      registrationSyncing: false,
     });
   },
   onUnload() {
@@ -184,15 +191,27 @@ Page({
   },
   async load() {
     const n = epoch.next();
+    const signedIn = hasSession();
+    const session = sessionVersion();
+    // Keep the rendered CTA stable while revalidating the same account.
+    const keepSignup = signedIn && this._verifiedSignupSession === session;
     this.setData({
       loading: !this.data.activity,
-      registrationSyncing: hasSession(),
+      registrationSyncing: signedIn,
+      showSignupLoading: signedIn && !keepSignup,
       error: "",
-      registrationError: "",
-      registration: null,
-      activeOrder: null,
-      activeOrderText: "",
+      ...(keepSignup ? {} : {
+        registrationError: "",
+        registration: null,
+        activeOrder: null,
+        activeOrderText: "",
+      }),
     });
+    if (!keepSignup) this._verifiedSignupSession = undefined;
+    let registration: SignupSummary | null = null;
+    let activeOrder: ActivityOrder | null = null;
+    let registrationError = "";
+    let signupVerified = false;
     try {
       const a = await request<Activity>(`/activities/${this.data.id}`);
       if (!epoch.valid(n)) return;
@@ -212,15 +231,13 @@ Page({
         departureTime,
         deadline,
       });
-      if (hasSession()) {
-        const session = sessionVersion();
+      if (signedIn && isSessionCurrent(session)) {
         try {
           if (a.priceCents > 0) {
             const orders = await request<PageResult<ActivityOrder>>(
               `/me/activity-orders?page=0&size=20&activityId=${a.id}`,
             );
-            if (!epoch.valid(n) || !isSessionCurrent(session)) return;
-            const activeOrder = orders.items.find(
+            activeOrder = orders.items.find(
               (order) =>
                 order.activityId === a.id &&
                 safeId(order.id) &&
@@ -230,27 +247,40 @@ Page({
                   "CONFIRMED_FREE",
                   "REFUND_PENDING",
                 ].includes(order.status),
-            );
-            if (activeOrder)
-              this.setData({
-                activeOrder,
-                activeOrderText: activityOrderStatus(activeOrder.status),
-              });
+            ) || null;
           } else if (a.priceCents === 0) {
-            const registration = await request<Registration | null>(
+            const result = await request<Registration | null>(
               `/activities/${a.id}/registrations/me`,
             );
-            if (epoch.valid(n) && isSessionCurrent(session))
-              this.setData({ registration });
+            if (result) {
+              registration = {
+                id: result.id,
+                status: result.status,
+                participants: result.participants.map(({ id, participantName }) => ({ id, participantName })),
+              };
+            }
           }
+          signupVerified = true;
         } catch (e) {
-          if (epoch.valid(n)) this.setData({ registrationError: message(e) });
+          registrationError = message(e);
         }
       }
     } catch (e) {
       if (epoch.valid(n)) this.setData({ error: message(e) });
     } finally {
-      if (epoch.valid(n)) this.setData({ loading: false, registrationSyncing: false });
+      if (epoch.valid(n)) {
+        const currentSession = isSessionCurrent(session);
+        this._verifiedSignupSession = currentSession && signupVerified ? session : undefined;
+        this.setData({
+          loading: false,
+          registrationSyncing: false,
+          showSignupLoading: false,
+          registration: currentSession ? registration : null,
+          activeOrder: currentSession && activeOrder ? { id: activeOrder.id } : null,
+          activeOrderText: currentSession && activeOrder ? activityOrderStatus(activeOrder.status) : "",
+          registrationError: currentSession ? registrationError : hasSession() ? "登录状态已变化，请重试" : "",
+        });
+      }
     }
   },
   async loadAttendees() {
@@ -415,7 +445,7 @@ Page({
     void this.loadAttendees();
   },
   activityOrders() {
-    if (!this.data.activity?.priceCents || !this.data.id) return;
+    if (this.data.registrationSyncing || !this.data.activity?.priceCents || !this.data.id) return;
     const orderId = safeId(this.data.activeOrder?.id);
     wx.navigateTo({
       url: `/pages/activity-orders/index?activityId=${this.data.id}${orderId ? "&id=" + orderId : ""}`,
@@ -430,6 +460,7 @@ Page({
   async cancel() {
     if (
       this.data.cancelling ||
+      this.data.registrationSyncing ||
       this.data.loading ||
       !this.data.activity?.canCancel
     )

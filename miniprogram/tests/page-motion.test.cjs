@@ -21,7 +21,11 @@ test("every native page shares the arrival helper without replacing navigation s
     const markup = fs.readFileSync(path.join(root, route + ".wxml"), "utf8");
     assert.match(source, /import\s*{\s*enterPage\s*}\s*from\s*["']\.\.\/\.\.\/utils\/page-motion["']/);
     assert.match(source, /pageMotionClass:\s*["']["']/);
-    assert.match(source, /onShow\(\)\s*{\s*enterPage\(this\);/);
+    if (route === "pages/detail/index") {
+      assert.match(source, /onShow\(\)\s*{\s*(?:\/\/[^\n]*\n\s*)?if \(!this\._hasEntered\)\s*{\s*this\._hasEntered = true;\s*enterPage\(this\);/);
+    } else {
+      assert.match(source, /onShow\(\)\s*{\s*enterPage\(this\);/);
+    }
     assert.equal((source.match(/enterPage\(this\)/g) || []).length, 1, route);
     const motionRoot = tabs.has(route)
       ? markup.match(/^\s*<view\b[^>]*\btab-page-viewport\b[^>]*>\s*(<view\b[^>]*>)/)?.[1]
