@@ -469,7 +469,7 @@ describe("editor workflow", () => {
       identityRequired: false,
       version: 2,
     });
-    expect(wrapper.get('[role="status"]').text()).toBe("活动修改已保存。");
+    expect(wrapper.get('.activity-success-toast[role="status"]').text()).toBe("活动修改已保存。");
     wrapper.unmount();
   });
 
@@ -999,7 +999,7 @@ describe("editor workflow", () => {
       endAt: started.endAt,
       version: 2,
     });
-    expect(wrapper.get('[role="status"]').text()).toBe("活动修改已保存。");
+    expect(wrapper.get('.activity-success-toast[role="status"]').text()).toBe("活动修改已保存。");
     wrapper.unmount();
   });
   it("saves a draft price separately, retains main DTO free-only and never publishes implicitly", async () => {

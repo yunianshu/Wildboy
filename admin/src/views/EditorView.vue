@@ -108,6 +108,11 @@ const route = useRoute(),
   uncertainCreate = ref(false),
   identityLockedByServer = ref(false),
   dialog = ref<"publish" | "cancel" | null>(null);
+watch(success, (value, _previous, onCleanup) => {
+  if (!value) return;
+  const timer = setTimeout(() => (success.value = ""), 3500);
+  onCleanup(() => clearTimeout(timer));
+});
 watch(id, () => {
   editSection.value = "basic";
   contentVisible.value = false;
@@ -919,9 +924,17 @@ useForegroundRefresh(() => {
           <button type="button" class="secondary" @click="closeEditor">
             <AppIcon name="back" :size="16" />返回活动
           </button>
+          <button
+            v-if="!loading && current?.status === 'PUBLISHED'"
+            type="button"
+            class="danger-outline activity-cancel-action"
+            :disabled="saving || conflict"
+            @click="requestAction('cancel')"
+          >
+            取消活动
+          </button>
         </div>
       </header>
-      <p v-if="success" role="status" class="success-box">{{ success }}</p>
       <p
         v-if="error"
         ref="editorError"
@@ -1696,19 +1709,29 @@ useForegroundRefresh(() => {
                     }}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  class="secondary"
-                  :disabled="
-                    saving ||
-                    readonly ||
-                    !contentEditor?.ready ||
-                    contentEditor.busy
-                  "
-                  @click="contentEditor?.openWechatPaste()"
-                >
-                  <AppIcon name="document" :size="16" />粘贴公众号
-                </button>
+                <div class="activity-rich-actions">
+                  <button
+                    type="button"
+                    class="secondary"
+                    :disabled="!contentEditor?.canUploadImage"
+                    @click="contentEditor?.openImagePicker()"
+                  >
+                    <AppIcon name="upload" :size="16" />上传图片（可多选）
+                  </button>
+                  <button
+                    type="button"
+                    class="secondary"
+                    :disabled="
+                      saving ||
+                      readonly ||
+                      !contentEditor?.ready ||
+                      contentEditor.busy
+                    "
+                    @click="contentEditor?.openWechatPaste()"
+                  >
+                    <AppIcon name="document" :size="16" />粘贴公众号
+                  </button>
+                </div>
               </header>
               <MarkdownEditor
                 media-category="ACTIVITY"
@@ -1721,6 +1744,8 @@ useForegroundRefresh(() => {
                 "
                 :disabled="saving || readonly"
                 :components="false"
+                external-image-upload
+                plain-content-focus
                 :height="620"
                 placeholder="输入行程、路线和注意事项，可直接粘贴图片…"
                 managed-navigation
@@ -1808,33 +1833,17 @@ useForegroundRefresh(() => {
           </template>
         </footer>
         <div
-          v-if="
-            current &&
-            (current.status === 'PUBLISHED' ||
-              (current.status === 'CANCELLED' && current.registeredCount === 0))
-          "
+          v-if="current?.status === 'CANCELLED' && current.registeredCount === 0"
           class="editor-secondary-actions"
         >
           <span>其他操作</span>
           <button
-            v-if="
-              current.status === 'CANCELLED' && current.registeredCount === 0
-            "
             type="button"
             class="secondary"
             :disabled="saving || conflict"
             @click="reopenAsDraft"
           >
             转回草稿
-          </button>
-          <button
-            v-if="current.status === 'PUBLISHED'"
-            type="button"
-            class="danger-outline"
-            :disabled="saving || conflict"
-            @click="requestAction('cancel')"
-          >
-            取消活动
           </button>
         </div>
       </form>
@@ -1869,6 +1878,11 @@ useForegroundRefresh(() => {
       @retry-content="id && loadPreviewMarkdown(id)"
     />
   </FormModal>
+  <Teleport to="body">
+    <div class="activity-success-toast" role="status">
+      <p v-if="success">{{ success }}</p>
+    </div>
+  </Teleport>
   <ConfirmDialog
     v-if="dialog"
     :busy="saving"
@@ -1885,6 +1899,31 @@ useForegroundRefresh(() => {
   />
 </template>
 <style scoped>
+.activity-success-toast {
+  position: fixed;
+  z-index: 400;
+  inset-block-start: 16px;
+  inset-inline: 16px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.activity-success-toast p {
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--rf-line);
+  border-radius: var(--rf-control-radius);
+  background: var(--rf-surface);
+  color: var(--rf-primary-text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.activity-rich-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-start: auto;
+}
 /* Match the product editor's compact header and section panel. */
 .activity-editor-page {
   max-width: 1400px;
@@ -1907,6 +1946,9 @@ useForegroundRefresh(() => {
   gap: 8px;
 }
 .activity-heading-actions {
+  margin-inline-start: auto;
+}
+.activity-cancel-action {
   margin-inline-start: auto;
 }
 .activity-section-nav {

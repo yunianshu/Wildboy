@@ -31,6 +31,8 @@ const props = defineProps<{
   height?: number;
   placeholder?: string;
   components?: boolean;
+  externalImageUpload?: boolean;
+  plainContentFocus?: boolean;
   mediaCategory?: MediaCategory;
 }>();
 const emit = defineEmits<{ saved: [version: number] }>();
@@ -701,6 +703,8 @@ function selectMediaAsset(asset: MediaAsset) {
 defineExpose({
   openWechatPaste,
   openMediaLibrary,
+  openImagePicker: () => insertComponent("image"),
+  canUploadImage: computed(() => canInsert() && !arranged.value),
   canLeave,
   dirty,
   busy: workflowBusy,
@@ -728,7 +732,7 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <section class="md-editor">
+  <section class="md-editor" :class="{ 'md-editor-plain-focus': plainContentFocus }">
     <p v-if="imageProgress" role="status" class="muted">{{ imageProgress }}</p>
     <p v-if="error" role="alert" class="error-box">{{ error }}</p>
     <p v-if="pasteNotice" role="status" class="md-paste-notice">
@@ -835,7 +839,7 @@ onUnmounted(() => {
           </div>
         </details>
       </aside>
-      <div v-if="!components && !arranged" class="editor-upload-action">
+      <div v-if="!components && !arranged && !externalImageUpload" class="editor-upload-action">
         <button type="button" class="component-button" :disabled="!canInsert()" @click="insertComponent('image')">
           <AppIcon name="upload" :size="16" />上传图片（可多选）
         </button>
@@ -996,11 +1000,17 @@ onUnmounted(() => {
   box-shadow: 0 0 0 1px var(--admin-line);
   background: var(--admin-surface);
 }
-.md-editor :deep(.vditor:has(.vditor-reset[contenteditable="true"]:focus)),
-.md-editor :deep(.vditor .vditor-input:focus) {
+.md-editor:not(.md-editor-plain-focus) :deep(.vditor:has(.vditor-reset[contenteditable="true"]:focus)),
+.md-editor:not(.md-editor-plain-focus) :deep(.vditor .vditor-input:focus) {
   box-shadow: none;
   outline: 2px solid var(--rf-primary);
   outline-offset: -2px;
+}
+.md-editor-plain-focus :deep(.vditor-reset[contenteditable="true"]:focus),
+.md-editor-plain-focus :deep(.vditor .vditor-input:focus),
+.md-editor-plain-focus :deep(.vditor-sv[contenteditable="true"]:focus) {
+  outline: none;
+  box-shadow: none;
 }
 .md-editor :deep(.vditor-toolbar) {
   background: var(--admin-surface);

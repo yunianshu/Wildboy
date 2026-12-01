@@ -22,7 +22,7 @@ async function main() {
       page.setDefaultTimeout(12000);
       const uploads = [], writes = [], errors = [];
       const activity = {
-        id: "a1", title: "批量图片测试", category: "WEEKLY", summary: "路线摘要",
+        id: "a1", title: "批量图片测试", category: "WEEKLY", summary: "路线摘要", description: "路线说明",
         location: "厦门", meetingPoint: "厦门", coverUrl: "/assets/cover.png",
         galleryUrls: [], capacity: 30, priceCents: 0, status: "DRAFT",
         version: 2, registeredCount: 0, startAt: "2027-02-03T09:00:00+08:00",
@@ -38,7 +38,10 @@ async function main() {
         if (!p.startsWith("/api/v1/")) return route.continue();
         if (p.endsWith("/auth/admin"))
           return route.fulfill({ json: { token: "test-only", user: { id: "qa", role: "ADMIN" } } });
-        if (p.endsWith("/admin/activities/a1")) return route.fulfill({ json: activity });
+        if (p.endsWith("/admin/activities/a1")) {
+          if (req.method() === "PUT") Object.assign(activity, req.postDataJSON(), { status: "PUBLISHED", version: 3 });
+          return route.fulfill({ json: activity });
+        }
         if (p.endsWith("/content/markdown")) {
           if (req.method() === "PUT") {
             const payload = req.postDataJSON();
@@ -132,8 +135,11 @@ async function main() {
       await card.locator('[data-vditor-ready="1"]').waitFor();
       const editor = card.locator('.vditor-wysiwyg [contenteditable="true"]').first();
       await editor.getByText("保留正文", { exact: true }).click();
+      assert.equal(await card.locator(".vditor").evaluate(el => getComputedStyle(el).outlineStyle), "none");
+      assert.equal(await editor.evaluate(el => getComputedStyle(el).outlineStyle), "none");
+      const upload = card.locator("header").getByRole("button", { name: "上传图片（可多选）", exact: true });
       const filechooser = page.waitForEvent("filechooser");
-      await card.getByRole("button", { name: "上传图片（可多选）", exact: true }).click();
+      await upload.click();
       const chooser = await filechooser;
       assert.equal(chooser.isMultiple(), true);
       await chooser.setFiles(files(["first.png", "bad.png", "last.png"]));
@@ -164,6 +170,19 @@ async function main() {
       }
       assert.match(writes[0].markdown, /保留正文/);
       assert.doesNotMatch(writes[0].markdown, /bad\.png/);
+      await editNav.getByRole("button", { name: "基本信息", exact: true }).click();
+      await saveBar.getByRole("button", { name: "保存修改", exact: true }).click();
+      const toast = page.locator("body > .activity-success-toast").getByText("活动修改已保存。", { exact: true });
+      await toast.waitFor();
+      assert.equal(await toast.evaluate(el => getComputedStyle(el.parentElement).position), "fixed");
+      await toast.waitFor({ state: "hidden", timeout: 5000 });
+      const cancel = editHeader.getByRole("button", { name: "取消活动", exact: true });
+      assert.equal(await page.locator(".editor-secondary-actions").count(), 0);
+      await cancel.click();
+      const confirm = page.getByRole("button", { name: "确认取消活动", exact: true });
+      await confirm.waitFor();
+      await page.getByRole("button", { name: "取消", exact: true }).click();
+      await confirm.waitFor({ state: "hidden" });
       assert.deepEqual(errors, []);
       console.log("Batch gallery, asset library, body picker, toolbar, drag/drop, partial failure and saved order passed at " + width + "px");
       await page.close();
