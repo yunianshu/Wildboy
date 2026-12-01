@@ -61,6 +61,7 @@ const previewMarkdown = ref("");
 const previewContentLoading = ref(false);
 const previewContentError = ref("");
 let previewEpoch = 0;
+const galleryUploading = ref(false);
 const contentEditor = ref<InstanceType<typeof MarkdownEditor>>();
 async function jumpToContent() {
   editSection.value = "rich";
@@ -454,6 +455,7 @@ async function save() {
   if (editSection.value === "rich" && id.value) return;
   if (
     saving.value ||
+    galleryUploading.value ||
     readonly.value ||
     conflict.value ||
     uncertainCreate.value ||
@@ -787,7 +789,7 @@ useSaveShortcut(saveFromShortcut);
 onBeforeRouteLeave(
   async (to) =>
     to.path === "/login" ||
-    (!saving.value &&
+    (!saving.value && !galleryUploading.value &&
       (await canLeaveContent()) &&
       (!dirty.value || (await askConfirm("修改尚未保存，确定离开吗？")))),
 );
@@ -1098,13 +1100,14 @@ useForegroundRefresh(() => {
                       <p class="media-hint">选填，按这里的顺序展示。</p>
                     </div>
                     <ImageUpload
-                      v-if="fields.galleryUrls.length < 8"
-                      :key="`gallery-${fields.galleryUrls.length}`"
-                      label="添加图片"
+                      v-if="fields.galleryUrls.length < 8 || galleryUploading"
+                      label="添加图片（可多选）"
                       compact
                       category="ACTIVITY"
+                      :max-files="8 - fields.galleryUrls.length"
                       :disabled="saving || readonly"
-                      @uploaded="fields.galleryUrls.push($event)"
+                      @busy="galleryUploading = $event"
+                      @uploaded="fields.galleryUrls.length < 8 && fields.galleryUrls.push($event)"
                     />
                   </div>
                   <div
@@ -1616,7 +1619,7 @@ useForegroundRefresh(() => {
             <button
               v-if="!readonly"
               :class="current?.status === 'DRAFT' ? 'secondary' : 'primary'"
-              :disabled="saving || conflict || uncertainCreate"
+              :disabled="saving || galleryUploading || conflict || uncertainCreate"
               title="保存（Ctrl+S / ⌘S）"
               aria-keyshortcuts="Control+S Meta+S"
             >

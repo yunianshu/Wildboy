@@ -679,3 +679,66 @@ it("manages generic top/bottom footer blocks, supports 1-3 columns, drag swap, a
   expect(w.find(".pv-footer").exists()).toBe(false);
   w.unmount();
 });
+
+it("appends batches to the selected homepage QR list and carousel in selection order", async () => {
+  const layout = sampleLayout();
+  layout.gallery.mode = "CUSTOM";
+  const writes: ReturnType<typeof sampleLayout>[] = [];
+  const uploads: string[] = [];
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
+  vi.stubGlobal("fetch", vi.fn(async (url: string, opts: RequestInit = {}) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (url.includes("/admin/home/layout")) {
+        if (opts.method !== "PUT") return layout;
+        const payload = JSON.parse(String(opts.body));
+        writes.push(payload);
+        return { ...payload, version: 3 };
+      }
+      if (url.endsWith("/admin/media") && opts.method === "POST") {
+        const { name, category } = JSON.parse(String(opts.body));
+        expect(category).toBe("HOME");
+        uploads.push(name);
+        return { url: "/assets/" + name };
+      }
+      if (/shop\/products$|activity-suggestions$/.test(url)) return [];
+      return { items: [], hasMore: false };
+    },
+  })));
+  const w = mount(HomeLayoutView, { global: { stubs: { RouterLink: true } } });
+  const choose = async (selector: string, names: string[]) => {
+    const input = w.get<HTMLInputElement>(selector);
+    expect(input.element.multiple).toBe(true);
+    Object.defineProperty(input.element, "files", {
+      configurable: true,
+      value: names.map((name) => new File([png], name, { type: "image/png" })),
+    });
+    await input.trigger("change");
+    await vi.waitFor(() => expect(uploads.slice(-names.length)).toEqual(names));
+    await flushPromises();
+  };
+  await flushPromises();
+  const module = (label: string) => w.findAll(".module-select")
+    .find((item) => item.text().includes(label))!;
+  await module("快捷入口区").trigger("click");
+  await w.findAll(".shortcut-chip")[1]!.trigger("click");
+  await choose('.qr-section-head input[type="file"]', ["qr-a.png", "qr-b.png"]);
+  expect(w.findAll(".qr-cards-grid img").map((img) => img.attributes("src"))).toEqual([
+    "/assets/equipment.jpg", "/assets/hero-hiking.jpg", "/assets/qr-a.png", "/assets/qr-b.png",
+  ]);
+  await module("山野之间轮播").trigger("click");
+  const batchButton = w.findAll("button").find((item) => item.text() === "批量上传轮播图片")!;
+  const batchContainer = batchButton.element.closest(".image-upload")!;
+  batchContainer.classList.add("batch-test-target");
+  await choose('.batch-test-target input[type="file"]', ["slide-a.png", "slide-b.png"]);
+  await w.findAll("button").find((item) => item.text() === "保存首页配置")!.trigger("click");
+  await flushPromises();
+  expect(writes[0]?.gallery.slides.slice(-2).map((slide: { imageUrl: string }) => slide.imageUrl)).toEqual([
+    "/assets/slide-a.png", "/assets/slide-b.png",
+  ]);
+  expect(writes[0]?.shortcuts.items[1]?.popupImages.slice(-2).map((qr) => qr.url)).toEqual([
+    "/assets/qr-a.png", "/assets/qr-b.png",
+  ]);
+  w.unmount();
+});

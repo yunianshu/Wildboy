@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { imageSize, uploadAdminImage, uploadSize } from "../src/image-upload";
+import { imageSize, uploadAdminImage, uploadImageBatch, uploadSize } from "../src/image-upload";
 
 const mime = "image/png";
 const png =
@@ -102,4 +102,31 @@ it("only retries the server image validation rejection and stops when the caller
     "offline",
   );
   expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("uploads in selection order and preserves successes around failed files", async () => {
+  const files = ["first.png", "bad.png", "last.png"].map(name => new File(["x"], name));
+  const onProgress = vi.fn();
+  const send = vi.fn(async (file: File) => {
+    if (file === files[1]) throw new Error("不是有效图片");
+    return file.name;
+  });
+  const batch = await uploadImageBatch(files, () => true, send, onProgress);
+  expect(send.mock.calls.map(([file]) => file)).toEqual(files);
+  expect(batch.results).toEqual(["first.png", "last.png"]);
+  expect(batch.failures).toEqual(["bad.png（不是有效图片）"]);
+  expect(onProgress.mock.calls).toEqual([[1, 3], [2, 3], [3, 3]]);
+});
+
+it("does not start another upload or return a late result after the form is gone", async () => {
+  const files = [fixture(), fixture()];
+  let current = true;
+  const send = vi.fn(async () => {
+    current = false;
+    return "late.png";
+  });
+  expect(await uploadImageBatch(files, () => current, send)).toEqual({
+    results: [], failures: [],
+  });
+  expect(send).toHaveBeenCalledTimes(1);
 });

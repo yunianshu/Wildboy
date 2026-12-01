@@ -1,4 +1,4 @@
-import { ApiError, request } from "./api";
+import { ApiError, errorMessage, request } from "./api";
 import type { MediaAsset, MediaCategory } from "./media";
 
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -185,4 +185,28 @@ export async function uploadAdminImage(
     const smaller = await shrink(file, 0.65, isCurrent);
     if (smaller) return upload(smaller);
   }
+}
+
+/** Process images one at a time to bound decode/compression memory and preserve order. */
+export async function uploadImageBatch<T>(
+  files: readonly File[],
+  isCurrent: () => boolean,
+  upload: (file: File) => Promise<T | undefined>,
+  progress?: (index: number, total: number) => void,
+) {
+  const results: T[] = [];
+  const failures: string[] = [];
+  for (const [index, file] of files.entries()) {
+    if (!isCurrent()) break;
+    progress?.(index + 1, files.length);
+    try {
+      const result = await upload(file);
+      if (isCurrent() && result !== undefined) results.push(result);
+    } catch (error) {
+      if (!isCurrent()) break;
+      const message = errorMessage(error);
+      failures.push(files.length > 1 ? `${file.name}（${message}）` : message);
+    }
+  }
+  return { results, failures };
 }

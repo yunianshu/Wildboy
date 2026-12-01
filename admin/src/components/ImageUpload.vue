@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onUnmounted } from "vue";
+import { ref, onBeforeUnmount } from "vue";
 import { currentUser, errorMessage } from "../api";
 import { uploadAdminImage } from "../image-upload";
 import type { MediaAsset, MediaCategory } from "../media";
@@ -21,6 +21,7 @@ const busy = ref(false),
   pickerOpen = ref(false);
 const input = ref<HTMLInputElement>();
 const dragging = ref(false);
+const uploadProgress = ref("");
 function chooseFile() {
   if (!props.disabled && !busy.value) input.value?.click();
 }
@@ -36,8 +37,9 @@ function selectFromLibrary(asset: MediaAsset) {
 }
 defineExpose({ chooseFile, openLibrary });
 let alive = true;
-onUnmounted(() => {
+onBeforeUnmount(() => {
   alive = false;
+  if (busy.value) emit("busy", false);
 });
 function pick(event: Event) {
   const target = event.target as HTMLInputElement,
@@ -81,8 +83,11 @@ async function upload(files: File[]) {
   emit("busy", true);
   error.value = "";
   try {
-    for (const file of files) {
+    for (const [index, file] of files.entries()) {
       if (!alive || currentUser.value !== actor || props.disabled) return;
+      uploadProgress.value = files.length > 1
+        ? `正在上传图片 ${index + 1} / ${files.length}…`
+        : "正在处理并上传图片…";
       try {
         const result = await uploadAdminImage(
           file,
@@ -201,7 +206,7 @@ async function upload(files: File[]) {
       :disabled="disabled || busy"
       @change="pick"
     />
-    <p v-if="busy" class="upload-status" role="status">正在处理并上传图片…</p>
+    <p v-if="busy" class="upload-status" role="status">{{ uploadProgress }}</p>
     <p v-if="error" role="alert" class="error-box">{{ error }}</p>
     <Teleport to="body">
       <MediaPickerModal

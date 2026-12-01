@@ -560,6 +560,9 @@ watch(activeModule, () => {
 const activeShortcutIdx = ref(0);
 const loading = ref(false);
 const saving = ref(false);
+const galleryImageUploading = ref(false);
+const shortcutImageUploading = ref(false);
+const batchImageUploading = computed(() => galleryImageUploading.value || shortcutImageUploading.value);
 const importingBrand = ref(false);
 const brandImportError = ref("");
 async function importDefaultBrand(block: HomeFooterBlock) {
@@ -1086,7 +1089,7 @@ function galleryMediaTypeLabel(type?: HomeGalleryMediaType) {
   return "图片";
 }
 
-function addGallerySlideByType(mediaType: HomeGalleryMediaType) {
+function addGallerySlideByType(mediaType: HomeGalleryMediaType, imageUrl = "") {
   if (!layout.value || layout.value.gallery.slides.length >= 10) return;
   const id = `slide-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
   if (mediaType === "VIDEO") {
@@ -1126,7 +1129,7 @@ function addGallerySlideByType(mediaType: HomeGalleryMediaType) {
   layout.value.gallery.slides.push({
     id,
     mediaType: "IMAGE",
-    imageUrl: "",
+    imageUrl,
     videoUrl: "",
     title: "山野时刻",
     subtitle: "一起走进自然",
@@ -1180,7 +1183,7 @@ async function uploadGalleryVideo(slide: HomeGallerySlide, event: Event) {
 }
 
 async function save() {
-  if (!layout.value || saving.value || conflict.value) return;
+  if (!layout.value || saving.value || batchImageUploading.value || conflict.value) return;
   error.value = "";
   success.value = "";
   saving.value = true;
@@ -1222,7 +1225,7 @@ function protectBeforeUnload(e: BeforeUnloadEvent) {
 onBeforeRouteLeave(
   async (to) =>
     to.path === "/login" ||
-    (!saving.value &&
+    (!saving.value && !batchImageUploading.value &&
       (!dirty.value || (await askConfirm("首页配置尚未保存，确定离开吗？")))),
 );
 watch(currentUser, (u) => {
@@ -1267,7 +1270,7 @@ onUnmounted(() => {
         <button
           type="button"
           class="primary"
-          :disabled="saving || loading || conflict || !layout"
+          :disabled="saving || batchImageUploading || loading || conflict || !layout"
           title="保存（Ctrl+S / ⌘S）"
           aria-keyshortcuts="Control+S Meta+S"
           @click="save"
@@ -1854,9 +1857,12 @@ onUnmounted(() => {
                 >
                 <ImageUpload
                   category="HOME"
-                  v-if="activeShortcut.popupImages.length < 8"
-                  :key="`sc-qr-${activeShortcut.popupImages.length}`"
-                  label="上传二维码图片"
+                  v-if="activeShortcut.popupImages.length < 8 || shortcutImageUploading"
+                  :key="activeShortcut.id"
+                  :max-files="8 - activeShortcut.popupImages.length"
+                  :disabled="saving"
+                  @busy="shortcutImageUploading = $event"
+                  label="上传二维码图片（可多选）"
                   @uploaded="addPopupQr(activeShortcut.popupImages, $event)"
                 />
               </div>
@@ -2369,6 +2375,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="secondary"
+                  :disabled="galleryImageUploading"
                   @click="addGallerySlideByType('IMAGE')"
                 >
                   + 图片
@@ -2376,6 +2383,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="secondary"
+                  :disabled="galleryImageUploading"
                   @click="addGallerySlideByType('VIDEO')"
                 >
                   + 短视频
@@ -2383,12 +2391,25 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="secondary"
+                  :disabled="galleryImageUploading"
                   @click="addGallerySlideByType('ARTICLE')"
                 >
                   + 文章
                 </button>
               </div>
             </div>
+
+            <ImageUpload
+              v-if="layout.gallery.slides.length < 10 || galleryImageUploading"
+              label="批量上传轮播图片"
+              compact
+              hide-library
+              category="HOME"
+              :max-files="10 - layout.gallery.slides.length"
+              :disabled="saving"
+              @busy="galleryImageUploading = $event"
+              @uploaded="addGallerySlideByType('IMAGE', $event)"
+            />
 
             <div
               v-if="!layout.gallery.slides.length"

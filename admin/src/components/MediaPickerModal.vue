@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import { currentUser, errorMessage } from "../api";
-import { uploadAdminImage } from "../image-upload";
+import { uploadAdminImage, uploadImageBatch } from "../image-upload";
 import {
   formatFileSize,
   listAdminMedia,
@@ -35,14 +35,18 @@ const total = ref(0);
 const hasMore = ref(false);
 const loading = ref(false);
 const uploading = ref(false);
+const progress = ref("");
+const notice = ref("");
 const error = ref("");
 const selected = ref<MediaAsset | null>(null);
 const uploadInput = ref<HTMLInputElement>();
 
 let epoch = 0;
+let alive = true;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 onUnmounted(() => {
+  alive = false;
   epoch++;
   if (searchTimer) clearTimeout(searchTimer);
 });
@@ -99,39 +103,49 @@ function triggerUpload() {
 
 async function handleUpload(event: Event) {
   const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
+  const files = Array.from(input.files ?? []);
   input.value = "";
-  if (!file || uploading.value || !currentUser.value) return;
+  if (!files.length || uploading.value || !currentUser.value) return;
   const actor = currentUser.value;
-  const n = epoch;
+  const isCurrent = () => alive && currentUser.value === actor;
   uploading.value = true;
   error.value = "";
+  notice.value = "";
   try {
     const targetCategory: MediaCategory =
       category.value !== "ALL"
         ? category.value
         : (props.defaultCategory ?? "UNCATEGORIZED");
-    const created = await uploadAdminImage(
-      file,
-      () => n === epoch && currentUser.value === actor,
-      { category: targetCategory },
+    const { results, failures } = await uploadImageBatch(
+      files, isCurrent,
+      (file) => uploadAdminImage(file, isCurrent, { category: targetCategory }),
+      (index, total) => {
+        progress.value = `正在上传图片 ${index} / ${total}…`;
+      },
     );
-    if (created && n === epoch && currentUser.value === actor) {
-      selected.value = created;
+    if (!isCurrent()) return;
+    if (results.length) {
+      if (files.length === 1) selected.value = results[0];
       await load(0);
+      if (!isCurrent()) return;
+      notice.value = `已上传 ${results.length} 张图片`;
     }
-  } catch (e) {
-    if (n === epoch) error.value = errorMessage(e);
+    if (failures.length)
+      error.value = [error.value, ...failures].filter(Boolean).join("、");
   } finally {
-    if (n === epoch) uploading.value = false;
+    if (alive) {
+      uploading.value = false;
+      progress.value = "";
+    }
   }
 }
 
 function confirmSelection() {
-  if (selected.value) emit("select", selected.value);
+  if (!uploading.value && selected.value) emit("select", selected.value);
 }
 
 function pickAndConfirm(asset: MediaAsset) {
+  if (uploading.value) return;
   selected.value = asset;
   emit("select", asset);
 }
@@ -182,11 +196,12 @@ onMounted(() => {
             @click="triggerUpload"
           >
             <AppIcon name="upload" :size="15" />
-            {{ uploading ? "上传中…" : "上传新图" }}
+            {{ uploading ? "上传中…" : "上传图片（可多选）" }}
           </button>
           <input
             ref="uploadInput"
             type="file"
+            multiple
             hidden
             accept="image/png,image/jpeg"
             :disabled="uploading"
@@ -195,6 +210,7 @@ onMounted(() => {
         </div>
       </div>
 
+      <p v-if="progress || notice" role="status" class="muted">{{ progress || notice }}</p>
       <p v-if="error" class="error-box" role="alert">{{ error }}</p>
 
       <UiState v-if="loading && !items.length" kind="loading" compact>
@@ -205,7 +221,7 @@ onMounted(() => {
           {{
             keyword.trim()
               ? "没有匹配的图片素材，换个关键词试试。"
-              : "当前分类下还没有图片，可以直接点击右上角「上传新图」。"
+              : "当前分类下还没有图片，可以直接点击右上角「上传图片」。"
           }}
         </p>
       </UiState>

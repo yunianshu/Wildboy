@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { uploadAdminImage } from "../image-upload";
+import { uploadAdminImage, uploadImageBatch } from "../image-upload";
 import type { MediaAsset, MediaCategory } from "../media";
 import UiState from "./UiState.vue";
 import AppIcon from "./AppIcon.vue";
@@ -45,6 +45,7 @@ const loaded = ref(false);
 const dirty = ref(false);
 const ready = ref(false);
 const choosingImage = ref(false);
+const imageProgress = ref("");
 const mediaPicker = shallowRef<{ placement?: Placement }>();
 const fragment = shallowRef<{
   index?: number;
@@ -390,7 +391,7 @@ function shapePng(kind: ShapeKind) {
   return canvas.toDataURL("image/png").split(",")[1];
 }
 async function uploadImage(
-  image: File | string,
+  image: File[] | string,
   placement?: Placement,
   caption = "",
 ) {
@@ -402,41 +403,53 @@ async function uploadImage(
   try {
     const isCurrent = () =>
       generation === n && currentUser.value === actor && !props.disabled;
-    const result =
-      typeof image === "string"
-        ? await request<{ url: string }>("/admin/media", {
-            method: "POST",
-            body: JSON.stringify({
-              dataBase64: image,
-              ...(caption ? { name: caption } : {}),
-              ...(props.mediaCategory ? { category: props.mediaCategory } : {}),
-            }),
-          })
-        : await uploadAdminImage(
-            image,
-            isCurrent,
-            props.mediaCategory ? { category: props.mediaCategory } : undefined,
-          );
-    if (!result || !isCurrent()) return;
-    if (
-      !/^\/assets\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.(?:png|jpe?g|webp)$/.test(
-        result.url,
-      )
-    ) {
-      throw new Error("图片地址无效，请重试。");
+    const toMarkdown = (url: string) => {
+      if (!/^\/assets\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\.(?:png|jpe?g|webp)$/.test(url))
+        throw new Error("图片地址无效，请重试。");
+      return `![${caption}](${url})`;
+    };
+    if (typeof image === "string") {
+      const result = await request<{ url: string }>("/admin/media", {
+        method: "POST",
+        body: JSON.stringify({
+          dataBase64: image,
+          ...(caption ? { name: caption } : {}),
+          ...(props.mediaCategory ? { category: props.mediaCategory } : {}),
+        }),
+      });
+      if (isCurrent()) placeMarkdown(toMarkdown(result.url), placement);
+    } else {
+      const { results, failures } = await uploadImageBatch(
+        image,
+        isCurrent,
+        async (file) => {
+          const result = await uploadAdminImage(file, isCurrent,
+            props.mediaCategory ? { category: props.mediaCategory } : undefined);
+          return result ? toMarkdown(result.url) : undefined;
+        },
+        (index, total) => {
+          imageProgress.value = `正在上传图片 ${index} / ${total}…`;
+        },
+      );
+      if (!isCurrent()) return;
+      if (results.length) placeMarkdown(results.join("\n\n"), placement);
+      if (failures.length) error.value = failures.join("、");
     }
-    placeMarkdown(`![${caption}](${result.url})`, placement);
   } catch (e) {
     if (generation === n && currentUser.value === actor)
       error.value = errorMessage(e);
   } finally {
-    if (generation === n) busy.value = false;
+    if (generation === n) {
+      busy.value = false;
+      imageProgress.value = "";
+    }
   }
 }
 function insertComponent(kind: ComponentKind, placement = selectedPlacement()) {
   if (!canInsert()) return;
   error.value = "";
   if (kind === "image") {
+    if (!imageInput.value) return;
     choosingImage.value = true;
     imagePlacement = placement;
     imageInput.value?.click();
@@ -456,11 +469,11 @@ function insertComponent(kind: ComponentKind, placement = selectedPlacement()) {
 }
 function pickImage(event: Event) {
   const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
+  const files = Array.from(input.files ?? []);
   input.value = "";
   const target = imagePlacement;
   cancelImage();
-  if (file) void uploadImage(file, target);
+  if (files.length) void uploadImage(files, target);
 }
 function cancelImage() {
   choosingImage.value = false;
@@ -522,9 +535,9 @@ function drop(event: DragEvent) {
   event.stopPropagation();
   if (!canInsert()) return;
   const target = dragPlacement(event);
-  const file = event.dataTransfer.files[0];
-  if (file) {
-    void uploadImage(file, target);
+  const files = Array.from(event.dataTransfer.files);
+  if (files.length) {
+    void uploadImage(files, target);
     return;
   }
   const kind = event.dataTransfer.getData(componentMime);
@@ -586,9 +599,9 @@ function maybeInit() {
       ],
       upload: {
         accept: "image/jpeg, image/png",
-        multiple: false,
+        multiple: true,
         async handler(files) {
-          if (files[0]) await uploadImage(files[0], selectedPlacement());
+          if (files.length) await uploadImage(Array.from(files), selectedPlacement());
           return null;
         },
       },
@@ -716,6 +729,7 @@ onUnmounted(() => {
 </script>
 <template>
   <section class="md-editor">
+    <p v-if="imageProgress" role="status" class="muted">{{ imageProgress }}</p>
     <p v-if="error" role="alert" class="error-box">{{ error }}</p>
     <p v-if="pasteNotice" role="status" class="md-paste-notice">
       <span>{{ pasteNotice }}</span>
@@ -823,12 +837,13 @@ onUnmounted(() => {
       </aside>
       <div v-if="!components && !arranged" class="editor-upload-action">
         <button type="button" class="component-button" :disabled="!canInsert()" @click="insertComponent('image')">
-          <AppIcon name="upload" :size="16" />上传图片
+          <AppIcon name="upload" :size="16" />上传图片（可多选）
         </button>
       </div>
       <input
         ref="imageInput"
         type="file"
+        multiple
         hidden
         accept="image/png,image/jpeg"
         @change="pickImage"
