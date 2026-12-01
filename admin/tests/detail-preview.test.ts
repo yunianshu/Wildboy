@@ -101,6 +101,8 @@ describe("ActivityDetailPreview & ProductDetailPreview", () => {
     expect(wrapper.text()).toContain("共 24 位，已占 6 位");
     expect(wrapper.text()).toContain("打开地图导航");
     expect(wrapper.html()).toContain("<h3>第一天</h3>");
+    expect(wrapper.get(".mp-gallery-strip img").attributes("src")).toBe("https://example.com/g1.jpg");
+    expect(wrapper.text()).not.toContain("活动相册");
     expect(wrapper.text()).toContain("线路介绍");
     expect(wrapper.text()).toContain("兜底纯文本说明");
     expect(wrapper.text()).toContain("立即报名");

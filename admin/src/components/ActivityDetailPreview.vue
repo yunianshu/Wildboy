@@ -249,7 +249,6 @@ const actionButton = computed(() => {
       </section>
 
       <section v-if="activity.galleryUrls.length" class="mp-section">
-        <div class="mp-section-bar">活动相册</div>
         <div class="mp-gallery-strip">
           <img
             v-for="(url, idx) in activity.galleryUrls"
@@ -508,7 +507,7 @@ const actionButton = computed(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  padding: 4px 14px 14px;
+  padding: 14px;
 }
 
 .mp-gallery-strip img {

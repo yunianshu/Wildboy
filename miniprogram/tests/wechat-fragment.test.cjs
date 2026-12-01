@@ -103,6 +103,8 @@ test("activity enables preview for nested rich photos, cover and gallery without
   const blocks = fs.readFileSync("dist/components/content-view-slate/index.wxml", "utf8");
   const fragment = fs.readFileSync("dist/components/wechat-fragment/index.wxml", "utf8");
   assert.match(detail, /class="article-cover"[^>]+bindtap="previewPhoto"/);
+  assert.match(detail, /wx:if="{{activity.galleryUrls.length}}"[^>]*>\s*<view class="article-gallery">/);
+  assert.doesNotMatch(detail, /活动相册/);
   assert.match(detail, /wx:for="{{activity.galleryUrls}}"[^>]+bindtap="previewPhoto"/);
   assert.match(detail, /<content-view[^>]+preview-images="{{true}}"/);
   assert.match(blocks, /<wechat-fragment[^>]+preview-images="{{previewImages}}"/);
