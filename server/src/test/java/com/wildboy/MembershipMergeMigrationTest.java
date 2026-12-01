@@ -111,8 +111,12 @@ class MembershipMergeMigrationTest {
       assertThat(beforeProductOptions.migrate().migrationsExecuted).isEqualTo(1);
       var beforeRouteDetails = Flyway.configure().dataSource(source).target("45").load();
       assertThat(beforeRouteDetails.migrate().migrationsExecuted).isEqualTo(1);
+      var beforeRecommendedGear = Flyway.configure().dataSource(source).target("46").load();
+      assertThat(beforeRecommendedGear.migrate().migrationsExecuted).isEqualTo(1);
       var latest = Flyway.configure().dataSource(source).load();
       assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+      assertThat(db.queryForList("SELECT recommended_gear_urls FROM activity ORDER BY id", String.class))
+          .containsExactly("[]", "[]");
       assertThat(db.queryForObject("SELECT cardinality(sizes)+cardinality(colors)+cardinality(gallery_urls) FROM product WHERE id='gear'", Integer.class)).isZero();
       assertThat(db.queryForMap("SELECT product_size, product_color FROM shop_order_item WHERE id='item'"))
           .containsEntry("product_size", null).containsEntry("product_color", null);

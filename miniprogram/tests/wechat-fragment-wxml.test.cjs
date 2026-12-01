@@ -13,6 +13,38 @@ const photos = Array.from({ length: 4 }, (_, i) => ({
   name: "img", attrs: { src: "https://example.test/" + (i + 1) + ".png" },
 }));
 
+test("native activity detail puts optional gear photos between the route and precautions", {
+  skip: !compiler && "set WILDBOY_WCC to the WeChat DevTools WXML compiler",
+}, () => {
+  const detail = "pages/detail/index.wxml";
+  const result = spawnSync(compiler, [detail], {
+    cwd: path.resolve(__dirname, "../dist"), encoding: "utf8", maxBuffer: 2 ** 20,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const context = { window: {}, console };
+  vm.runInNewContext(result.stdout, context);
+  const render = context.$gwx(detail, {});
+  const walk = (node) => node && typeof node === "object"
+    ? [node, ...(node.children || []).flatMap(walk)] : [];
+  const urls = photos.slice(0, 2).map((x) => x.attrs.src);
+  function renderDetail(gear) {
+    context.serialized = JSON.stringify({ activity: {
+      galleryUrls: [], routeRatings: [], routeSteps: [{ key: 1, time: "07:40", text: "集合" }],
+      precautions: "量力而行", recommendedGearUrls: gear,
+    } });
+    return render(vm.runInNewContext("JSON.parse(serialized)", context));
+  }
+  const output = renderDetail(urls);
+  const markup = JSON.stringify(output);
+  assert.ok(markup.indexOf("线路流程") < markup.indexOf("建议装备"));
+  assert.ok(markup.indexOf("建议装备") < markup.indexOf("注意事项"));
+  const images = walk(output).filter((node) => node.tag === "wx-image" && urls.includes(node.attr.src));
+  assert.deepEqual(Array.from(images, (node) => node.attr.src), urls);
+  assert.ok(images.every((node) => node.attr.mode === "widthFix"));
+  for (const gear of [[], undefined]) assert.doesNotMatch(JSON.stringify(renderDetail(gear)), /建议装备/);
+});
+
 test("native WXML renders all uploaded photo paragraphs, nested text and a table image", {
   skip: !compiler && "set WILDBOY_WCC to the WeChat DevTools WXML compiler",
 }, () => {

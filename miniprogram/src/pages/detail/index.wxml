@@ -94,6 +94,13 @@
         </view>
       </block>
     </view>
+    <view wx:if="{{activity.recommendedGearUrls.length}}" class="article-section">
+      <view class="section-bar">建议装备</view>
+      <view class="article-gallery">
+        <image wx:for="{{activity.recommendedGearUrls}}" wx:key="*this" src="{{item}}" mode="widthFix" lazy-load
+          data-url="{{item}}" bindtap="previewGearPhoto" aria-label="查看第 {{index + 1}} 张建议装备图片" />
+      </view>
+    </view>
     <view wx:if="{{activity.precautions}}" class="article-section">
       <view class="section-bar">注意事项</view>
       <text class="section-body signup-copy">{{activity.precautions}}</text>

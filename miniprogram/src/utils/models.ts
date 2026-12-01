@@ -50,6 +50,7 @@ export interface Activity {
   description: string;
   precautions?: string;
   routeDetails?: RouteDetails | null;
+  recommendedGearUrls?: string[];
   location: string;
   meetingPoint: string;
   startAt: string;

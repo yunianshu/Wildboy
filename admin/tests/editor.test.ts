@@ -568,9 +568,10 @@ describe("editor workflow", () => {
       },
       {
         title: "活动详情",
-        groups: ["线路星标", "线路流程"],
+        groups: ["线路星标", "线路流程", "建议装备"],
         controls: [
           "textarea|textarea||填写路线特色、沿途看点等介绍",
+          "input|file||",
           "textarea|textarea||填写活动安全、装备等提醒",
         ],
       },
@@ -579,6 +580,45 @@ describe("editor workflow", () => {
     const edited = await render("/activities/activity-1/edit");
     expect(workbenchSnapshot(edited.wrapper)).toEqual(draft);
     edited.wrapper.unmount();
+  });
+
+  it("uploads, reorders and clears gear photos independently of the activity gallery", async () => {
+    const pictures = ["/assets/uploads/gear-a.png", "/assets/uploads/gear-b.png"];
+    const saved: any[] = [];
+    let uploaded = 0;
+    const fetch = vi.fn(async (url: string, options: RequestInit = {}) => {
+      if (url.includes("/admin/media"))
+        return { ok: true, status: 201, json: async () => ({ url: pictures[uploaded++] }) };
+      if (options.method === "PUT") {
+        const payload = JSON.parse(String(options.body));
+        saved.push(payload);
+        return { ok: true, status: 200, json: async () => ({ ...base, ...payload, version: 3 }) };
+      }
+      return { ok: true, status: 200, json: async () => url.endsWith("/activity-1") ? base : [] };
+    });
+    vi.stubGlobal("fetch", fetch);
+    const { wrapper } = await render("/activities/activity-1/edit");
+    try {
+      await sectionButton(wrapper, "活动详情").trigger("click");
+      const gear = wrapper.get('section[aria-label="建议装备"]');
+      const input = gear.get('input[type="file"]');
+      Object.defineProperty(input.element, "files", {
+        value: pictures.map((_, i) => new File([pngBuffer], `gear-${i}.png`, { type: "image/png" })),
+      });
+      await input.trigger("change");
+      await vi.waitFor(() => expect(gear.findAll("img").map(img => img.attributes("src"))).toEqual(pictures));
+      await gear.findAll("button").find(b => b.text() === "下移")!.trigger("click");
+      await wrapper.get("form").trigger("submit");
+      await vi.waitFor(() => expect(saved[0]?.recommendedGearUrls).toEqual([...pictures].reverse()));
+      await flushPromises();
+      expect(saved[0].galleryUrls).toEqual(base.galleryUrls);
+      for (let i = 0; i < pictures.length; i++)
+        await gear.findAll("button").find(b => b.text() === "移除")!.trigger("click");
+      await wrapper.get("form").trigger("submit");
+      await vi.waitFor(() => expect(saved[1]?.recommendedGearUrls).toEqual([]));
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("switches sections and preserves price and early-bird drafts", async () => {

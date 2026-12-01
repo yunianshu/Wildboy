@@ -321,9 +321,9 @@ public class MediaService {
     List<MediaReference> refs = new ArrayList<>();
 
     db.query(
-        "SELECT id, title FROM activity WHERE cover_url = ? OR gallery_urls LIKE ? ORDER BY updated_at DESC LIMIT 20",
+        "SELECT id, title FROM activity WHERE cover_url = ? OR gallery_urls LIKE ? OR recommended_gear_urls LIKE ? ORDER BY updated_at DESC LIMIT 20",
         rs -> { refs.add(new MediaReference("ACTIVITY", rs.getString("id"), "活动《" + rs.getString("title") + "》")); },
-        url, like);
+        url, like, like);
 
     db.query(
         "SELECT id, name FROM activity_template WHERE payload LIKE ? OR rich_blocks LIKE ? OR rich_markdown LIKE ? ORDER BY updated_at DESC LIMIT 20",

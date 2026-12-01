@@ -223,7 +223,11 @@ Page({
       const showFee = Number.isFinite(a.priceCents) && a.priceCents >= 0;
       const meetingPoint = facts.meetingPoint?.trim() || "";
       this.setData({
-        activity: { ...facts, meetingPoint, precautions: a.precautions?.trim() || "", ...routeDisplay(a.routeDetails) },
+        activity: {
+          ...facts, meetingPoint, precautions: a.precautions?.trim() || "",
+          recommendedGearUrls: [...new Set((a.recommendedGearUrls ?? []).map(mediaUrl).filter(Boolean))],
+          ...routeDisplay(a.routeDetails),
+        },
         showSchedule: Boolean(deadline || showCapacity || showFee || navPoints.length),
         showCapacity,
         showFee,
@@ -507,6 +511,11 @@ Page({
     const activity = this.data.activity;
     if (!activity) return;
     const urls = [activity.coverUrl, ...activity.galleryUrls].filter(Boolean);
+    const current = event.currentTarget.dataset.url;
+    if (urls.includes(current)) wx.previewImage({ current, urls });
+  },
+  previewGearPhoto(event: WechatMiniprogram.TouchEvent) {
+    const urls = this.data.activity?.recommendedGearUrls ?? [];
     const current = event.currentTarget.dataset.url;
     if (urls.includes(current)) wx.previewImage({ current, urls });
   },

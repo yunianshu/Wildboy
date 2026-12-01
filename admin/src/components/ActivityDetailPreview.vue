@@ -28,6 +28,7 @@ export interface ActivityPreviewData {
   description: string;
   precautions?: string;
   routeDetails?: RouteDetails | null;
+  recommendedGearUrls?: string[];
   location: string;
   meetingPoint: string;
   boardingPoints?: string[];
@@ -307,7 +308,14 @@ const actionButton = computed(() => {
           </ol>
         </template>
       </section>
-      <section v-if="activity.precautions?.trim()" class="mp-section">
+        <section v-if="activity.recommendedGearUrls?.length" class="mp-section">
+          <div class="mp-section-bar">建议装备</div>
+          <div class="mp-section-body mp-gallery-strip">
+            <img v-for="(url, i) in activity.recommendedGearUrls" :key="i" :src="url"
+              :alt="`建议装备图片 ${i + 1}`" loading="lazy" />
+          </div>
+        </section>
+        <section v-if="activity.precautions?.trim()" class="mp-section">
         <div class="mp-section-bar">注意事项</div>
         <div class="mp-section-body">
           <p class="mp-signup-copy">

@@ -64,6 +64,9 @@ export function validateActivity(input: ActivityInput, registered = 0, requireSc
     input.galleryUrls.some((url) => !imageUrlValid(url))
   )
     errors.galleryUrls = "最多 8 张图片，使用 HTTPS 地址或 /assets/ 路径";
+  const gear = input.recommendedGearUrls ?? [];
+  if (gear.length > 8 || gear.some((url) => url.length > 2048 || !imageUrlValid(url)))
+    errors.recommendedGearUrls = "建议装备最多 8 张，请使用有效图片";
   const start = Date.parse(input.startAt ?? ""),
     end = Date.parse(input.endAt ?? ""),
     deadline = Date.parse(input.registrationDeadline ?? "");

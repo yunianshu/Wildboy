@@ -62,6 +62,8 @@ const previewContentLoading = ref(false);
 const previewContentError = ref("");
 let previewEpoch = 0;
 const galleryUploading = ref(false);
+const gearUploading = ref(false);
+const gearImageLimit = 8;
 const editorError = ref<HTMLElement | null>(null);
 function revealEditorError() {
   void nextTick(() => {
@@ -137,6 +139,7 @@ const fields = reactive({
     categoryName: undefined as string | undefined,
     coverUrl: "",
     galleryUrls: [] as string[],
+    recommendedGearUrls: [] as string[],
     summary: "",
     description: "",
     routeDetails: routeDetailsForm(),
@@ -183,7 +186,7 @@ const sectionFields: Record<SectionId, readonly string[]> = {
     "boardingPoints",
   ],
   pricing: ["capacity", "priceCents", "earlyBird"],
-  detail: ["description", "routeDetails", "precautions"],
+  detail: ["description", "routeDetails", "recommendedGearUrls", "precautions"],
   rich: [],
 };
 function sectionErrorCount(section: SectionId) {
@@ -193,9 +196,8 @@ function selectSection(section: SectionId) {
   if (section === "rich") void jumpToContent(false);
   else editSection.value = section;
 }
-function moveGalleryImage(index: number, direction: -1 | 1) {
+function moveGalleryImage(index: number, direction: -1 | 1, pictures = fields.galleryUrls) {
   const target = index + direction;
-  const pictures = fields.galleryUrls;
   if (target < 0 || target >= pictures.length) return;
   [pictures[index], pictures[target]] = [pictures[target], pictures[index]];
 }
@@ -242,6 +244,7 @@ const previewActivity = computed<ActivityPreviewData>(() => {
     categoryName: selectedCategoryName.value,
     coverUrl: fields.coverUrl,
     galleryUrls: fields.galleryUrls,
+    recommendedGearUrls: [...fields.recommendedGearUrls],
     summary: fields.summary,
     description: fields.description,
     routeDetails: routeDetailsPayload(fields.routeDetails),
@@ -321,6 +324,7 @@ function assign(data: Activity) {
     categoryName: data.categoryName,
     coverUrl: data.coverUrl,
     galleryUrls: [...(data.galleryUrls || [])],
+    recommendedGearUrls: [...(data.recommendedGearUrls || [])],
     summary: data.summary,
     description: data.description,
     routeDetails: routeDetailsForm(data.routeDetails),
@@ -394,6 +398,7 @@ function input(): ActivityInput {
     ...(fields.categoryId ? { categoryId: fields.categoryId } : {}),
     coverUrl: fields.coverUrl.trim(),
     galleryUrls: [...fields.galleryUrls],
+    recommendedGearUrls: [...fields.recommendedGearUrls],
     summary: fields.summary.trim(),
     description: fields.description.trim(),
     routeDetails: routeDetailsPayload(fields.routeDetails),
@@ -449,6 +454,7 @@ async function save() {
   if (
     saving.value ||
     galleryUploading.value ||
+    gearUploading.value ||
     readonly.value ||
     conflict.value ||
     uncertainCreate.value ||
@@ -701,7 +707,7 @@ async function handleReopened(created: Activity) {
 function requestAction(action: "publish" | "cancel") {
   error.value = "";
   success.value = "";
-  if (dirty.value || saving.value) {
+  if (dirty.value || saving.value || gearUploading.value) {
     error.value = "请先保存当前修改，再执行发布或取消。";
     return;
   }
@@ -784,13 +790,13 @@ useSaveShortcut(saveFromShortcut);
 onBeforeRouteLeave(
   async (to) =>
     to.path === "/login" ||
-    (!saving.value && !galleryUploading.value &&
+    (!saving.value && !galleryUploading.value && !gearUploading.value &&
       (await canLeaveContent()) &&
       (!dirty.value || (await askConfirm("修改尚未保存，确定离开吗？")))),
 );
 onBeforeRouteUpdate(
   async () =>
-    !saving.value &&
+    !saving.value && !gearUploading.value &&
     (await canLeaveContent()) &&
     (!dirty.value || (await askConfirm("修改尚未保存，确定切换活动吗？"))),
 );
@@ -1625,6 +1631,41 @@ useForegroundRefresh(() => {
                     errors.routeDetails
                   }}</small>
                 </section>
+                <section class="activity-gallery" aria-label="建议装备">
+                  <div class="activity-gallery-head">
+                    <div>
+                      <h3>建议装备 <small>{{ fields.recommendedGearUrls.length }} / {{ gearImageLimit }}</small></h3>
+                      <p class="media-hint">选填，可批量上传。未设置图片时，小程序不显示此区块。</p>
+                    </div>
+                    <ImageUpload
+                      v-if="fields.recommendedGearUrls.length < gearImageLimit || gearUploading"
+                      label="上传装备图片"
+                      compact
+                      category="ACTIVITY"
+                      :max-files="gearImageLimit - fields.recommendedGearUrls.length"
+                      :disabled="saving || readonly"
+                      @busy="gearUploading = $event"
+                      @uploaded="fields.recommendedGearUrls.length < gearImageLimit && fields.recommendedGearUrls.push($event)"
+                    />
+                  </div>
+                  <div v-if="fields.recommendedGearUrls.length" class="gallery-grid activity-gallery">
+                    <div v-for="(url, i) in fields.recommendedGearUrls" :key="i" class="gallery-item">
+                      <img :src="url" :alt="`第 ${i + 1} 张装备图片`" loading="lazy" />
+                      <div class="activity-gallery-actions">
+                        <button type="button" class="text-button"
+                          :disabled="saving || readonly || gearUploading || i === 0"
+                          @click="moveGalleryImage(i, -1, fields.recommendedGearUrls)">上移</button>
+                        <button type="button" class="text-button"
+                          :disabled="saving || readonly || gearUploading || i === fields.recommendedGearUrls.length - 1"
+                          @click="moveGalleryImage(i, 1, fields.recommendedGearUrls)">下移</button>
+                        <button type="button" class="text-button danger-text"
+                          :disabled="saving || readonly || gearUploading"
+                          @click="fields.recommendedGearUrls.splice(i, 1)">移除</button>
+                      </div>
+                    </div>
+                  </div>
+                  <small v-if="errors.recommendedGearUrls" class="field-error">{{ errors.recommendedGearUrls }}</small>
+                </section>
                 <label>
                   注意事项
                   <textarea
@@ -1746,7 +1787,7 @@ useForegroundRefresh(() => {
                 v-if="!readonly"
                 :class="current?.status === 'DRAFT' ? 'secondary' : 'primary'"
                 :disabled="
-                  saving || galleryUploading || conflict || uncertainCreate
+                  saving || galleryUploading || gearUploading || conflict || uncertainCreate
                 "
                 title="保存（Ctrl+S / ⌘S）"
                 aria-keyshortcuts="Control+S Meta+S"

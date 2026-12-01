@@ -49,6 +49,7 @@ export interface ActivityInput {
   description: string;
   precautions?: string;
   routeDetails?: RouteDetails | null;
+  recommendedGearUrls?: string[];
   location: string;
   meetingPoint: string;
   boardingPoints?: string[];

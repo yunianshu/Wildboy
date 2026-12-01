@@ -57,6 +57,34 @@ class OperationsIntegrationTest {
        .andExpect(status().isOk()).andExpect(jsonPath("$.routeDetails.steps").isEmpty())
        .andExpect(jsonPath("$.routeDetails.intensity").doesNotExist());
  }
+ @Test void recommendedGearPhotosSaveInOrderAndCanBeCleared() throws Exception {
+   String adminPath = "/api/v1/admin/activities/" + source.id();
+   assertThat(source.recommendedGearUrls()).isEmpty();
+   var data = (com.fasterxml.jackson.databind.node.ObjectNode) json.valueToTree(copies.snapshot(source));
+   data.put("version", source.version()).putArray("recommendedGearUrls").add("http://example.test/no.png");
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(data.toString()))
+       .andExpect(status().isBadRequest());
+   var images = data.putArray("recommendedGearUrls");
+   for (int i = 0; i < 9; i++) images.add("/assets/gear-" + i + ".png");
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(data.toString()))
+       .andExpect(status().isBadRequest());
+   data.putArray("recommendedGearUrls").add("/assets/gear-b.png").add("/assets/gear-a.png");
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(data.toString()))
+       .andExpect(status().isOk()).andExpect(jsonPath("$.recommendedGearUrls[0]").value("/assets/gear-b.png"))
+       .andExpect(jsonPath("$.galleryUrls").isEmpty());
+   var saved = activities.get(source.id(), true);
+   assertThat(copies.snapshot(saved).recommendedGearUrls()).containsExactly("/assets/gear-b.png", "/assets/gear-a.png");
+   db.update("UPDATE activity SET status='PUBLISHED' WHERE id=?", source.id());
+   mvc.perform(get("/api/v1/activities/" + source.id()))
+       .andExpect(status().isOk()).andExpect(jsonPath("$.recommendedGearUrls[1]").value("/assets/gear-a.png"));
+   data.remove("recommendedGearUrls");
+   data.put("version", saved.version());
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(data.toString()))
+       .andExpect(status().isOk()).andExpect(jsonPath("$.recommendedGearUrls.length()").value(2));
+   data.put("version", activities.get(source.id(), true).version()).putArray("recommendedGearUrls");
+   mvc.perform(put(adminPath).header("Authorization",token).contentType("application/json").content(data.toString()))
+       .andExpect(status().isOk()).andExpect(jsonPath("$.recommendedGearUrls").isEmpty());
+ }
  @Test void httpAuthorizationAndValidation() throws Exception {
    String normal="Bearer "+auth.login(auth.user("ops-user:"+UUID.randomUUID(),"USER","USER")).token();
    for(String path:List.of("/admin/dashboard","/admin/exceptions","/admin/audit")){
