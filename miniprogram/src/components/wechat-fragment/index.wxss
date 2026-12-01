@@ -14,3 +14,20 @@
   word-break: normal;
   overflow-wrap: break-word;
 }
+
+.fragment-photo { max-width: 100%; }
+.fragment-run { display: inline; }
+.fragment-tag-span, .fragment-tag-a, .fragment-tag-b, .fragment-tag-strong,
+.fragment-tag-em, .fragment-tag-i, .fragment-tag-small, .fragment-tag-u,
+.fragment-tag-s, .fragment-tag-del, .fragment-tag-sub, .fragment-tag-sup,
+.fragment-tag-code { display: inline; }
+.fragment-tag-b, .fragment-tag-strong, .fragment-tag-th { font-weight: 700; }
+.fragment-tag-i, .fragment-tag-em { font-style: italic; }
+.fragment-tag-ol, .fragment-tag-ul { padding-left: 18px; }
+.fragment-tag-li { display: list-item; }
+.fragment-tag-table { display: table; }
+.fragment-tag-caption { display: table-caption; }
+.fragment-tag-thead { display: table-header-group; }
+.fragment-tag-tbody { display: table-row-group; }
+.fragment-tag-tr { display: table-row; }
+.fragment-tag-td, .fragment-tag-th { display: table-cell; }

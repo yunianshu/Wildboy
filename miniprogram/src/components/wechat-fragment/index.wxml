@@ -1,3 +1,18 @@
-<scroll-view scroll-x class="fragment-scroll">
+<template name="photo-fragment">
+  <block wx:for="{{items}}" wx:for-item="entry" wx:key="key">
+    <image wx:if="{{entry.kind === 'image'}}" class="fragment-photo" src="{{entry.url}}" mode="widthFix" lazy-load style="{{entry.style}}" data-url="{{entry.url}}" catchtap="openPhoto" aria-label="{{entry.alt}}" />
+    <view wx:elif="{{entry.kind === 'layout'}}" class="fragment-tag-{{entry.tag}}" style="{{entry.style}}">
+      <template is="photo-fragment" data="{{items: entry.children}}" />
+    </view>
+    <scroll-view wx:elif="{{entry.kind === 'table'}}" scroll-x class="fragment-scroll">
+      <template is="photo-fragment" data="{{items: entry.children}}" />
+    </scroll-view>
+    <rich-text wx:else class="fragment-run" nodes="{{entry.nodes}}" user-select />
+  </block>
+</template>
+<view wx:if="{{previewItems.length}}" class="fragment-body">
+  <template is="photo-fragment" data="{{items: previewItems}}" />
+</view>
+<scroll-view wx:else scroll-x class="fragment-scroll">
   <rich-text class="fragment-body" nodes="{{renderNodes}}" user-select />
 </scroll-view>

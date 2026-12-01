@@ -42,10 +42,89 @@ test("readers pass native node arrays to the same scrollable renderer and ignore
     assert.match(fs.readFileSync(prefix + ".wxml", "utf8"), /<wechat-fragment[^>]+nodes="{{(?:item|block)\.nodes}}"/);
   }
   const markup = fs.readFileSync("dist/components/wechat-fragment/index.wxml", "utf8");
-  assert.match(markup, /<scroll-view scroll-x/);
+  assert.match(markup, /<scroll-view wx:else scroll-x/);
   assert.match(markup, /<rich-text[^>]+nodes="{{renderNodes}}"/);
   assert.deepEqual(prepareWechatNodes("<p>粘贴的原文</p>"), []);
   assert.deepEqual(prepareWechatNodes([{ name: "img", attrs: { src: "", alt: "路线示意图" } }]), [
     { type: "text", text: "路线示意图" },
   ]);
+});
+
+
+test("activity rich photos open the tapped source and keep non-photo blocks in rich text", () => {
+  let definition;
+  global.Component = (component) => { definition = component; };
+  require("../dist/components/wechat-fragment/index.js");
+  const calls = [];
+  global.wx = { previewImage(options) { calls.push(options); } };
+  const instance = {
+    data: {},
+    properties: { previewImages: true },
+    setData(fields) { Object.assign(this.data, fields); },
+  };
+  const read = definition.observers["nodes, activityLayout, previewImages"];
+  const open = (url) => definition.methods.openPhoto.call(instance, { currentTarget: { dataset: { url } } });
+  const first = "https://mmbiz.qpic.cn/a/0";
+  const second = config.apiOrigin + "/assets/uploads/photo-1.jpg";
+  const table = { name: "table", children: [{ name: "tr", children: [
+    { name: "td", attrs: { colspan: "2" }, children: [{ type: "text", text: "原表格" }] },
+  ] }] };
+  const nodes = [table, { name: "div", attrs: { style: "text-align:center;height:320px;max-height:400px" }, children: [
+    { name: "span", children: [{ type: "text", text: "原图注" }] },
+    { name: "p", children: [{ name: "img", attrs: { src: first, style: "width:45%" } }] },
+    { name: "img", attrs: { src: "/assets/uploads/photo-1.jpg", alt: "路线图" } },
+    { name: "img", attrs: { src: first } },
+    { name: "img", attrs: { src: "", alt: "预览不可用" } },
+  ] }];
+  read.call(instance, nodes, true, true);
+  assert.deepEqual(instance.data.previewUrls, [first, second]);
+  const [rich, layout] = instance.data.previewItems;
+  assert.deepEqual(rich.children[0].nodes[0].children[0].children[0].attrs.colspan, "2");
+  assert.match(layout.style, /text-align:center/);
+  assert.doesNotMatch(layout.style, /(?:^|;)(?:max-)?height:/);
+  assert.equal(layout.children[0].nodes[0].children[0].text, "原图注");
+  const image = layout.children[1].children[0];
+  assert.equal(image.kind, "image");
+  assert.match(image.style, /width:45%/);
+  assert.equal(layout.children[2].alt, "路线图");
+  open("https://unlisted.example/photo");
+  open(second);
+  assert.deepEqual(calls, [{ current: second, urls: [first, second] }]);
+  instance.properties.previewImages = false;
+  read.call(instance, nodes, false, false);
+  open(first);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(instance.data.previewItems, []);
+  assert.equal(instance.data.renderNodes[1].name, "div");
+});
+
+test("activity enables preview for nested rich photos, cover and gallery without attaching taps to text", () => {
+  const detail = fs.readFileSync("dist/pages/detail/index.wxml", "utf8");
+  const blocks = fs.readFileSync("dist/components/content-view-slate/index.wxml", "utf8");
+  const fragment = fs.readFileSync("dist/components/wechat-fragment/index.wxml", "utf8");
+  assert.match(detail, /class="article-cover"[^>]+bindtap="previewPhoto"/);
+  assert.match(detail, /wx:for="{{activity.galleryUrls}}"[^>]+bindtap="previewPhoto"/);
+  assert.match(detail, /<content-view[^>]+preview-images="{{true}}"/);
+  assert.match(blocks, /<wechat-fragment[^>]+preview-images="{{previewImages}}"/);
+  assert.match(fragment, /<image[^>]+catchtap="openPhoto"/);
+  assert.match(fragment, /<view wx:if="{{previewItems.length}}" class="fragment-body">[\s\S]*?<\/view>\s*<scroll-view wx:else/);
+  assert.doesNotMatch(fragment, /<rich-text[^>]+(?:bindtap|catchtap)/);
+});
+
+
+test("a table with one tappable photo keeps text-only siblings in their rows and cells", () => {
+  const { wechatPhotoPreview } = require("../dist/utils/wechat-rich-text.js");
+  const photo = "https://mmbiz.qpic.cn/a/table";
+  const text = { type: "text", text: "文字格" };
+  const { items, urls } = wechatPhotoPreview(prepareWechatNodes([
+    { name: "table", children: [
+      { name: "tr", children: [{ name: "td", children: [text] }, { name: "td", children: [{ name: "img", attrs: { src: photo } }] }] },
+      { name: "tr", children: [{ name: "td", children: [text] }, { name: "td", children: [text] }] },
+    ] },
+  ], true));
+  assert.deepEqual(urls, [photo]);
+  const rows = items[0].children[0].children;
+  assert.deepEqual(rows.map(row => row.children.map(cell => cell.tag)), [["td", "td"], ["td", "td"]]);
+  assert.equal(rows[0].children[1].children[0].kind, "image");
+  assert.deepEqual(rows[1].children[0].children[0].nodes, [text]);
 });

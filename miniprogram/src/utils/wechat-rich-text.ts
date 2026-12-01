@@ -69,3 +69,63 @@ export function prepareWechatNodes(nodes: WechatRichTextNode[], activityLayout =
     }];
   });
 }
+
+
+// Only branches containing photos need native controls; other rich-text nodes,
+// including text-only tables and their spans, stay in the existing renderer.
+type PreviewNode =
+  | { kind: "rich"; key: number; nodes: WechatRichTextNode[] }
+  | { kind: "table"; key: number; children: PreviewNode[] }
+  | { kind: "image"; key: number; url: string; alt: string; style: string }
+  | { kind: "layout"; key: number; tag: string; style: string; children: PreviewNode[] };
+
+const tableStructure = new Set(["caption", "thead", "tbody", "tr", "td", "th"]);
+function photoLayoutStyle(style: string) {
+  return style.split(";").filter(rule => !/^\s*(?:height|max-height)\s*:/i.test(rule)).join(";");
+}
+function hasPhoto(nodes: WechatRichTextNode[]): boolean {
+  return nodes.some(node => node.type !== "text" &&
+    ((node.name === "img" && Boolean(node.attrs?.src)) || hasPhoto(node.children ?? [])));
+}
+
+export function wechatPhotoPreview(nodes: WechatRichTextNode[]) {
+  const urls = new Set<string>();
+  function build(input: WechatRichTextNode[], inTable = false): PreviewNode[] {
+    const result: PreviewNode[] = [];
+    for (const [key, node] of input.entries()) {
+      if (node.type !== "text") {
+        const style = node.attrs?.style || "";
+        if (node.name === "img" && node.attrs?.src) {
+          urls.add(node.attrs.src);
+          result.push({ kind: "image", key, url: node.attrs.src, alt: node.attrs.alt || "查看图文大图", style: "width:100%;" + photoLayoutStyle(style) });
+          continue;
+        }
+        if (node.name === "table") {
+          const children: PreviewNode[] = hasPhoto(node.children ?? [])
+            ? [{ kind: "layout", key: 0, tag: "table", style, children: build(node.children ?? [], true) }]
+            : [{ kind: "rich", key: 0, nodes: [node] }];
+          result.push({ kind: "table", key, children });
+          continue;
+        }
+        if (inTable && tableStructure.has(node.name)) {
+          const tableChild = ["thead", "tbody", "tr"].includes(node.name);
+          result.push({ kind: "layout", key, tag: node.name, style, children: build(node.children ?? [], tableChild) });
+          continue;
+        }
+        if (node.children?.length) {
+          const children = build(node.children);
+          if (children.some(child => child.kind !== "rich")) {
+            result.push({ kind: "layout", key, tag: node.name, style: hasPhoto(node.children) ? photoLayoutStyle(style) : style, children });
+            continue;
+          }
+        }
+      }
+      const previous = result[result.length - 1];
+      if (previous?.kind === "rich") previous.nodes.push(node);
+      else result.push({ kind: "rich", key, nodes: [node] });
+    }
+    return result;
+  }
+  const items = build(nodes);
+  return { items: urls.size ? items : [], urls: [...urls] };
+}

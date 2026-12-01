@@ -98,8 +98,13 @@ it("previews imported route content and saves the exact checked rows and zero st
   const { wrapper } = await render("/activities/activity-1/edit");
   try {
     await sectionButton(wrapper, "活动详情").trigger("click");
-    const climbing = wrapper.findAll(".route-rating-inputs select")[2]!;
-    await climbing.setValue(climbing.findAll("option")[1]!.attributes("value"));
+    await wrapper.get('[aria-label="攀爬 4 星"]').trigger("click");
+    expect(wrapper.findAll('[aria-label="攀爬"] .route-star.filled')).toHaveLength(4);
+    await wrapper.get('[aria-label="攀爬 不显示"]').trigger("click");
+    expect(wrapper.get('[aria-label="攀爬 不显示"]').attributes("aria-pressed")).toBe("true");
+    expect(wrapper.findAll('[aria-label="攀爬"] .route-star.filled')).toHaveLength(0);
+    await wrapper.get('[aria-label="攀爬 0 星"]').trigger("click");
+    expect(wrapper.get('[aria-label="攀爬 0 星"]').attributes("aria-pressed")).toBe("true");
     const clickText = (label: string) => wrapper.findAll("button").find((b) => b.text() === label)!.trigger("click");
     await clickText("粘贴行程");
     await wrapper.get(".route-paste textarea").setValue("【07：40】 集合\n12:30 午餐（自带干粮）");
@@ -528,7 +533,6 @@ describe("editor workflow", () => {
         groups: ["线路星标", "线路流程"],
         controls: [
           "textarea|textarea||填写路线特色、沿途看点等介绍",
-          ...Array(4).fill("select|select-one||"),
           "textarea|textarea||填写活动安全、装备等提醒",
         ],
       },

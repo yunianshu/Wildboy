@@ -1434,13 +1434,29 @@ useForegroundRefresh(() => {
                 <section class="route-editor-group" aria-labelledby="route-stars-label">
                   <h3 id="route-stars-label">线路星标 <small>选填</small></h3>
                   <div class="route-rating-inputs">
-                    <label v-for="[key, label] in routeRatingFields" :key="key">
-                      {{ label }}
-                      <select v-model="fields.routeDetails[key]">
-                        <option :value="null">不显示</option>
-                        <option v-for="star in [0, 1, 2, 3, 4, 5]" :key="star" :value="star">{{ star }} 星</option>
-                      </select>
-                    </label>
+                    <div v-for="[key, label] in routeRatingFields" :key="key" class="route-rating-control" role="group" :aria-label="label">
+                      <div class="route-rating-label">
+                        <strong>{{ label }}</strong>
+                        <small aria-live="polite">{{ fields.routeDetails[key] === null ? '未设置' : fields.routeDetails[key] + ' 星' }}</small>
+                      </div>
+                      <div class="route-star-buttons">
+                        <button
+                          v-for="star in 5" :key="star" type="button" class="route-star"
+                          :class="{ filled: star <= (fields.routeDetails[key] ?? 0) }"
+                          :aria-label="label + ' ' + star + ' 星'"
+                          :aria-pressed="fields.routeDetails[key] === star"
+                          @click="fields.routeDetails[key] = star"
+                        >
+                          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+                            <path d="m12 2.7 2.8 5.7 6.3.9-4.55 4.43 1.08 6.27L12 17.05l-5.63 2.95 1.08-6.27L2.9 9.3l6.3-.9z" />
+                          </svg>
+                        </button>
+                      </div>
+                      <div class="route-rating-actions">
+                        <button type="button" :aria-label="label + ' 0 星'" :aria-pressed="fields.routeDetails[key] === 0" @click="fields.routeDetails[key] = 0">0 星</button>
+                        <button type="button" :aria-label="label + ' 不显示'" :aria-pressed="fields.routeDetails[key] === null" @click="fields.routeDetails[key] = null">不显示</button>
+                      </div>
+                    </div>
                   </div>
                 </section>
                 <section class="route-editor-group" aria-labelledby="route-steps-label">
@@ -2306,7 +2322,20 @@ useForegroundRefresh(() => {
 .route-editor-group { display: grid; gap: 10px; padding-block: 14px; border-top: 1px solid var(--rf-line, #e2e9e1); }
 .route-editor-group h3 { margin: 0; font-size: 16px; }
 .route-editor-group h3 small { margin-left: 6px; font-size: 12px; font-weight: 400; }
-.route-rating-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 10px; }
+.route-rating-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 202px), 1fr)); gap: 12px 20px; }
+.route-rating-control { min-width: 0; }
+.route-rating-label { display: flex; align-items: baseline; gap: 8px; }
+.route-rating-label small { color: var(--rf-muted, #5d7064); }
+.route-star-buttons, .route-rating-actions { display: flex; align-items: center; gap: 3px; }
+.route-star, .route-rating-actions button { border: 0; background: transparent; box-shadow: none; color: var(--rf-brand, #24704d); padding: 0; cursor: pointer; }
+.route-star { display: inline-grid; place-items: center; flex: 0 1 38px; min-width: 0; min-height: 44px; border-radius: 7px; }
+.route-star svg { fill: transparent; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.route-star.filled svg { fill: currentColor; }
+.route-star:hover, .route-rating-actions button:hover { background: var(--rf-soft, #eaf4e7); }
+.route-rating-actions button { min-height: 34px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
+.route-rating-actions button[aria-pressed="true"] { background: var(--rf-soft, #eaf4e7); font-weight: 700; }
+.route-star:focus-visible, .route-rating-actions button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.route-star:disabled, .route-rating-actions button:disabled { cursor: default; opacity: .6; }
 .route-step-input { display: grid; grid-template-columns: minmax(95px, 117px) minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .route-step-input input { width: 100%; min-width: 0; }
 .route-step-actions { display: flex; flex-wrap: wrap; gap: 8px; }
