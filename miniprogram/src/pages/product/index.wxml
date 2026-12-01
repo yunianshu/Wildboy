@@ -4,12 +4,15 @@
   <block wx:elif="{{product}}">
     <view class="product-gallery">
       <block wx:if="{{gallery.length > 1}}">
-        <swiper class="product-image" circular autoplay interval="{{5000}}" bindchange="changeGallery">
-          <swiper-item wx:for="{{gallery}}" wx:key="*this"><image class="product-slide" src="{{item}}" data-index="{{index}}" mode="aspectFill" bindtap="previewImage" aria-label="查看商品图片 {{index + 1}}" /></swiper-item>
-        </swiper>
+        <view class="product-gallery-frame" style="padding-top: {{galleryHeightPercent}}%">
+          <swiper class="product-swiper" circular autoplay interval="{{5000}}" bindchange="changeGallery">
+            <swiper-item wx:for="{{gallery}}" wx:key="*this"><image class="product-slide" src="{{item}}" data-index="{{index}}" data-url="{{item}}" mode="aspectFit" bindload="loadGalleryImage" bindtap="previewImage" aria-label="查看商品图片 {{index + 1}}" /></swiper-item>
+          </swiper>
+        </view>
         <text class="gallery-count">{{galleryIndex + 1}} / {{gallery.length}}</text>
       </block>
-      <image wx:else class="product-image" src="{{product.imageUrl}}" mode="aspectFill" bindtap="previewImage" aria-label="查看商品大图" />
+      <image wx:elif="{{gallery.length === 1}}" class="product-image" src="{{gallery[0]}}" mode="widthFix" bindtap="previewImage" aria-label="查看商品大图" />
+      <view wx:else class="product-gallery-placeholder" />
       <button open-type="share" class="share" aria-label="分享商品" hover-class="share-pressed"><image class="share-icon" src="/assets/icons-slate/share.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
     </view>
     <view class="page product-content">

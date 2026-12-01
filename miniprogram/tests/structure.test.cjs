@@ -118,13 +118,18 @@ test("product description is independent of rich details", () => {
   assert.doesNotMatch(description[1], /markdown-view|content-view|wx:else/);
 });
 
-test("only a product with multiple images cycles through its gallery automatically", () => {
+test("product gallery preserves original proportions for both single photos and autoplay slides", () => {
   const markup = fs.readFileSync(path.join(root, "pages/product/index.wxml"), "utf8");
-  const gallery = markup.match(/<block wx:if="{{gallery\.length > 1}}">\s*<swiper\b([^>]*)>/);
+  const gallery = markup.match(/<block wx:if="{{gallery\.length > 1}}">([\s\S]*?)<\/block>/);
   assert.ok(gallery);
-  assert.match(gallery[1], /\bautoplay\b/);
-  assert.ok(gallery[1].includes('interval="{{5000}}"'));
-  assert.match(markup, /<image wx:else class="product-image"/);
+  assert.match(gallery[1], /padding-top: {{galleryHeightPercent}}%/);
+  assert.match(gallery[1], /<swiper\b[^>]*\bautoplay\b[^>]*interval="\{\{5000\}\}"/);
+  assert.match(gallery[1], /class="product-slide"[^>]*mode="aspectFit"[^>]*bindload="loadGalleryImage"/);
+  assert.match(markup, /<image wx:elif="{{gallery\.length === 1}}" class="product-image"[^>]*mode="widthFix"/);
+  assert.doesNotMatch(markup, /mode="aspectFill"/);
+  const styles = fs.readFileSync(path.join(root, "pages/product/index.wxss"), "utf8");
+  assert.doesNotMatch(styles, /\.product-image\s*\{[^}]*[;{]\s*height:/);
+  assert.match(styles, /\.product-swiper\s*\{[^}]*position:\s*absolute[^}]*height:\s*100%/);
 });
 
 test("the product cover has one accessible native share icon beside the image preview", () => {

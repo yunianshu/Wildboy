@@ -689,6 +689,34 @@ test('free merchandise orders expose cancellation without implying payment or re
  const markup=fs.readFileSync('src/pages/orders/index.wxml','utf8');assert.match(markup,/PENDING_PAYMENT' \|\| item.status === 'CONFIRMED_FREE'[\s\S]*?(?:bind|catch)tap="cancel"/);
 });
 
+test("product gallery sizes the current slide and ignores stale or invalid image loads", () => {
+  const product = page("product");
+  const gallery = ["https://example.com/landscape.jpg", "https://example.com/portrait.jpg", "https://example.com/square.jpg"];
+  product.data.gallery = gallery;
+  const initialHeight = product.data.galleryHeightPercent;
+  const load = (index, width, height, url = gallery[index]) =>
+    product.loadGalleryImage({ currentTarget: { dataset: { index, url } }, detail: { width, height } });
+  const swipe = current => product.changeGallery({ detail: { current } });
+
+  load(1, 800, 1200);
+  assert.equal(product.data.galleryHeightPercent, initialHeight);
+  load(0, 1600, 800);
+  assert.equal(product.data.galleryHeightPercent, 50);
+  swipe(1);
+  assert.equal(product.data.galleryHeightPercent, 150);
+  swipe(2);
+  assert.equal(product.data.galleryHeightPercent, initialHeight);
+  load(2, 1000, 500, "https://example.com/stale.jpg");
+  load(2, 0, 1000);
+  assert.equal(product.data.galleryHeightPercent, initialHeight);
+  load(2, 1000, 1000);
+  assert.equal(product.data.galleryHeightPercent, 100);
+  swipe(0);
+  swipe(99);
+  assert.equal(product.data.galleryIndex, 0);
+  assert.equal(product.data.galleryHeightPercent, 50);
+});
+
 test("product gallery preview, required choices and checkout preserve size/color without mixing request IDs", async () => {
   const { checkoutProductKey } = require("../dist/utils/product-options.js");
   const product = page("product");

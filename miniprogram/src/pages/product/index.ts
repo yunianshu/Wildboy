@@ -7,8 +7,10 @@ import { message, safeId, RequestEpoch } from "../../utils/domain";
 import { priceText, originalPriceText } from "../../utils/product-prices";
 import { ShopQuote, validShopQuote } from "../../utils/membership";
 
-const epoch = new RequestEpoch();
 import { enterPage } from "../../utils/page-motion";
+
+const epoch = new RequestEpoch();
+const DEFAULT_GALLERY_HEIGHT_PERCENT = 62;
 
 Page({
   _contentGeneration: 0,
@@ -25,6 +27,8 @@ Page({
     product: null as Product | null,
     gallery: [] as string[],
     galleryIndex: 0,
+    galleryHeights: [] as number[],
+    galleryHeightPercent: DEFAULT_GALLERY_HEIGHT_PERCENT,
     selectedSize: "",
     selectedColor: "",
     priceText: "",
@@ -98,6 +102,8 @@ Page({
           product: { ...product, sizes: product.sizes || [], colors: product.colors || [], imageUrl: mediaUrl(product.imageUrl) },
           gallery: [...new Set([product.imageUrl, ...(product.galleryUrls || [])].filter(Boolean).map(mediaUrl))],
           galleryIndex: 0,
+          galleryHeights: [],
+          galleryHeightPercent: DEFAULT_GALLERY_HEIGHT_PERCENT,
           selectedSize: product.sizes?.includes(this.data.selectedSize) ? this.data.selectedSize : "",
           selectedColor: product.colors?.includes(this.data.selectedColor) ? this.data.selectedColor : "",
           // Quantity math uses the current price only; the higher original is display-only.
@@ -151,8 +157,29 @@ Page({
     this.clearQuote();
     this._quoteTimer = setTimeout(() => void this.refreshQuote(), 250);
   },
+  loadGalleryImage(event: WechatMiniprogram.CustomEvent<{ width: number; height: number }>) {
+    const { index, url } = event.currentTarget.dataset;
+    const { width, height } = event.detail;
+    if (typeof index !== "number" || !Number.isInteger(index) || !url ||
+        this.data.gallery[index] !== url || width <= 0 || height <= 0) return;
+    const heightPercent = height / width * 100;
+    if (!Number.isFinite(heightPercent) || heightPercent <= 0) return;
+    // Keep off-screen load events from resizing the user's current slide.
+    const galleryHeights = this.data.gallery.map((_, i) =>
+      i === index ? heightPercent : this.data.galleryHeights[i] || 0,
+    );
+    this.setData({
+      galleryHeights,
+      ...(index === this.data.galleryIndex ? { galleryHeightPercent: heightPercent } : {}),
+    });
+  },
   changeGallery(event: WechatMiniprogram.SwiperChange) {
-    this.setData({ galleryIndex: event.detail.current });
+    const galleryIndex = event.detail.current;
+    if (!Number.isInteger(galleryIndex) || !this.data.gallery[galleryIndex]) return;
+    this.setData({
+      galleryIndex,
+      galleryHeightPercent: this.data.galleryHeights[galleryIndex] || DEFAULT_GALLERY_HEIGHT_PERCENT,
+    });
   },
   previewImage(event: WechatMiniprogram.TouchEvent) {
     const urls = this.data.gallery;
