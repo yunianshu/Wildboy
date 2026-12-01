@@ -1489,7 +1489,7 @@ useForegroundRefresh(() => {
                   注意事项
                   <textarea
                     v-model="fields.precautions"
-                    rows="4"
+                    rows="10"
                     maxlength="4000"
                     placeholder="填写活动安全、装备等提醒"
                   />
