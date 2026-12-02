@@ -163,6 +163,30 @@ const fields = reactive({
   }),
   errors = ref<Record<string, string>>({}),
   baseline = ref(JSON.stringify(fields));
+function intervalText(milliseconds: number) {
+  const minutes = Math.round(milliseconds / 60000);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? `${hours} 小时` : "", rest || !hours ? `${rest} 分钟` : ""]
+    .filter(Boolean)
+    .join(" ");
+}
+const scheduleSummary = computed(() => {
+  const start = Date.parse(fromShanghaiInput(fields.startAt));
+  const duration = Date.parse(fromShanghaiInput(fields.endAt)) - start;
+  const lead =
+    start - Date.parse(fromShanghaiInput(fields.registrationDeadline));
+  return {
+    duration:
+      duration > 0
+        ? intervalText(duration)
+        : Number.isFinite(duration)
+          ? "请核对起止时间"
+          : "待补齐",
+    lead: lead >= 0 ? intervalText(lead) : "",
+    leadHint: Number.isFinite(lead) ? "晚于开始时间" : "待补齐",
+  };
+});
 // 封面与更多图片一律通过上传获得，不再提供 /assets/ 预设选图
 const priceYuan = ref("0.00");
 const earlyBird = reactive(earlyBirdForm());
@@ -1142,79 +1166,110 @@ useForegroundRefresh(() => {
             <section
               v-show="editSection === 'schedule'"
               id="activity-section-schedule"
-              class="form-section"
+              class="form-section activity-schedule"
             >
-              <div class="section-title">
+              <header class="schedule-heading">
                 <div>
                   <h2>时间与地点</h2>
                   <p>
-                    时间均为北京时间；草稿可暂不填时间，发布前需补齐。地点可选填，上车点在「上车点设置」中维护。
+                    <span class="schedule-zone"
+                      ><AppIcon name="clock" :size="15" /><span
+                        ><span class="sr-only">时间均为</span>北京时间</span
+                      ></span
+                    ><span>草稿可留空，发布前须补齐三个时间。</span>
                   </p>
                 </div>
                 <button
                   v-if="current"
                   type="button"
-                  class="secondary"
+                  class="secondary schedule-reopen"
                   :disabled="saving"
                   @click="reopenOpen = true"
                 >
-                  换时间重开一期
+                  <AppIcon name="refresh" :size="16" />换时间重开一期
                 </button>
-              </div>
+              </header>
               <fieldset :disabled="saving || readonly">
-                <div class="field-row">
-                  <DateTimeField
-                    id="activity-start"
-                    v-model="fields.startAt"
-                    label="开始时间"
-                    :presets="['09:00', '14:00', '19:00']"
-                    :error="errors.startAt"
-                    :required="requiresSavedSchedule"
-                  />
-                  <DateTimeField
-                    id="activity-end"
-                    v-model="fields.endAt"
-                    label="结束时间"
-                    :presets="['12:00', '17:00', '21:00']"
-                    :error="errors.endAt"
-                    :required="requiresSavedSchedule"
-                  />
-                  <DateTimeField
-                    id="activity-deadline"
-                    v-model="fields.registrationDeadline"
-                    label="报名截止时间"
-                    :presets="['18:00', '20:00', '22:00']"
-                    :error="errors.registrationDeadline"
-                    :required="requiresSavedSchedule"
-                  />
+                <div class="schedule-band">
+                  <div class="schedule-times">
+                    <DateTimeField
+                      schedule
+                      id="activity-start"
+                      v-model="fields.startAt"
+                      label="开始时间"
+                      :presets="['09:00', '14:00', '19:00']"
+                      :error="errors.startAt"
+                      :required="requiresSavedSchedule"
+                    />
+                    <DateTimeField
+                      schedule
+                      id="activity-end"
+                      v-model="fields.endAt"
+                      label="结束时间"
+                      :presets="['12:00', '17:00', '21:00']"
+                      :error="errors.endAt"
+                      :required="requiresSavedSchedule"
+                    />
+                    <DateTimeField
+                      schedule
+                      id="activity-deadline"
+                      v-model="fields.registrationDeadline"
+                      label="报名截止时间"
+                      :presets="['18:00', '20:00', '22:00']"
+                      :error="errors.registrationDeadline"
+                      :required="requiresSavedSchedule"
+                    />
+                  </div>
+                  <div class="schedule-summary" aria-live="polite">
+                    <span
+                      ><AppIcon name="duration" :size="15" />活动历时
+                      <strong>{{ scheduleSummary.duration }}</strong></span
+                    >
+                    <span v-if="scheduleSummary.lead"
+                      >报名提前 <strong>{{ scheduleSummary.lead }}</strong> 截止</span
+                    >
+                    <span v-else
+                      >报名截止 <strong>{{ scheduleSummary.leadHint }}</strong></span
+                    >
+                  </div>
                 </div>
-                <label
-                  >活动目的地<input
-                    v-model="fields.location"
-                    maxlength="200"
-                    placeholder="城市 / 路线 / 目的地"
-                  /><small class="field-error">{{
-                    errors.location
-                  }}</small></label
-                ><label
-                  v-if="!fields.boardingPoints.length || fields.meetingPoint"
-                >
-                  具体集合地点<input
-                    v-model="fields.meetingPoint"
-                    maxlength="200"
-                    placeholder="写明集合位置、交通指引"
-                  /><small class="field-error">{{
-                    errors.meetingPoint
-                  }}</small></label
-                >
-                <div id="activity-advanced-options" class="activity-advanced">
-                  <BoardingPointsField
-                    v-if="editSection === 'schedule'"
-                    v-model="fields.boardingPoints"
-                    v-model:navigation="fields.navigationPoints"
-                    :disabled="saving || readonly"
-                    :error="errors.boardingPoints"
-                  />
+                <div class="schedule-places">
+                  <div class="schedule-destination">
+                    <label>
+                      <span class="place-title">活动目的地 <small>选填</small></span>
+                      <span class="place-input"
+                        ><AppIcon name="location" :size="17" /><input
+                          v-model="fields.location"
+                          maxlength="200"
+                          placeholder="城市 / 路线 / 目的地"
+                          aria-label="活动目的地"
+                      /></span>
+                      <small class="place-count"
+                        >{{ fields.location.length }} / 200</small
+                      >
+                      <small class="field-error">{{ errors.location }}</small>
+                    </label>
+                    <label v-if="!fields.boardingPoints.length || fields.meetingPoint">
+                      <span class="place-title">具体集合地点</span>
+                      <span class="place-input"
+                        ><AppIcon name="location" :size="17" /><input
+                          v-model="fields.meetingPoint"
+                          maxlength="200"
+                          placeholder="写明集合位置、交通指引"
+                          aria-label="具体集合地点"
+                      /></span>
+                      <small class="field-error">{{ errors.meetingPoint }}</small>
+                    </label>
+                  </div>
+                  <div id="activity-advanced-options" class="schedule-boarding">
+                    <BoardingPointsField
+                      v-if="editSection === 'schedule'"
+                      v-model="fields.boardingPoints"
+                      v-model:navigation="fields.navigationPoints"
+                      :disabled="saving || readonly"
+                      :error="errors.boardingPoints"
+                    />
+                  </div>
                 </div>
               </fieldset>
             </section>
@@ -2042,6 +2097,207 @@ useForegroundRefresh(() => {
 #activity-section-basic {
   container: activity-basic / inline-size;
 }
+.activity-workbench .activity-schedule {
+  container: activity-schedule / inline-size;
+  padding: clamp(16px, 2.4vw, 38px);
+}
+.schedule-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 24px;
+}
+.schedule-heading h2 {
+  margin: 0;
+  color: var(--rf-ink);
+  font-size: clamp(25px, 2.55cqw, 32px);
+  line-height: 1.3;
+}
+.schedule-heading p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  color: var(--rf-muted);
+  font-size: 14px;
+}
+.schedule-zone,
+.schedule-reopen,
+.schedule-summary span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.schedule-zone {
+  padding-right: 12px;
+  border-right: 1px solid #cbd9cc;
+  font-weight: 600;
+  color: #375840;
+}
+.schedule-reopen {
+  min-height: 44px;
+  color: #285f42;
+}
+.schedule-band {
+  overflow: clip;
+  border: 1px solid #cfddce;
+  border-radius: 10px;
+  background: #f3f7ef;
+}
+.schedule-times {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 18px 0;
+}
+.schedule-times > * + * {
+  border-left: 1px solid #cbdacb;
+}
+.schedule-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 14px;
+  padding: 10px clamp(14px, 1.8cqw, 27px);
+  border-top: 1px solid #cfddce;
+  background: #e8f1e5;
+  color: #3e5945;
+  font-size: 13px;
+}
+.schedule-summary span + span {
+  border-left: 1px solid #bdcdbd;
+  padding-left: 14px;
+}
+.schedule-summary strong {
+  color: #284f34;
+}
+.schedule-places {
+  display: grid;
+  grid-template-columns: minmax(175px, 0.31fr) minmax(0, 1fr);
+  gap: clamp(18px, 2cqw, 28px);
+  margin-top: 28px;
+}
+.schedule-destination {
+  min-width: 0;
+  border-right: 1px solid #d2dfd3;
+  padding-right: clamp(14px, 2cqw, 28px);
+}
+.schedule-destination label {
+  display: block;
+  margin: 0 0 14px;
+}
+.schedule-destination .place-title {
+  color: var(--rf-ink);
+  font-size: 20px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+.place-title small {
+  margin-left: 5px;
+  color: var(--rf-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.place-input {
+  display: block;
+  position: relative;
+  margin-top: 12px;
+}
+.place-input .app-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #52745c;
+  pointer-events: none;
+}
+.place-input input {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding-left: 36px;
+  background: white;
+}
+.place-count {
+  display: block;
+  margin-top: 6px;
+  text-align: right;
+  color: var(--rf-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.schedule-boarding {
+  min-width: 0;
+}
+@container activity-schedule (max-width: 745px) {
+  .schedule-heading {
+    margin-bottom: 16px;
+    align-items: start;
+  }
+  .schedule-heading p {
+    font-size: 13px;
+  }
+  .schedule-times {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+  .schedule-times > * + * {
+    border-left: 0;
+    border-top: 1px solid #cbdacb;
+  }
+  .schedule-places {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 17px;
+    margin-top: 20px;
+  }
+  .schedule-destination {
+    border: 0;
+    border-bottom: 1px solid #d2dfd3;
+    padding: 0;
+  }
+  .schedule-destination .place-title {
+    font-size: 18px;
+  }
+}
+@media (min-width: 1000px) and (max-height: 720px) {
+  .activity-workbench .activity-schedule {
+    padding: 16px 20px;
+  }
+  .schedule-heading {
+    margin-bottom: 14px;
+  }
+  .schedule-times {
+    padding-block: 10px;
+  }
+  .schedule-places {
+    margin-top: 16px;
+  }
+}
+@container activity-schedule (max-width: 560px) {
+  .schedule-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .schedule-heading > div {
+    display: contents;
+  }
+  .schedule-heading h2 {
+    grid-area: 1 / 1;
+  }
+  .schedule-heading p {
+    grid-area: 2 / 1 / 3 / -1;
+    margin: 0;
+  }
+  .schedule-heading .schedule-reopen {
+    grid-area: 1 / 2;
+    min-height: 42px;
+    padding-inline: 10px;
+  }
+}
 .activity-workbench .section-title {
   align-items: flex-start;
   flex-wrap: wrap;
@@ -2338,8 +2594,7 @@ useForegroundRefresh(() => {
   }
 }
 
-.activity-media,
-.activity-advanced {
+.activity-media {
   display: grid;
   gap: 16px;
   margin-top: 14px;
@@ -2419,27 +2674,6 @@ useForegroundRefresh(() => {
   padding: 4px;
   font-size: 12px;
   white-space: nowrap;
-}
-.activity-advanced :deep(fieldset) {
-  min-inline-size: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.activity-advanced :deep(legend) {
-  max-width: 100%;
-  margin-bottom: 8px;
-  padding: 0;
-  color: var(--rf-ink);
-  font-size: 14px;
-}
-.activity-advanced :deep(.nav-toolbar .field-hint) {
-  flex-basis: 100%;
-}
-.activity-advanced :deep(.nav-toolbar) {
-  gap: 8px;
 }
 .activity-identity {
   align-items: flex-start;

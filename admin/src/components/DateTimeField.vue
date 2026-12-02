@@ -11,6 +11,7 @@ const props = withDefaults(
     presets?: string[];
     error?: string;
     required?: boolean;
+    schedule?: boolean;
   }>(),
   { presets: () => [], error: "", required: false },
 );
@@ -49,6 +50,7 @@ const commonTimes = computed(() =>
     .slice(0, Math.max(6, props.presets.length)),
 );
 function rememberTime(time: string) {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) return;
   loadTimeCounts();
   timeCounts.value[time] = (timeCounts.value[time] ?? 0) + 1;
   try {
@@ -79,6 +81,14 @@ const timePart = computed({
       datePart.value || value ? `${datePart.value}T${value}` : "",
     );
   },
+});
+const weekdayFormat = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  weekday: "short",
+});
+const weekday = computed(() => {
+  const value = Date.parse(`${datePart.value}T12:00:00+08:00`);
+  return Number.isFinite(value) ? weekdayFormat.format(value) : "";
 });
 const picker = ref(false);
 const draftDate = ref("");
@@ -167,59 +177,80 @@ function apply() {
 }
 </script>
 <template>
-  <div class="datetime-field">
+  <div class="datetime-field" :class="{ 'schedule-date': schedule }">
     <label class="datetime-label" :for="id">
-      <AppIcon name="calendar" :size="16" />
+      <AppIcon v-if="!schedule" name="calendar" :size="16" />
       <span
         >{{ label }} <span v-if="required" class="required-mark">*</span></span
       >
     </label>
     <div class="datetime-inputs">
-      <input
-        :id="id"
-        v-model="datePart"
-        class="datetime-date"
-        type="date"
-        readonly
-        placeholder="选择日期"
-        aria-haspopup="dialog"
-        :aria-required="required ? 'true' : undefined"
-        @mousedown.prevent
-        @click.prevent="openPicker"
-        @keydown.enter.prevent="openPicker"
-        @keydown.space.prevent="openPicker"
-      />
-      <input
-        :id="`${id}-time`"
-        v-model="timePart"
-        class="datetime-time"
-        type="time"
-        readonly
-        placeholder="选择时间"
-        aria-haspopup="dialog"
-        :aria-label="`${label}的具体时间`"
-        :aria-required="required ? 'true' : undefined"
-        @mousedown.prevent
-        @click.prevent="openPicker"
-        @keydown.enter.prevent="openPicker"
-        @keydown.space.prevent="openPicker"
-      />
+      <div class="date-control">
+        <span v-if="schedule" class="date-display" aria-hidden="true">
+          <strong :class="{ 'no-date': !datePart }">{{
+            datePart ? datePart.replaceAll("-", ".") : "选择日期"
+          }}</strong>
+          <small>{{ weekday }}</small>
+          <AppIcon name="calendar" :size="18" />
+        </span>
+        <input
+          :id="id"
+          v-model="datePart"
+          class="datetime-date"
+          type="date"
+          :readonly="!schedule"
+          placeholder="选择日期"
+          aria-haspopup="dialog"
+          :aria-required="required ? 'true' : undefined"
+          @mousedown.prevent
+          @click.prevent="openPicker"
+          @keydown.enter.prevent="openPicker"
+          @keydown.space.prevent="openPicker"
+        />
+      </div>
+      <div class="time-entry">
+        <label v-if="schedule" class="schedule-caption" :for="`${id}-time`"
+          >时分</label
+        >
+        <div class="time-control">
+          <span v-if="schedule" class="time-display" aria-hidden="true">
+            <AppIcon name="clock" :size="16" />{{ timePart || "选择时间" }}
+          </span>
+          <input
+            :id="`${id}-time`"
+            v-model="timePart"
+            class="datetime-time"
+            type="time"
+            :readonly="!schedule"
+            placeholder="选择时间"
+            aria-haspopup="dialog"
+            :aria-label="`${label}的具体时间`"
+            :aria-required="required ? 'true' : undefined"
+            @mousedown.prevent
+            @click.prevent="openPicker"
+            @keydown.enter.prevent="openPicker"
+            @keydown.space.prevent="openPicker"
+          />
+        </div>
+      </div>
     </div>
     <div v-if="commonTimes.length" class="time-presets" aria-label="常用时间">
-      <span>快捷选择</span>
-      <button
-        v-for="preset in commonTimes"
-        :key="preset"
-        type="button"
-        class="time-preset"
-        :class="{ 'is-active': timePart === preset }"
-        :aria-pressed="timePart === preset"
-        :disabled="!datePart"
-        :title="datePart ? undefined : '请先选择日期'"
-        @click="timePart = preset"
-      >
-        {{ preset }}
-      </button>
+      <span class="schedule-caption">快捷选择</span>
+      <div class="preset-options">
+        <button
+          v-for="preset in commonTimes"
+          :key="preset"
+          type="button"
+          class="time-preset"
+          :class="{ 'is-active': timePart === preset }"
+          :aria-pressed="timePart === preset"
+          :disabled="!datePart"
+          :title="datePart ? undefined : '请先选择日期'"
+          @click="timePart = preset"
+        >
+          {{ preset }}
+        </button>
+      </div>
     </div>
     <small class="field-error">{{ error }}</small>
     <FormModal v-if="picker" size="lg" @close="picker = false">
@@ -350,6 +381,17 @@ function apply() {
         </div>
       </div>
       <div class="dialog-actions">
+        <button
+          v-if="schedule && modelValue"
+          type="button"
+          class="text-button clear-schedule"
+          @click="
+            emit('update:modelValue', '');
+            picker = false;
+          "
+        >
+          清空时间
+        </button>
         <button type="button" class="secondary" @click="picker = false">
           取消
         </button>
@@ -391,6 +433,12 @@ function apply() {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(118px, 0.65fr);
   gap: 10px;
+}
+.date-control,
+.time-entry,
+.time-control,
+.preset-options {
+  display: contents;
 }
 .datetime-inputs input {
   min-height: 44px;
@@ -445,6 +493,163 @@ function apply() {
 }
 .datetime-field .field-error {
   margin-top: 6px;
+}
+.schedule-date {
+  display: grid;
+  grid-template-columns: minmax(82px, 0.85fr) minmax(0, 1.55fr);
+  align-content: start;
+  align-items: start;
+  column-gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px clamp(14px, 1.8cqw, 27px);
+}
+.schedule-date .datetime-label,
+.schedule-date .date-control,
+.schedule-date .field-error {
+  grid-column: 1 / -1;
+}
+.schedule-date .datetime-label {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.schedule-date .datetime-inputs {
+  display: contents;
+}
+.schedule-date .date-control,
+.schedule-date .time-control {
+  display: block;
+  position: relative;
+  min-width: 0;
+}
+.schedule-date .date-control {
+  border-bottom: 1px solid #b8cbb8;
+  margin-bottom: 13px;
+}
+.date-display,
+.time-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--rf-ink);
+}
+.date-display {
+  min-height: 52px;
+}
+.date-display strong {
+  font:
+    600 clamp(24px, 2.55cqw, 36px)/1.15 "Segoe UI",
+    sans-serif;
+  letter-spacing: -0.035em;
+}
+.date-display strong.no-date {
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 550;
+  letter-spacing: 0;
+  color: var(--rf-muted);
+}
+.date-display small {
+  color: #40634c;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.date-display .app-icon {
+  margin-inline-start: auto;
+  color: #52745c;
+}
+.schedule-date .time-entry,
+.schedule-date .time-presets {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  min-width: 0;
+}
+.schedule-date .schedule-caption {
+  display: block;
+  margin: 0;
+  color: #52675b;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+.schedule-date .time-control,
+.schedule-date .preset-options {
+  border: 1px solid #afc6b3;
+  border-radius: 6px;
+  background: white;
+}
+.time-display {
+  min-height: 42px;
+  padding-inline: 9px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.time-display .app-icon {
+  color: #52745c;
+}
+.schedule-date .datetime-inputs input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 5px;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.schedule-date .datetime-inputs input:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--rf-primary);
+  outline-offset: 2px;
+}
+.schedule-date .preset-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+}
+.schedule-date .time-preset {
+  min-width: 0;
+  min-height: 42px;
+  margin: 0;
+  padding: 0 1px;
+  border: 3px solid transparent;
+  border-radius: 7px;
+  color: var(--rf-ink);
+  background: transparent;
+  font-size: 13px;
+}
+.schedule-date .time-preset:hover:not(:disabled) {
+  background: #eaf4e7 padding-box;
+}
+.schedule-date .time-preset.is-active {
+  color: white;
+  background: #247a52 padding-box;
+}
+.schedule-date .time-preset.is-active:hover:not(:disabled) {
+  background: #1e6846 padding-box;
+}
+.clear-schedule {
+  margin-inline-end: auto;
+}
+@container activity-schedule (max-width: 745px) {
+  .schedule-date {
+    padding: 14px 16px;
+  }
+  .schedule-date .date-control {
+    margin-bottom: 8px;
+  }
+  .date-display {
+    min-height: 45px;
+  }
 }
 .date-time-picker {
   display: grid;

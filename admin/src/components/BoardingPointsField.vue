@@ -4,6 +4,7 @@ import { errorMessage, request } from "../api";
 import { boardingDisplayName, boardingName } from "../boarding";
 import { maxBoardingPoints } from "../forms";
 import type { BoardingPointLocation, NavigationPoint } from "../types";
+import AppIcon from "./AppIcon.vue";
 
 defineProps<{ disabled: boolean; error?: string }>();
 const selected = defineModel<string[]>({ required: true });
@@ -13,6 +14,7 @@ const navigation = defineModel<NavigationPoint[]>("navigation", {
 const catalog = ref<BoardingPointLocation[]>([]);
 const loading = ref(true);
 const loadError = ref("");
+const search = ref("");
 const choices = computed(() => {
   const rows = new Map<string, BoardingPointLocation>();
   for (const row of catalog.value) {
@@ -45,6 +47,22 @@ const choices = computed(() => {
     });
   }
   return [...rows.values()];
+});
+const busSuffix = /\s*(?:\[公交站\]|【公交站】|\(公交站\)|（公交站）)$/u;
+const normalize = (text: string) =>
+  text.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+const filteredChoices = computed(() => {
+  const query = normalize(search.value);
+  return choices.value.flatMap((row) => {
+    const display = boardingDisplayName(row);
+    if (
+      query &&
+      !normalize([display, row.address, row.name].join(" ")).includes(query)
+    )
+      return [];
+    const title = display.replace(busSuffix, "") || display;
+    return [{ ...row, display, title, isBusStop: title !== display }];
+  });
 });
 async function load() {
   loading.value = true;
@@ -95,7 +113,9 @@ function toggle(row: BoardingPointLocation) {
         `nav-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       kind: "BOARDING",
       label: row.name,
-      ...(row.displayName?.trim() ? { displayName: row.displayName.trim() } : {}),
+      ...(row.displayName?.trim()
+        ? { displayName: row.displayName.trim() }
+        : {}),
       address: row.address || (row.displayName ? "" : row.name),
       latitude: row.latitude,
       longitude: row.longitude,
@@ -107,23 +127,61 @@ onMounted(load);
 
 <template>
   <fieldset class="boarding-points" :disabled="disabled">
-    <legend>上车地点</legend>
-    <div v-if="choices.length" class="point-choices">
-      <label v-for="row in choices" :key="row.name" class="point-choice" :title="row.address || boardingDisplayName(row)">
+    <legend class="sr-only">上车地点</legend>
+    <div class="boarding-heading">
+      <div>
+        <div class="boarding-title">
+          <strong>上车地点</strong
+          ><span aria-live="polite">已选 {{ selected.length }} 处</span>
+        </div>
+        <p class="boarding-note">可多选，报名时每人选择一处。</p>
+      </div>
+      <label v-if="choices.length" class="boarding-search">
+        <AppIcon name="search" :size="17" />
+        <input
+          v-model="search"
+          type="search"
+          aria-label="搜索站名、线路或地址"
+          placeholder="搜索站名、线路或地址"
+        />
+      </label>
+    </div>
+    <div v-if="filteredChoices.length" class="point-choices">
+      <label
+        v-for="row in filteredChoices"
+        :key="row.name"
+        class="point-choice"
+        :title="row.address || row.display"
+      >
         <input
           type="checkbox"
+          :aria-label="row.display"
           :checked="selected.includes(row.name)"
           :disabled="atLimit(row)"
           @change="toggle(row)"
         />
         <span class="point-copy">
-          <span class="point-name">{{ boardingDisplayName(row) }}</span>
-          <small v-if="row.address && row.address !== boardingDisplayName(row)" class="point-detail">
+          <span class="point-name"
+            >{{ row.title
+            }}<small v-if="row.isBusStop" class="point-kind"
+              >公交站</small
+            ></span
+          >
+          <small
+            v-if="row.address && row.address !== row.display"
+            class="point-detail"
+          >
             {{ row.address }}
           </small>
         </span>
       </label>
     </div>
+    <p v-else-if="choices.length" class="boarding-empty" role="status">
+      没有找到匹配的上车地点。
+      <button type="button" class="text-button" @click="search = ''">
+        清空搜索
+      </button>
+    </p>
     <small v-if="loading" class="field-hint">正在加载上车点…</small>
     <small v-else-if="loadError" class="field-error" role="alert"
       >{{ loadError }}
@@ -134,7 +192,7 @@ onMounted(load);
     <small v-else-if="!choices.length" class="field-hint"
       >暂无上车点，请先在「上车点设置」添加地址。</small
     >
-    <small v-else class="field-hint">可多选，报名时每人选择一处。</small>
+    <small v-else class="field-hint">站点由「上车点设置」维护。</small>
     <small v-if="error" class="field-error" role="alert">{{ error }}</small>
   </fieldset>
 </template>
@@ -142,41 +200,98 @@ onMounted(load);
 <style scoped>
 .boarding-points {
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
-.boarding-points legend {
-  margin-bottom: 6px;
+.boarding-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+.boarding-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.boarding-title strong {
+  color: var(--rf-ink);
+  font-size: 20px;
+  line-height: 1.4;
+}
+.boarding-title span {
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #eaf4e7;
+  color: #245e3b;
+  font-size: 12px;
   font-weight: 600;
 }
+.boarding-note,
+.boarding-empty {
+  margin: 4px 0 0;
+  color: var(--rf-muted);
+  font-size: 13px;
+}
+.boarding-search {
+  position: relative;
+  display: block;
+  margin: 0;
+  width: min(225px, 100%);
+}
+.boarding-search .app-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--rf-muted);
+  pointer-events: none;
+}
+.boarding-search input {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding-inline: 36px 10px;
+  background: #f8faf7;
+  font-weight: 400;
+}
 .point-choices {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
-  max-width: 100%;
-  overflow-x: auto;
-  margin-bottom: 6px;
-  padding: 2px 2px 6px;
-  scrollbar-width: thin;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
 }
 .point-choices .point-choice {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 40px;
+  gap: 12px;
+  min-width: 0;
+  min-height: 66px;
   margin: 0;
+  padding: 9px 14px;
+  border: 1px solid #d2dfd3;
+  border-radius: 7px;
+  background: white;
   cursor: pointer;
-  flex: 0 0 auto;
-  max-width: min(270px, 84%);
-  border-radius: 8px;
-  padding: 6px 10px;
-  background: var(--rf-surface-subtle);
+}
+.point-choices .point-choice:hover {
+  border-color: #91af97;
 }
 .point-choices .point-choice:has(input:checked) {
-  background: var(--rf-soft);
+  border-color: #84aa8b;
+  background: #eaf4e7;
+}
+.point-choices .point-choice:has(input:focus-visible) {
+  outline: 2px solid var(--rf-primary);
+  outline-offset: 2px;
 }
 .point-choice input {
   width: 18px;
   height: 18px;
-  flex-shrink: 0;
+  min-height: 0;
+  flex: none;
   margin: 0;
   accent-color: var(--rf-primary);
 }
@@ -184,19 +299,50 @@ onMounted(load);
   display: grid;
   gap: 3px;
   min-width: 0;
-}
-.point-name,
-.point-detail {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .point-name {
   color: var(--rf-ink);
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.point-kind {
+  display: inline-block;
+  margin-left: 7px;
+  padding-left: 7px;
+  border-left: 1px solid #c4d5c6;
+  color: var(--rf-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 .point-detail {
   color: var(--rf-muted);
+  font-size: 14px;
   font-weight: 400;
+  line-height: 1.45;
+}
+.boarding-points > .field-hint {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+@container activity-schedule (max-width: 745px) {
+  .boarding-title strong {
+    font-size: 18px;
+  }
+}
+@container activity-schedule (max-width: 560px) {
+  .point-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .boarding-search {
+    width: 100%;
+  }
+  .point-choices .point-choice {
+    min-height: 58px;
+    padding: 8px 12px;
+  }
 }
 </style>

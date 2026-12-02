@@ -300,6 +300,28 @@ describe("editor workflow", () => {
     ).toBe("true");
     wrapper.unmount();
   });
+  it("updates the schedule summary across years, incomplete drafts and invalid order", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const { wrapper } = await render("/activities/new");
+    const summary = wrapper.get(".schedule-summary");
+    expect(summary.text()).toContain("待补齐");
+    await wrapper.get("#activity-start").setValue("2027-01-01");
+    await wrapper.get("#activity-start-time").setValue("09:00");
+    await wrapper.get("#activity-end").setValue("2027-01-02");
+    await wrapper.get("#activity-end-time").setValue("17:15");
+    await wrapper.get("#activity-deadline").setValue("2026-12-30");
+    await wrapper.get("#activity-deadline-time").setValue("18:00");
+    expect(summary.text()).toContain("32 小时 15 分钟");
+    expect(summary.text()).toContain("39 小时");
+    expect(wrapper.get(".date-display small").text()).toBe("周五");
+    await wrapper.get("#activity-end").setValue("2026-12-31");
+    expect(summary.text()).toContain("请核对起止时间");
+    await wrapper.get("#activity-end").trigger("click");
+    await wrapper.get(".clear-schedule").trigger("click");
+    expect(summary.text()).toContain("待补齐");
+    expect(wrapper.get<HTMLInputElement>("#activity-end-time").element.value).toBe("");
+    wrapper.unmount();
+  });
   it("opens one calendar and time dialog and fills the selected values", async () => {
     vi.stubGlobal("fetch", vi.fn());
     const { wrapper } = await render("/activities/new");
@@ -965,6 +987,13 @@ describe("editor workflow", () => {
       await choice
         .get("input")
         .setValue(choice.get(".point-name").text() !== "海滨公园东门");
+    const search = wrapper.get('.boarding-search input');
+    await search.setValue("南广场");
+    expect(wrapper.findAll(".point-choice")).toHaveLength(1);
+    expect(wrapper.get(".boarding-title").text()).toContain("已选 2 处");
+    await search.setValue("无匹配的站点");
+    expect(wrapper.findAll(".point-choice")).toHaveLength(0);
+    expect(wrapper.get(".boarding-empty").text()).toContain("没有找到");
     expect(
       fetch.mock.calls.some(([, options]) => options?.method === "POST"),
     ).toBe(false);
