@@ -123,7 +123,8 @@ public class ActivityService {
               r.getInt("early_bird_participant_limit"), r.getInt("early_bird_remaining"),
               EarlyBirdPricingMode.valueOf(r.getString("early_bird_pricing_mode")),
               r.getInt("early_bird_pricing_value"), r.getBoolean("early_bird_stack_member")),
-           json.readValue(r.getString("route_details"), RouteDetails.class));
+           json.readValue(r.getString("route_details"), RouteDetails.class),
+           json.readValue(r.getString("recommended_gear_urls"), new TypeReference<List<String>>() {}));
     } catch (java.io.IOException e) {
       throw new IllegalStateException("Invalid persisted activity JSON", e);
     }
@@ -389,6 +390,7 @@ public class ActivityService {
       throw new ApiException(400, "INVALID_DATES", "结束时间应晚于开始时间，报名截止不得晚于开始时间");
     validateUrl(i.coverUrl());
     if (i.galleryUrls() != null) i.galleryUrls().forEach(this::validateUrl);
+    if (i.recommendedGearUrls() != null) i.recommendedGearUrls().forEach(this::validateUrl);
   }
 
   private void requireSchedule(OffsetDateTime start, OffsetDateTime end, OffsetDateTime deadline) {
@@ -416,9 +418,21 @@ public class ActivityService {
 
   String gallery(ActivityInput i) {
     try {
-      return json.writeValueAsString(i.galleryUrls() == null ? List.of() : i.galleryUrls());
+      return imageListJson(i.galleryUrls());
     } catch (Exception e) {
       throw new IllegalArgumentException("Invalid gallery");
+    }
+  }
+
+  private String imageListJson(List<String> urls) throws com.fasterxml.jackson.core.JsonProcessingException {
+    return json.writeValueAsString(urls == null ? List.of() : urls);
+  }
+
+  private String recommendedGearJson(List<String> urls) {
+    try {
+      return imageListJson(urls);
+    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+      throw new IllegalStateException("Cannot serialize recommended gear photos", e);
     }
   }
 
@@ -576,8 +590,8 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "INSERT INTO"
-            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points,precautions,category_id,route_details)"
-            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?,?,?,?)",
+            + " activity(id,title,category,cover_url,gallery_urls,summary,description,location,meeting_point,start_at,end_at,registration_deadline,capacity,status,price_cents,identity_required,boarding_points,navigation_points,precautions,category_id,route_details,recommended_gear_urls)"
+            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT',0,?,?,?,?,?,?,?)",
         id,
         i.title().strip(),
         i.category().name(),
@@ -594,7 +608,7 @@ public class ActivityService {
         pointsJson,
         navJson,
         i.precautions() == null ? DEFAULT_PRECAUTIONS : i.precautions().strip(),
-        selectedCategory(i, null), routeDetailsJson(i.routeDetails()));
+        selectedCategory(i, null), routeDetailsJson(i.routeDetails()), recommendedGearJson(i.recommendedGearUrls()));
     audit(actor, id, "ACTIVITY_CREATE");
     return get(id, true);
   }
@@ -658,7 +672,7 @@ public class ActivityService {
     String navJson = navigationPointsJson(navPoints);
     db.update(
         "UPDATE activity SET"
-            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,precautions=?,category_id=?,route_details=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
+            + " title=?,category=?,cover_url=?,gallery_urls=?,summary=?,description=?,location=?,meeting_point=?,start_at=?,end_at=?,registration_deadline=?,capacity=?,identity_required=?,boarding_points=?,navigation_points=?,precautions=?,category_id=?,route_details=?,recommended_gear_urls=?,version=version+1,updated_at=CURRENT_TIMESTAMP"
             + " WHERE id=?",
         i.title().strip(),
         i.category().name(),
@@ -677,6 +691,7 @@ public class ActivityService {
         i.precautions() == null ? a.precautions() : i.precautions().strip(),
         selectedCategory(i, a),
         routeDetailsJson(i.routeDetails() == null ? a.routeDetails() : i.routeDetails()),
+        recommendedGearJson(i.recommendedGearUrls() == null ? a.recommendedGearUrls() : i.recommendedGearUrls()),
         id);
     audit(actor, id, "ACTIVITY_EDIT");
     Activity edited = get(id, true);

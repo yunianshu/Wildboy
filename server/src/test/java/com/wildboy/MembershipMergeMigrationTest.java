@@ -10,10 +10,16 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 class MembershipMergeMigrationTest {
+  private static final String SHARED = "classpath:db/migration";
+  private static final String GEAR_BRANCH = "classpath:db/migration-recommended-gear";
+  private static final String DELIVERY_BRANCH = "classpath:db/migration-shop-delivery";
+
   @TempDir Path legacyMigrations;
 
   @Test void v44BranchBackfillsOnlyItsThreeMissingMigrationsAndKeepsStrictValidation() throws Exception {
@@ -27,11 +33,12 @@ class MembershipMergeMigrationTest {
       var source = new DriverManagerDataSource(pg.getJdbcUrl("postgres", "postgres"), "postgres", "");
       String location = "filesystem:" + legacyMigrations.toAbsolutePath();
       Flyway.configure().dataSource(source).locations(location).target("44").load().migrate();
-      var latest = Flyway.configure().dataSource(source).load();
+      var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       var strategy = new BranchMigrationStrategy();
       var extra = Files.createDirectory(legacyMigrations.resolve("extra"));
       Files.writeString(extra.resolve("V42_9__unrelated.sql"), "SELECT 1;");
-      var all = Flyway.configure().dataSource(source).locations("classpath:db/migration", "filesystem:" + extra.toAbsolutePath()).load();
+      var all = Flyway.configure().dataSource(source)
+          .locations(SHARED, GEAR_BRANCH, "filesystem:" + extra.toAbsolutePath()).load();
       org.assertj.core.api.Assertions.assertThatThrownBy(() -> strategy.migrate(all))
           .isInstanceOf(org.flywaydb.core.api.exception.FlywayValidateException.class);
       var db = new JdbcTemplate(source);
@@ -47,6 +54,34 @@ class MembershipMergeMigrationTest {
           .containsExactly("43.1","43.2","43.3");
       latest.validate();
       strategy.migrate(latest);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void upgradesBothVersion47HistoriesWithoutChangingTheirChecksums(boolean deliveryFirst) throws Exception {
+    try (var pg = EmbeddedPostgres.builder().setServerConfig("unix_socket_directories", "").start()) {
+      var source = new DriverManagerDataSource(pg.getJdbcUrl("postgres", "postgres"), "postgres", "");
+      Flyway.configure().dataSource(source).locations(SHARED, deliveryFirst ? DELIVERY_BRANCH : GEAR_BRANCH)
+          .target(deliveryFirst ? "50" : "47").load().migrate();
+      var db = new JdbcTemplate(source);
+      String history = "SELECT script, checksum FROM flyway_schema_history WHERE version='47'";
+      var applied47 = db.queryForMap(history);
+
+      var config = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH);
+      var strategy = new BranchMigrationStrategy();
+      strategy.customize(config);
+      var latest = config.load();
+      strategy.migrate(latest);
+
+      assertThat(db.queryForMap(history)).isEqualTo(applied47);
+      assertThat(db.queryForObject("SELECT script FROM flyway_schema_history WHERE version=?", String.class,
+          deliveryFirst ? "50.1" : "47.1"))
+          .isEqualTo(deliveryFirst ? "V50_1__activity_recommended_gear.sql" : "V47_1__shop_delivery_signature.sql");
+      assertThat(db.queryForList("SELECT recommended_gear_urls FROM activity")).isEmpty();
+      assertThat(db.queryForList("SELECT delivery_signed_at FROM shop_order")).isEmpty();
+      latest.validate();
+      assertThat(latest.migrate().migrationsExecuted).isZero();
     }
   }
 
@@ -148,11 +183,13 @@ class MembershipMergeMigrationTest {
       assertThat(Flyway.configure().dataSource(source).target("46").load().migrate().migrationsExecuted).isEqualTo(1);
       db.update("UPDATE shop_order SET status='SHIPPED',shipped_at=CURRENT_TIMESTAMP-INTERVAL '4 days',confirm_reminded_at=CURRENT_TIMESTAMP WHERE id='order'");
       var legacyAttempt = db.queryForObject("SELECT confirm_reminded_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class);
-      var latest = Flyway.configure().dataSource(source).load();
+      var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
-          .contains("47", "48", "49", "50");
+          .containsExactlyInAnyOrder("47", "47.1", "48", "49", "50");
       assertThat(db.queryForObject("SELECT legacy_reminder_attempt_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class)).isEqualTo(legacyAttempt);
       assertThat(db.queryForObject("SELECT delivery_signed_at IS NULL AND confirm_reminded_at IS NULL FROM shop_order WHERE id='order'", Boolean.class)).isTrue();
+      assertThat(db.queryForList("SELECT recommended_gear_urls FROM activity ORDER BY id", String.class))
+          .containsExactly("[]", "[]");
       assertThat(db.queryForObject("SELECT cardinality(sizes)+cardinality(colors)+cardinality(gallery_urls) FROM product WHERE id='gear'", Integer.class)).isZero();
       assertThat(db.queryForMap("SELECT product_size, product_color FROM shop_order_item WHERE id='item'"))
           .containsEntry("product_size", null).containsEntry("product_color", null);

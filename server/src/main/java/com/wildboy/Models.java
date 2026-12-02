@@ -141,12 +141,12 @@ public final class Models {
       OffsetDateTime updatedAt, boolean identityRequired,
       int confirmedCount, int pendingPaymentCount, List<String> boardingPoints,
       List<NavigationPoint> navigationPoints, String precautions, String categoryId, String categoryName,
-      EarlyBirdOffer earlyBird, RouteDetails routeDetails) {
+      EarlyBirdOffer earlyBird, RouteDetails routeDetails, List<String> recommendedGearUrls) {
     public Activity withNavigationPoints(List<NavigationPoint> points) {
       return new Activity(id, title, category, coverUrl, galleryUrls, summary, description,
           location, meetingPoint, startAt, endAt, registrationDeadline, capacity,
           registeredCount, status, priceCents, currency, version, createdAt, updatedAt,
-          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions, categoryId, categoryName, earlyBird, routeDetails);
+          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions, categoryId, categoryName, earlyBird, routeDetails, recommendedGearUrls);
     }
     public Activity(
         String id, String title, Category category, String coverUrl, List<String> galleryUrls,
@@ -158,7 +158,7 @@ public final class Models {
       this(id, title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint,
           startAt, endAt, registrationDeadline, capacity, registeredCount, status, priceCents,
           currency, version, createdAt, updatedAt, identityRequired, confirmedCount,
-          pendingPaymentCount, boardingPoints, List.of(), "", category.name(), null, null, null);
+          pendingPaymentCount, boardingPoints, List.of(), "", category.name(), null, null, null, List.of());
     }
   }
 
@@ -181,12 +181,14 @@ public final class Models {
       @Size(max = 30) List<@Valid NavigationPoint> navigationPoints,
       @Size(max = 4000) String precautions,
       @Size(max = 36) String categoryId,
-      @Valid RouteDetails routeDetails) {
+      @Valid RouteDetails routeDetails,
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+      @Size(max = 8) List<@NotBlank @Size(max = 2048) String> recommendedGearUrls) {
     @com.fasterxml.jackson.annotation.JsonCreator
     public ActivityInput {}
 
     public ActivityInput(String title, Category category, String coverUrl, List<String> galleryUrls, String summary, String description, String location, String meetingPoint, OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime registrationDeadline, int capacity, int priceCents, Long version, Boolean identityRequired, List<String> boardingPoints, List<NavigationPoint> navigationPoints, String precautions, String categoryId) {
-      this(title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint, startAt, endAt, registrationDeadline, capacity, priceCents, version, identityRequired, boardingPoints, navigationPoints, precautions, categoryId, null);
+      this(title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint, startAt, endAt, registrationDeadline, capacity, priceCents, version, identityRequired, boardingPoints, navigationPoints, precautions, categoryId, null, null);
     }
 
     public ActivityInput(String title, Category category, String coverUrl, List<String> galleryUrls, String summary, String description, String location, String meetingPoint, OffsetDateTime startAt, OffsetDateTime endAt, OffsetDateTime registrationDeadline, int capacity, int priceCents, Long version, Boolean identityRequired, List<String> boardingPoints, List<NavigationPoint> navigationPoints, String precautions) {

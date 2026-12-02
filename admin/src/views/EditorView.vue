@@ -62,6 +62,8 @@ const previewContentLoading = ref(false);
 const previewContentError = ref("");
 let previewEpoch = 0;
 const galleryUploading = ref(false);
+const gearUploading = ref(false);
+const gearImageLimit = 8;
 const editorError = ref<HTMLElement | null>(null);
 function revealEditorError() {
   void nextTick(() => {
@@ -106,6 +108,11 @@ const route = useRoute(),
   uncertainCreate = ref(false),
   identityLockedByServer = ref(false),
   dialog = ref<"publish" | "cancel" | null>(null);
+watch(success, (value, _previous, onCleanup) => {
+  if (!value) return;
+  const timer = setTimeout(() => (success.value = ""), 3500);
+  onCleanup(() => clearTimeout(timer));
+});
 watch(id, () => {
   editSection.value = "basic";
   contentVisible.value = false;
@@ -137,6 +144,7 @@ const fields = reactive({
     categoryName: undefined as string | undefined,
     coverUrl: "",
     galleryUrls: [] as string[],
+    recommendedGearUrls: [] as string[],
     summary: "",
     description: "",
     routeDetails: routeDetailsForm(),
@@ -183,7 +191,7 @@ const sectionFields: Record<SectionId, readonly string[]> = {
     "boardingPoints",
   ],
   pricing: ["capacity", "priceCents", "earlyBird"],
-  detail: ["description", "routeDetails", "precautions"],
+  detail: ["description", "routeDetails", "recommendedGearUrls", "precautions"],
   rich: [],
 };
 function sectionErrorCount(section: SectionId) {
@@ -193,9 +201,8 @@ function selectSection(section: SectionId) {
   if (section === "rich") void jumpToContent(false);
   else editSection.value = section;
 }
-function moveGalleryImage(index: number, direction: -1 | 1) {
+function moveGalleryImage(index: number, direction: -1 | 1, pictures = fields.galleryUrls) {
   const target = index + direction;
-  const pictures = fields.galleryUrls;
   if (target < 0 || target >= pictures.length) return;
   [pictures[index], pictures[target]] = [pictures[target], pictures[index]];
 }
@@ -242,6 +249,7 @@ const previewActivity = computed<ActivityPreviewData>(() => {
     categoryName: selectedCategoryName.value,
     coverUrl: fields.coverUrl,
     galleryUrls: fields.galleryUrls,
+    recommendedGearUrls: [...fields.recommendedGearUrls],
     summary: fields.summary,
     description: fields.description,
     routeDetails: routeDetailsPayload(fields.routeDetails),
@@ -321,6 +329,7 @@ function assign(data: Activity) {
     categoryName: data.categoryName,
     coverUrl: data.coverUrl,
     galleryUrls: [...(data.galleryUrls || [])],
+    recommendedGearUrls: [...(data.recommendedGearUrls || [])],
     summary: data.summary,
     description: data.description,
     routeDetails: routeDetailsForm(data.routeDetails),
@@ -394,6 +403,7 @@ function input(): ActivityInput {
     ...(fields.categoryId ? { categoryId: fields.categoryId } : {}),
     coverUrl: fields.coverUrl.trim(),
     galleryUrls: [...fields.galleryUrls],
+    recommendedGearUrls: [...fields.recommendedGearUrls],
     summary: fields.summary.trim(),
     description: fields.description.trim(),
     routeDetails: routeDetailsPayload(fields.routeDetails),
@@ -449,6 +459,7 @@ async function save() {
   if (
     saving.value ||
     galleryUploading.value ||
+    gearUploading.value ||
     readonly.value ||
     conflict.value ||
     uncertainCreate.value ||
@@ -713,7 +724,7 @@ async function handleReopened(created: Activity) {
 function requestAction(action: "publish" | "cancel") {
   error.value = "";
   success.value = "";
-  if (dirty.value || saving.value) {
+  if (dirty.value || saving.value || gearUploading.value) {
     error.value = "请先保存当前修改，再执行发布或取消。";
     return;
   }
@@ -786,6 +797,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
     dirty.value ||
     saving.value ||
     galleryUploading.value ||
+    gearUploading.value ||
     contentEditor.value?.dirty ||
     contentEditor.value?.writeBusy
   ) {
@@ -800,7 +812,7 @@ function saveFromShortcut() {
 }
 useSaveShortcut(saveFromShortcut);
 async function canLeaveEditor() {
-  if (saving.value || galleryUploading.value) return false;
+  if (saving.value || galleryUploading.value || gearUploading.value) return false;
   const editor = contentEditor.value;
   if (editor) return editor.canLeave(dirty.value);
   return !dirty.value || (await askConfirm("修改尚未保存，确定离开吗？"));
@@ -928,9 +940,17 @@ useForegroundRefresh(() => {
           <button type="button" class="secondary" @click="closeEditor">
             <AppIcon name="back" :size="16" />返回活动
           </button>
+          <button
+            v-if="!loading && current?.status === 'PUBLISHED'"
+            type="button"
+            class="danger-outline activity-cancel-action"
+            :disabled="saving || conflict"
+            @click="requestAction('cancel')"
+          >
+            取消活动
+          </button>
         </div>
       </header>
-      <p v-if="success" role="status" class="success-box">{{ success }}</p>
       <p
         v-if="error"
         ref="editorError"
@@ -1640,6 +1660,41 @@ useForegroundRefresh(() => {
                     errors.routeDetails
                   }}</small>
                 </section>
+                <section class="route-editor-group activity-gear" aria-label="建议装备">
+                  <div class="activity-gear-head">
+                    <div class="activity-gear-copy">
+                      <h3>建议装备 <small>{{ fields.recommendedGearUrls.length }} / {{ gearImageLimit }}</small></h3>
+                      <p class="media-hint">可批量添加图片。留空时，小程序不显示。</p>
+                    </div>
+                    <ImageUpload
+                      v-if="fields.recommendedGearUrls.length < gearImageLimit || gearUploading"
+                      label="上传装备图片"
+                      compact
+                      category="ACTIVITY"
+                      :max-files="gearImageLimit - fields.recommendedGearUrls.length"
+                      :disabled="saving || readonly"
+                      @busy="gearUploading = $event"
+                      @uploaded="fields.recommendedGearUrls.length < gearImageLimit && fields.recommendedGearUrls.push($event)"
+                    />
+                  </div>
+                  <div v-if="fields.recommendedGearUrls.length" class="gallery-grid activity-gallery">
+                    <div v-for="(url, i) in fields.recommendedGearUrls" :key="i" class="gallery-item">
+                      <img :src="url" :alt="`第 ${i + 1} 张装备图片`" loading="lazy" />
+                      <div class="activity-gallery-actions">
+                        <button type="button" class="text-button"
+                          :disabled="saving || readonly || gearUploading || i === 0"
+                          @click="moveGalleryImage(i, -1, fields.recommendedGearUrls)">上移</button>
+                        <button type="button" class="text-button"
+                          :disabled="saving || readonly || gearUploading || i === fields.recommendedGearUrls.length - 1"
+                          @click="moveGalleryImage(i, 1, fields.recommendedGearUrls)">下移</button>
+                        <button type="button" class="text-button danger-text"
+                          :disabled="saving || readonly || gearUploading"
+                          @click="fields.recommendedGearUrls.splice(i, 1)">移除</button>
+                      </div>
+                    </div>
+                  </div>
+                  <small v-if="errors.recommendedGearUrls" class="field-error">{{ errors.recommendedGearUrls }}</small>
+                </section>
                 <label>
                   注意事项
                   <textarea
@@ -1670,19 +1725,29 @@ useForegroundRefresh(() => {
                     }}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  class="secondary"
-                  :disabled="
-                    saving ||
-                    readonly ||
-                    !contentEditor?.ready ||
-                    contentEditor.busy
-                  "
-                  @click="contentEditor?.openWechatPaste()"
-                >
-                  <AppIcon name="document" :size="16" />粘贴公众号
-                </button>
+                <div class="activity-rich-actions">
+                  <button
+                    type="button"
+                    class="secondary"
+                    :disabled="!contentEditor?.canUploadImage"
+                    @click="contentEditor?.openImagePicker()"
+                  >
+                    <AppIcon name="upload" :size="16" />上传图片（可多选）
+                  </button>
+                  <button
+                    type="button"
+                    class="secondary"
+                    :disabled="
+                      saving ||
+                      readonly ||
+                      !contentEditor?.ready ||
+                      contentEditor.busy
+                    "
+                    @click="contentEditor?.openWechatPaste()"
+                  >
+                    <AppIcon name="document" :size="16" />粘贴公众号
+                  </button>
+                </div>
               </header>
               <MarkdownEditor
                 media-category="ACTIVITY"
@@ -1695,6 +1760,8 @@ useForegroundRefresh(() => {
                 "
                 :disabled="saving || readonly"
                 :components="false"
+                external-image-upload
+                plain-content-focus
                 :height="620"
                 placeholder="输入行程、路线和注意事项，可直接粘贴图片…"
                 managed-navigation
@@ -1761,7 +1828,7 @@ useForegroundRefresh(() => {
                 v-if="!readonly"
                 :class="current?.status === 'DRAFT' ? 'secondary' : 'primary'"
                 :disabled="
-                  saving || galleryUploading || conflict || uncertainCreate
+                  saving || galleryUploading || gearUploading || conflict || uncertainCreate
                 "
                 title="保存（Ctrl+S / ⌘S）"
                 aria-keyshortcuts="Control+S Meta+S"
@@ -1782,33 +1849,17 @@ useForegroundRefresh(() => {
           </template>
         </footer>
         <div
-          v-if="
-            current &&
-            (current.status === 'PUBLISHED' ||
-              (current.status === 'CANCELLED' && current.registeredCount === 0))
-          "
+          v-if="current?.status === 'CANCELLED' && current.registeredCount === 0"
           class="editor-secondary-actions"
         >
           <span>其他操作</span>
           <button
-            v-if="
-              current.status === 'CANCELLED' && current.registeredCount === 0
-            "
             type="button"
             class="secondary"
             :disabled="saving || conflict"
             @click="reopenAsDraft"
           >
             转回草稿
-          </button>
-          <button
-            v-if="current.status === 'PUBLISHED'"
-            type="button"
-            class="danger-outline"
-            :disabled="saving || conflict"
-            @click="requestAction('cancel')"
-          >
-            取消活动
           </button>
         </div>
       </form>
@@ -1843,6 +1894,11 @@ useForegroundRefresh(() => {
       @retry-content="id && loadPreviewMarkdown(id)"
     />
   </FormModal>
+  <Teleport to="body">
+    <div class="activity-success-toast" role="status">
+      <p v-if="success">{{ success }}</p>
+    </div>
+  </Teleport>
   <ConfirmDialog
     v-if="dialog"
     :busy="saving"
@@ -1859,6 +1915,31 @@ useForegroundRefresh(() => {
   />
 </template>
 <style scoped>
+.activity-success-toast {
+  position: fixed;
+  z-index: 400;
+  inset-block-start: 16px;
+  inset-inline: 16px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.activity-success-toast p {
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--rf-line);
+  border-radius: var(--rf-control-radius);
+  background: var(--rf-surface);
+  color: var(--rf-primary-text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.activity-rich-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-start: auto;
+}
 /* Match the product editor's compact header and section panel. */
 .activity-editor-page {
   max-width: 1400px;
@@ -1881,6 +1962,9 @@ useForegroundRefresh(() => {
   gap: 8px;
 }
 .activity-heading-actions {
+  margin-inline-start: auto;
+}
+.activity-cancel-action {
   margin-inline-start: auto;
 }
 .activity-section-nav {
@@ -2405,6 +2489,34 @@ useForegroundRefresh(() => {
 .route-editor-group { display: grid; gap: 10px; padding-block: 14px; border-top: 1px solid var(--rf-line, #e2e9e1); }
 .route-editor-group h3 { margin: 0; font-size: 16px; }
 .route-editor-group h3 small { margin-left: 6px; font-size: 12px; font-weight: 400; }
+.activity-gear,
+.activity-gear-head,
+.activity-gear-copy {
+  min-width: 0;
+}
+.activity-gear-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.activity-gear-copy {
+  flex: 1 1 230px;
+}
+.activity-gear-copy h3 small {
+  color: var(--rf-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.activity-gear-head :deep(.image-upload) {
+  max-width: 100%;
+}
+.activity-gear .gallery-item img {
+  display: block;
+  object-fit: contain;
+  background: var(--rf-surface-subtle);
+}
 .route-rating-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 202px), 1fr)); gap: 12px 20px; }
 .route-rating-control { min-width: 0; }
 .route-rating-label { display: flex; align-items: baseline; gap: 8px; }
