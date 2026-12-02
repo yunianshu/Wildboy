@@ -93,6 +93,7 @@ public class ActivityService {
   Activity map(ResultSet r, int n) throws SQLException {
     try {
       int occupied=r.getInt("registered_count"),pending=r.getInt("pending_payment_count");
+      var boarding = readBoardingStops(r);
       return new Activity(
           r.getString("id"),
           r.getString("title"),
@@ -115,8 +116,8 @@ public class ActivityService {
           r.getObject("created_at", OffsetDateTime.class),
           r.getObject("updated_at", OffsetDateTime.class), r.getBoolean("identity_required"),
           occupied-pending,pending,
-          json.readValue(r.getString("boarding_points"), new TypeReference<List<String>>() {}),
-          json.readValue(r.getString("navigation_points"), new TypeReference<List<NavigationPoint>>() {}),
+          boarding.names(),
+          boarding.points(),
           r.getString("precautions"), r.getString("effective_category"), r.getString("effective_category_name"),
           r.getInt("early_bird_participant_limit") == 0 ? null : new EarlyBirdOffer(
               r.getInt("early_bird_participant_limit"), r.getInt("early_bird_remaining"),
@@ -226,6 +227,128 @@ public class ActivityService {
     return activity.withNavigationPoints(addLegacyBoardingDisplayNames(activity.navigationPoints()));
   }
 
+  public Activity publicDetail(String id) {
+    Activity activity = get(id, false);
+    var stops = new BoardingStops(activity.boardingPoints(), activity.navigationPoints());
+    var display = boardingDisplay(List.of(stops));
+    var namesWithoutNavigation = new LinkedHashSet<>(stops.names());
+    var points = new ArrayList<NavigationPoint>();
+    for (var point : stops.points()) {
+      if ("BOARDING".equals(point.kind())) {
+        namesWithoutNavigation.remove(point.label());
+        point = point.withBoardingPointLabel(display.label(point.label(), point));
+      }
+      points.add(point);
+    }
+    // Some older activities stored a boarding key without a navigation point.
+    for (String name : namesWithoutNavigation) {
+      String label = display.label(name, null);
+      if (!name.equals(label)) {
+        points.add(new NavigationPoint(null, "BOARDING", name, "", null, null, null, label));
+      }
+    }
+    return activity.withNavigationPoints(points);
+  }
+
+  private record BoardingStops(List<String> names, List<NavigationPoint> points) {}
+
+  private BoardingStops readBoardingStops(ResultSet r) throws SQLException {
+    try {
+      return new BoardingStops(
+          json.readValue(r.getString("boarding_points"), new TypeReference<List<String>>() {}),
+          json.readValue(r.getString("navigation_points"), new TypeReference<List<NavigationPoint>>() {}));
+    } catch (java.io.IOException e) {
+      throw new IllegalStateException("Invalid persisted activity boarding points", e);
+    }
+  }
+
+  private Map<String, BoardingStops> loadBoardingStops(List<String> activityIds) {
+    if (activityIds.isEmpty()) return Map.of();
+    var stops = new HashMap<String, BoardingStops>();
+    db.query("SELECT id, boarding_points, navigation_points FROM activity WHERE id IN ("
+            + String.join(",", Collections.nCopies(activityIds.size(), "?")) + ")",
+        row -> { stops.put(row.getString("id"), readBoardingStops(row)); }, activityIds.toArray());
+    return stops;
+  }
+
+  private BoardingDisplay boardingDisplay(Collection<BoardingStops> activities) {
+    var keys = new HashSet<String>();
+    for (var stops : activities) {
+      keys.addAll(stops.names());
+      for (var point : stops.points()) {
+        if (!"BOARDING".equals(point.kind())) continue;
+        keys.add(point.label());
+        if (point.address() != null && !point.address().isBlank()) keys.add(point.address());
+      }
+    }
+    if (keys.isEmpty()) return new BoardingDisplay("REMARK", Map.of(), Map.of());
+    String bindings = String.join(",", Collections.nCopies(keys.size(), "?"));
+    var args = new ArrayList<>(keys);
+    args.addAll(keys);
+    var byName = new HashMap<String, BoardingPointLocation>();
+    var byAddress = new HashMap<String, List<BoardingPointLocation>>();
+    for (var row : db.query("SELECT " + BOARDING_FIELDS + " FROM activity_boarding_point WHERE name IN ("
+            + bindings + ") OR address IN (" + bindings + ")", this::mapBoardingPoint, args.toArray())) {
+      byName.put(row.name(), row);
+      byAddress.computeIfAbsent(row.address(), key -> new ArrayList<>()).add(row);
+    }
+    return new BoardingDisplay(boardingDisplaySettings().primaryField(), byName, byAddress);
+  }
+
+  private record BoardingDisplay(String primaryField, Map<String, BoardingPointLocation> byName,
+      Map<String, List<BoardingPointLocation>> byAddress) {
+    private static boolean sameLocation(BoardingPointLocation row, NavigationPoint point) {
+      String address = Objects.toString(point.address(), "");
+      return row != null
+          && Objects.equals(row.latitude(), point.latitude())
+          && Objects.equals(row.longitude(), point.longitude())
+          && (row.address().equals(address)
+              || (row.address().isEmpty() && row.name().equals(address) && row.name().equals(point.label())));
+    }
+
+    private BoardingPointLocation catalogPoint(String name, NavigationPoint point) {
+      var row = byName.get(name);
+      if (point == null || sameLocation(row, point)) return row;
+      // Older activities may use an address as their key. Match only the same saved place.
+      if (point.address() == null || point.address().isBlank()) return null;
+      var matches = byAddress.getOrDefault(point.address(), List.of()).stream()
+          .filter(candidate -> sameLocation(candidate, point)).limit(2).toList();
+      return matches.size() == 1 ? matches.getFirst() : null;
+    }
+
+    String label(String name, NavigationPoint point) {
+      var row = catalogPoint(name, point);
+      String remark = row == null ? null : row.remark();
+      String location = firstText(point == null ? null : point.displayName(),
+          row == null ? null : row.displayName());
+      String address = row != null ? row.address() : (point == null ? null : point.address());
+      return switch (primaryField) {
+        case "LOCATION" -> firstText(location, remark, address, name);
+        case "ADDRESS" -> firstText(address, remark, location, name);
+        default -> firstText(remark, location, address, name);
+      };
+    }
+
+    List<Participant> participants(List<Participant> people, BoardingStops stops) {
+      if (stops == null) return people;
+      return people.stream().map(person -> {
+        String name = person.boardingPoint();
+        if (name == null || name.isBlank()) return person;
+        var point = stops.points().stream()
+            .filter(p -> "BOARDING".equals(p.kind()) && name.equals(p.label())).findFirst().orElse(null);
+        if (point == null && !stops.names().contains(name)) return person;
+        return person.withBoardingPointLabel(label(name, point));
+      }).toList();
+    }
+
+    private static String firstText(String... values) {
+      for (String value : values) {
+        if (value != null && !value.isBlank()) return value.strip();
+      }
+      return "";
+    }
+  }
+
   private static boolean needsBoardingDisplayName(NavigationPoint point) {
     return "BOARDING".equals(point.kind())
         && (point.displayName() == null || point.displayName().isBlank())
@@ -237,13 +360,10 @@ public class ActivityService {
     var addresses = points.stream().filter(ActivityService::needsBoardingDisplayName)
         .map(NavigationPoint::address).distinct().toList();
     if (addresses.isEmpty()) return points;
-    var catalog = db.query("""
-        SELECT name, address, latitude, longitude, display_name FROM activity_boarding_point
-        WHERE NULLIF(BTRIM(display_name),'') IS NOT NULL AND address IN (
-        """ + String.join(",", Collections.nCopies(addresses.size(), "?")) + ")",
-        (r, n) -> new BoardingPointLocation(r.getString("name"), r.getString("address"),
-            r.getObject("latitude", Double.class), r.getObject("longitude", Double.class),
-            r.getString("display_name")), addresses.toArray());
+    var catalog = db.query("SELECT " + BOARDING_FIELDS + " FROM activity_boarding_point"
+            + " WHERE NULLIF(BTRIM(display_name),'') IS NOT NULL AND address IN ("
+            + String.join(",", Collections.nCopies(addresses.size(), "?")) + ")",
+        this::mapBoardingPoint, addresses.toArray());
     // A catalog edit must never move the pin of an already saved activity.
     return points.stream().map(point -> {
       if (!needsBoardingDisplayName(point)) return point;
@@ -321,15 +441,18 @@ public class ActivityService {
     return db.queryForList("SELECT name FROM activity_boarding_point ORDER BY name", String.class);
   }
 
+  private static final String BOARDING_FIELDS = "name, address, latitude, longitude, display_name, remark";
+
+  private BoardingPointLocation mapBoardingPoint(ResultSet r, int n) throws SQLException {
+    return new BoardingPointLocation(r.getString("name"), r.getString("address"),
+        r.getObject("latitude", Double.class), r.getObject("longitude", Double.class),
+        r.getString("display_name"), r.getString("remark"));
+  }
+
   public List<BoardingPointLocation> listBoardingPointLocations() {
     return db.query(
-        "SELECT name, address, latitude, longitude, display_name FROM activity_boarding_point ORDER BY name",
-        (r, n) -> new BoardingPointLocation(
-            r.getString("name"),
-            r.getString("address") == null ? "" : r.getString("address"),
-            r.getObject("latitude", Double.class),
-            r.getObject("longitude", Double.class),
-            r.getString("display_name")));
+        "SELECT " + BOARDING_FIELDS + " FROM activity_boarding_point ORDER BY name",
+        this::mapBoardingPoint);
   }
 
   public String saveBoardingPoint(String name) {
@@ -344,19 +467,38 @@ public class ActivityService {
     String address = input.address() == null ? "" : input.address().strip();
     validateCoordinates(input.latitude(), input.longitude());
     return db.queryForObject("""
-        INSERT INTO activity_boarding_point(name, address, latitude, longitude, display_name)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO activity_boarding_point(name, address, latitude, longitude, display_name, remark)
+        VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))
         ON CONFLICT (name) DO UPDATE SET
           address = EXCLUDED.address, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
           display_name = CASE WHEN EXCLUDED.display_name IS NOT NULL THEN EXCLUDED.display_name
                               WHEN activity_boarding_point.address = EXCLUDED.address THEN activity_boarding_point.display_name
-                              ELSE NULL END
-        RETURNING name, address, latitude, longitude, display_name
-        """, (r, n) -> new BoardingPointLocation(r.getString("name"), r.getString("address"),
-            r.getObject("latitude", Double.class), r.getObject("longitude", Double.class),
-            r.getString("display_name")),
+                              ELSE NULL END,
+          remark = CASE WHEN ? THEN EXCLUDED.remark
+                        WHEN activity_boarding_point.address = EXCLUDED.address
+                          THEN activity_boarding_point.remark ELSE NULL END
+        RETURNING
+        """ + BOARDING_FIELDS, this::mapBoardingPoint,
         point, address, input.latitude(), input.longitude(),
-        input.displayName() == null ? null : input.displayName().strip());
+        input.displayName() == null ? null : input.displayName().strip(),
+        input.remark() == null ? null : input.remark().strip(), input.remark() != null);
+  }
+
+  public BoardingPointLocation saveBoardingPointRemark(String name, String remark) {
+    return db.query("UPDATE activity_boarding_point SET remark = NULLIF(?, '') WHERE name=? RETURNING "
+        + BOARDING_FIELDS, this::mapBoardingPoint, remark.strip(), name).stream().findFirst()
+        .orElseThrow(ApiException::notFound);
+  }
+
+  public BoardingPointDisplaySettings boardingDisplaySettings() {
+    return db.queryForObject("SELECT primary_field FROM activity_boarding_point_settings WHERE id=1",
+        (r, n) -> new BoardingPointDisplaySettings(r.getString("primary_field")));
+  }
+
+  public BoardingPointDisplaySettings saveBoardingDisplaySettings(BoardingPointDisplaySettings settings) {
+    db.update("UPDATE activity_boarding_point_settings SET primary_field=? WHERE id=1",
+        settings.primaryField());
+    return settings;
   }
 
   public void deleteBoardingPointLocation(String name) {
@@ -509,6 +651,7 @@ public class ActivityService {
     }
     List<String> points = i.boardingPoints() == null ? a.boardingPoints() : i.boardingPoints();
     String pointsJson = boardingPointsJson(points);
+    if (published) checkBoardingPointRemoval(a, points);
     List<NavigationPoint> navPoints = i.navigationPoints() == null
         ? a.navigationPoints()
         : normalizeNavigationPoints(i.navigationPoints());
@@ -537,8 +680,63 @@ public class ActivityService {
         id);
     audit(actor, id, "ACTIVITY_EDIT");
     Activity edited = get(id, true);
-    if (a.status().equals("PUBLISHED") && (!a.startAt().equals(edited.startAt()) || !a.meetingPoint().equals(edited.meetingPoint()) || !a.location().equals(edited.location()))) notifications.activityNotice(edited, "ACTIVITY_CHANGED", "时间或集合地点已更新，请查看活动");
+    if (published) notifyLocationChanges(a.withNavigationPoints(addLegacyBoardingDisplayNames(a.navigationPoints())), edited);
     return edited;
+  }
+
+  private void checkBoardingPointRemoval(Activity activity, List<String> points) {
+    var retained = points.stream().map(String::strip).collect(java.util.stream.Collectors.toSet());
+    var removed = activity.boardingPoints().stream().filter(name -> !retained.contains(name)).toArray(String[]::new);
+    if (removed.length == 0) return;
+    var booked = db.queryForList("""
+        SELECT p.boarding_point FROM registration r JOIN registration_participant p ON p.registration_id=r.id
+        WHERE r.activity_id=? AND r.status='CONFIRMED' AND p.boarding_point=ANY(?)
+        UNION
+        SELECT p.boarding_point FROM activity_order o JOIN activity_order_participant p ON p.order_id=o.id
+        WHERE o.activity_id=? AND o.status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')
+          AND NOT o.organizer_cancelled AND p.boarding_point=ANY(?)
+        ORDER BY 1
+        """, String.class, activity.id(), removed, activity.id(), removed);
+    if (!booked.isEmpty()) {
+      throw ApiException.conflict("BOARDING_POINT_IN_USE",
+          "以下上车点仍有报名或待付款占位，请保留该站点：" + String.join("、", booked));
+    }
+  }
+
+  private void notifyLocationChanges(Activity before, Activity after) {
+    boolean general = !before.startAt().isEqual(after.startAt())
+        || !independentMeeting(before).equals(independentMeeting(after))
+        || !before.location().equals(after.location())
+        || !navigationAt(before, null).equals(navigationAt(after, null));
+    var changed = before.boardingPoints().stream()
+        .filter(name -> !after.boardingPoints().contains(name) || !navigationAt(before, name).equals(navigationAt(after, name)))
+        .toList();
+    if (general || !changed.isEmpty()) notifications.activityChanged(after, general, changed);
+  }
+
+  private static String independentMeeting(Activity activity) {
+    String meeting = activity.meetingPoint();
+    for (String stop : activity.boardingPoints()) {
+      String address = activity.navigationPoints().stream()
+          .filter(point -> "BOARDING".equals(point.kind()) && stop.equals(point.label()))
+          .map(NavigationPoint::address).filter(value -> value != null && !value.isBlank())
+          .findFirst().orElse(stop);
+      // The editor uses the first boarding address as a fallback, which the detail page hides.
+      if (meeting.equals(address.substring(0, Math.min(address.length(), 200)))) return "";
+    }
+    return meeting;
+  }
+
+  // Registration stores the boarding label. Generated point IDs and display order do not change a place.
+  private static Set<NavigationPoint> navigationAt(Activity activity, String boardingLabel) {
+    var points = new HashSet<NavigationPoint>();
+    for (var p : activity.navigationPoints()) {
+      String stop = "BOARDING".equals(p.kind()) ? p.label() : null;
+      if (!Objects.equals(stop, boardingLabel)) continue;
+      points.add(new NavigationPoint(null, p.kind(), p.label(), Objects.toString(p.address(), ""),
+          p.latitude(), p.longitude(), Objects.toString(p.displayName(), "")));
+    }
+    return points;
   }
 
   @Transactional
@@ -793,6 +991,32 @@ public class ActivityService {
   public Page<Registration> registrations(
       String user, String activity, RegistrationStatus status, int page, int size) {
     return registrations(user, activity, status, page, size, null);
+  }
+
+  private static boolean hasBoardingPoint(List<Participant> participants) {
+    return participants.stream().anyMatch(p -> p.boardingPoint() != null && !p.boardingPoint().isBlank());
+  }
+
+  public Page<Registration> publicRegistrations(
+      String user, RegistrationStatus status, int page, int size) {
+    var registrations = registrations(user, null, status, page, size);
+    var stops = loadBoardingStops(registrations.items().stream()
+        .filter(registration -> hasBoardingPoint(registration.participants()))
+        .map(Registration::activityId).distinct().toList());
+    if (stops.isEmpty()) return registrations;
+    var display = boardingDisplay(stops.values());
+    var items = registrations.items().stream()
+        .map(registration -> withParticipants(registration,
+            display.participants(registration.participants(), stops.get(registration.activityId()))))
+        .toList();
+    return new Page<>(items, registrations.total(), registrations.page(), registrations.size(),
+        registrations.hasMore());
+  }
+
+  List<Participant> withBoardingPointLabels(String activityId, List<Participant> participants) {
+    if (!hasBoardingPoint(participants)) return participants;
+    var stops = loadBoardingStops(List.of(activityId));
+    return boardingDisplay(stops.values()).participants(participants, stops.get(activityId));
   }
 
   public Page<Registration> registrations(

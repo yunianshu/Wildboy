@@ -2,10 +2,11 @@ import { enterPage } from "../../utils/page-motion";
 import { ApiError, request, hasSession, sessionVersion, isSessionCurrent, isAccessDenied } from '../../utils/api';
 import { message, safeId, dateLabel } from '../../utils/domain';
 import { money } from '../../utils/shop';
+import { Participant } from '../../utils/models';
 import { ActivityOrder, ActivityRefund, activityOrderStatus, activityRefundStatus, payActivityOrder, verifyActivityPayment, priceLines } from '../../utils/activity-orders';
 type Row=ActivityOrder & {statusText:string;totalText:string;originalText:string;expiresText:string;lines:ReturnType<typeof priceLines>};
 Page({
-  data: { pageMotionClass: "",items:[] as Row[],loggedIn:false,status:'',loading:false,loadingMore:false,error:'',paymentNotice:null as {orderId:string;text:string}|null,page:0,hasMore:false,selectedId:'',activityId:'',busyId:'',confirmId:'',confirmAction:'',refundId:'',refund:null as ActivityRefund|null,refundStatus:'',reason:'',refundError:'',participantsId:'',participants:[] as {id:string;participantName:string;idNumber:string;phone:string}[]},
+  data: { pageMotionClass: "",items:[] as Row[],loggedIn:false,status:'',loading:false,loadingMore:false,error:'',paymentNotice:null as {orderId:string;text:string}|null,page:0,hasMore:false,selectedId:'',activityId:'',busyId:'',confirmId:'',confirmAction:'',refundId:'',refund:null as ActivityRefund|null,refundStatus:'',reason:'',refundError:'',participantsId:'',participants:[] as Participant[]},
   _epoch:0,_session:-1,
   onLoad(o:Record<string,string>){this.setData({selectedId:safeId(o.id),activityId:safeId(o.activityId)});},
   async onShow() {
@@ -147,7 +148,7 @@ Page({
     const id=safeId(e.currentTarget.dataset.id);if(!this.canAct()||!this.data.items.some(row=>row.id===id))return;
     if(this.data.participantsId===id){this.setData({participantsId:'',participants:[]});return;}
     const n=this._epoch,s=this._session;this.setData({busyId:id,error:'',participantsId:'',participants:[]});
-    try{const participants=await request<{id:string;participantName:string;idNumber:string;phone:string}[]>(`/activity-orders/${encodeURIComponent(id)}/participants`);if(this.current(n,s))this.setData({participantsId:id,participants});}
+    try{const participants=await request<Participant[]>(`/activity-orders/${encodeURIComponent(id)}/participants`);if(this.current(n,s))this.setData({participantsId:id,participants});}
     catch(e){if(this.checkAccess(n,s,e))this.setData({error:message(e)});}
     finally{if(this.checkAccess(n,s))this.setData({busyId:''});}
   },

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
-import { currentUser, errorMessage, request } from "../api";
+import { ApiError, currentUser, errorMessage, request } from "../api";
 import { askConfirm } from "../confirm";
 import { useSaveShortcut } from "../saveShortcut";
 import AppIcon from "../components/AppIcon.vue";
@@ -48,6 +48,8 @@ const categories = ref<ProductCategory[]>([]);
 const categoriesError = ref("");
 const loading = ref(false);
 const savingBasic = ref(false);
+const refreshingBasic = ref(false);
+const basicConflict = ref(false);
 const galleryBusy = ref(false);
 const error = ref("");
 const formError = ref("");
@@ -86,8 +88,9 @@ const basicDirty = computed(
 );
 const contentDirty = computed(() => Boolean(editor.value?.dirty));
 const anyDirty = computed(() => basicDirty.value || contentDirty.value);
+const basicBusy = computed(() => savingBasic.value || refreshingBasic.value);
 const anyBusy = computed(
-  () => savingBasic.value || galleryBusy.value || Boolean(editor.value?.busy),
+  () => basicBusy.value || galleryBusy.value || Boolean(editor.value?.busy),
 );
 
 function syncFormFromProduct(p: Product) {
@@ -129,6 +132,9 @@ async function loadCategories() {
 
 async function loadProduct() {
   galleryBusy.value = false;
+  savingBasic.value = false;
+  refreshingBasic.value = false;
+  basicConflict.value = false;
   generation++;
   controller?.abort();
   product.value = null;
@@ -242,7 +248,8 @@ function validateBasicPayload(): (ProductInput & { version: number }) | null {
   formError.value = "";
   const name = form.value.name.trim(),
     imageUrl = form.value.imageUrl.trim(),
-    stock = Number(form.value.stock);
+    stockInput = String(form.value.stock).trim(),
+    stock = Number(stockInput);
   if (!name || name.length > 120 || !form.value.description.trim()) {
     showFormError("请填写商品名称和说明");
     return null;
@@ -270,7 +277,7 @@ function validateBasicPayload(): (ProductInput & { version: number }) | null {
     showFormError("选择有效的商品分类");
     return null;
   }
-  if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) {
+  if (!stockInput || !Number.isInteger(stock) || stock < 0 || stock > 1000000) {
     showFormError("请输入有效库存整数");
     return null;
   }
@@ -303,14 +310,22 @@ async function submitBasic(
     if (n !== generation) return;
     product.value = updated;
     syncFormFromProduct(updated);
-    if (alsoSaveContent && editor.value?.dirty && !editor.value.versionConflict) {
-      await editor.value.save();
-      saveNotice.value = "商品信息与图文已保存";
-    } else {
-      saveNotice.value = "商品信息已保存";
+    saveNotice.value = "商品信息已保存";
+    const content = editor.value;
+    if (alsoSaveContent && content?.dirty) {
+      const saved = await content.save();
+      if (n !== generation) return;
+      if (saved && !content.dirty) {
+        saveNotice.value = "商品信息与图文已保存";
+        return;
+      }
+      scrollToSection("product-detail");
     }
+    if (content?.dirty) saveNotice.value = "商品信息已保存，图文仍有未保存修改";
   } catch (e) {
-    if (n === generation) showFormError(errorMessage(e));
+    if (n !== generation) return;
+    basicConflict.value = e instanceof ApiError && e.status === 409;
+    showFormError(errorMessage(e));
   } finally {
     if (n === generation) savingBasic.value = false;
   }
@@ -325,7 +340,15 @@ async function saveAll(onlyBasic = false) {
     !onlyBasic &&
     contentDirty.value &&
     Boolean(editor.value?.ready && editor.value.loaded && !editor.value.versionConflict);
+  if (needContent && !editor.value?.validateLength()) {
+    scrollToSection("product-detail");
+    return;
+  }
   if (needBasic) {
+    if (basicConflict.value) {
+      scrollToSection("product-basic");
+      return;
+    }
     if (categoriesError.value) {
       showFormError("请先重试加载商品分类后再保存");
       return;
@@ -373,7 +396,7 @@ function cancelSaveBasic() {
 
 const canSave = computed(() => {
   if (anyBusy.value) return false;
-  if (basicDirty.value) return !categoriesError.value;
+  if (basicDirty.value) return !categoriesError.value && !basicConflict.value;
   return Boolean(
     editor.value?.ready &&
       editor.value.loaded &&
@@ -387,7 +410,7 @@ const saveStatusText = computed(() => {
     return "商品信息与图文均有未保存修改";
   }
   if (basicDirty.value) return "商品信息有未保存修改";
-  if (contentDirty.value) return "图文有未保存修改";
+  if (contentDirty.value) return saveNotice.value || "图文有未保存修改";
   if (savedVersion.value !== null && !saveNotice.value) {
     return `图文已保存 · 版本 ${savedVersion.value}`;
   }
@@ -400,12 +423,35 @@ const saveStatusText = computed(() => {
 });
 
 async function canLeave() {
-  if (savingBasic.value || galleryBusy.value || editor.value?.writeBusy) return false;
-  if (basicDirty.value) {
-    const ok = await askConfirm("商品信息有未保存修改，确定离开吗？");
-    if (!ok) return false;
+  if (basicBusy.value || galleryBusy.value) return false;
+  const content = editor.value;
+  if (content) return content.canLeave(basicDirty.value);
+  return !basicDirty.value || (await askConfirm("商品信息有未保存修改，确定离开吗？"));
+}
+
+async function reloadProductInfo() {
+  if (!basicConflict.value || anyBusy.value) return;
+  const n = generation;
+  if (
+    basicDirty.value &&
+    !(await askConfirm("读取最新商品信息会替换未保存的商品信息，确定继续吗？"))
+  )
+    return;
+  if (n !== generation || anyBusy.value) return;
+  refreshingBasic.value = true;
+  try {
+    const latest = await request<Product>(productPath.value);
+    if (n !== generation) return;
+    product.value = latest;
+    syncFormFromProduct(latest);
+    formError.value = "";
+    basicConflict.value = false;
+    saveNotice.value = "";
+  } catch (e) {
+    if (n === generation) showFormError(errorMessage(e));
+  } finally {
+    if (n === generation) refreshingBasic.value = false;
   }
-  return (await editor.value?.canLeave()) ?? true;
 }
 
 async function loadLatest() {
@@ -417,7 +463,7 @@ async function loadLatest() {
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (!basicDirty.value && !savingBasic.value && !galleryBusy.value && !editor.value?.dirty && !editor.value?.busy) {
+  if (!basicDirty.value && !basicBusy.value && !galleryBusy.value && !editor.value?.dirty && !editor.value?.writeBusy) {
     return;
   }
   event.preventDefault();
@@ -431,6 +477,7 @@ onBeforeRouteUpdate(
 );
 onMounted(() => window.addEventListener("beforeunload", beforeUnload));
 onUnmounted(() => {
+  generation++;
   controller?.abort();
   categoriesController?.abort();
   window.removeEventListener("beforeunload", beforeUnload);
@@ -446,10 +493,10 @@ onUnmounted(() => {
           v-if="product"
           class="status-pill inline"
           :class="
-            form.status === 'ON_SALE' ? 'tone-success' : 'tone-neutral'
+            product.status === 'ON_SALE' ? 'tone-success' : 'tone-neutral'
           "
         >
-          {{ form.status === "ON_SALE" ? "上架" : "下架" }}
+          {{ product.status === "ON_SALE" ? "上架" : "下架" }}
         </span>
       </div>
       <nav v-if="product" class="product-section-nav" aria-label="商品编辑分区">
@@ -507,13 +554,22 @@ onUnmounted(() => {
           tabindex="-1"
         >
           {{ formError }}
+          <button
+            v-if="basicConflict"
+            type="button"
+            class="text-button"
+            :disabled="anyBusy"
+            @click="reloadProductInfo"
+          >
+            读取最新商品信息
+          </button>
         </p>
         <p v-if="categoriesError" class="error-box" role="alert">
           {{ categoriesError }}
           <button
             type="button"
             class="text-button"
-            :disabled="savingBasic"
+            :disabled="basicBusy"
             @click="loadCategories"
           >
             重试
@@ -531,13 +587,13 @@ onUnmounted(() => {
                 v-model="form.name"
                 required
                 maxlength="120"
-                :disabled="savingBasic"
+                :disabled="basicBusy"
             /></label>
             <label
               >商品分类<select
                 v-model="form.categoryId"
                 name="productCategory"
-                :disabled="savingBasic || !categories.length"
+                :disabled="basicBusy || !categories.length"
               >
                 <option value="">请选择分类</option>
                 <option
@@ -555,7 +611,7 @@ onUnmounted(() => {
                 name="price"
                 inputmode="decimal"
                 required
-                :disabled="savingBasic"
+                :disabled="basicBusy"
             /></label>
             <label
               >库存<input
@@ -564,10 +620,10 @@ onUnmounted(() => {
                 min="0"
                 max="1000000"
                 required
-                :disabled="savingBasic"
+                :disabled="basicBusy"
             /></label>
             <label
-              >销售状态<select v-model="form.status" :disabled="savingBasic">
+              >销售状态<select v-model="form.status" :disabled="basicBusy">
                 <option value="ON_SALE">上架</option>
                 <option value="OFF_SHELF">下架</option>
               </select></label
@@ -577,12 +633,12 @@ onUnmounted(() => {
                 v-model="form.description"
                 required
                 maxlength="20000"
-                :disabled="savingBasic"
+                :disabled="basicBusy"
               />
             </label>
-            <ProductOptions class="product-purchase-options" v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" :disabled="savingBasic" />
+            <ProductOptions class="product-purchase-options" v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" :disabled="basicBusy" />
           </div>
-          <ProductGallery :key="productId" v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="savingBasic" @busy="galleryBusy = $event" />
+          <ProductGallery :key="productId" v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="basicBusy" @busy="galleryBusy = $event" />
         </form>
       </section>
 
@@ -642,7 +698,7 @@ onUnmounted(() => {
             aria-keyshortcuts="Control+S Meta+S"
             @click="saveAll(false)"
           >
-            {{ anyBusy ? "正在保存…" : "保存商品" }}
+            {{ refreshingBasic ? "正在读取…" : anyBusy ? "正在保存…" : "保存商品" }}
           </button>
         </div>
       </footer>
@@ -905,7 +961,6 @@ onUnmounted(() => {
     display: none;
   }
   .product-content-footer {
-    position: static;
     padding: 12px;
   }
   .product-content-footer .footer-actions,

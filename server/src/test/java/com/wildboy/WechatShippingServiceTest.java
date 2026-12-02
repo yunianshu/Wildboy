@@ -46,6 +46,7 @@ class WechatShippingServiceTest {
   private WechatNotificationGateway gateway;
   private MockRestServiceServer wechat;
   private WechatShippingService shipping;
+  private WechatOrderCenterService orderCenter;
 
   @BeforeEach
   void useSimulatedWechat() {
@@ -55,7 +56,9 @@ class WechatShippingServiceTest {
         APP, "shipping-test-secret", false, "", "thing1", "time2", "thing3", "trial");
     auth = mock(AuthService.class);
     when(auth.wechatOpenid(USER)).thenReturn(OPENID);
-    shipping = new WechatShippingService(gateway, auth, true);
+    orderCenter = mock(WechatOrderCenterService.class);
+    when(orderCenter.verifyReceiptConfirmed(SHOP_TRANSACTION)).thenReturn(remoteOrder(1, null, 0));
+    shipping = new WechatShippingService(gateway, auth, orderCenter, true);
     RestClient client = builder.build();
     ReflectionTestUtils.setField(gateway, "client", client);
     ReflectionTestUtils.setField(shipping, "client", client);
@@ -256,7 +259,7 @@ class WechatShippingServiceTest {
 
   @Test
   void disabledShippingDoesNotProbeAndDoesNotMeanPermanentlyInapplicable() {
-    var disabled = new WechatShippingService(gateway, auth, false);
+    var disabled = new WechatShippingService(gateway, auth, orderCenter, false);
     ReflectionTestUtils.setField(disabled, "client", ReflectionTestUtils.getField(shipping, "client"));
 
     assertThat(disabled.shippingEnabled()).isFalse();
@@ -451,6 +454,57 @@ class WechatShippingServiceTest {
     wechat.verify();
   }
 
+  @Test
+  void retryRecognizesAnAlreadyAcceptedWaybillWithoutUploadingAgain() {
+    expectAvailableShippingManagement();
+    expectSfCarrier();
+    when(orderCenter.verifyReceiptConfirmed(SHOP_TRANSACTION)).thenReturn(remoteOrder(2, "323244567777", 1));
+    assertThat(shipping.uploadShopShipmentNow(shopOrder(SHOP_TRANSACTION), "顺丰速运", "323244567777").outcome())
+        .isEqualTo(WechatShippingService.Outcome.REPORTED);
+    wechat.verify();
+  }
+
+  @Test
+  void explicitCorrectionCanUseTheOneWechatReplacement() {
+    expectAvailableShippingManagement();
+    expectSfCarrier();
+    when(orderCenter.verifyReceiptConfirmed(SHOP_TRANSACTION)).thenReturn(remoteOrder(2, "prior", 1));
+    wechat.expect(requestTo(WECHAT + "/wxa/sec/order/upload_shipping_info?access_token=shipping-test-token"))
+        .andExpect(jsonPath("$.shipping_list[0].tracking_no").value("323244567777"))
+        .andRespond(withSuccess("{\"errcode\":0}", MediaType.APPLICATION_JSON));
+    assertThat(shipping.correctShopShipmentNow(shopOrder(SHOP_TRANSACTION), "SF", "323244567777").outcome())
+        .isEqualTo(WechatShippingService.Outcome.REPORTED);
+    wechat.verify();
+  }
+
+  @Test
+  void anExhaustedWechatReplacementStaysInReviewWithoutAnUpload() {
+    expectAvailableShippingManagement();
+    expectSfCarrier();
+    when(orderCenter.verifyReceiptConfirmed(SHOP_TRANSACTION)).thenReturn(remoteOrder(2, "prior", 2));
+    assertThat(shipping.correctShopShipmentNow(shopOrder(SHOP_TRANSACTION), "SF", "323244567777").outcome())
+        .isEqualTo(WechatShippingService.Outcome.REVIEW_REQUIRED);
+    wechat.verify();
+  }
+
+  private void expectSfCarrier() {
+    wechat.expect(requestTo(WECHAT + "/cgi-bin/express/delivery/open_msg/get_delivery_list?access_token=shipping-test-token"))
+        .andRespond(withSuccess("""
+            {"errcode":0,"delivery_list":[{"delivery_id":"SF","delivery_name":"顺丰速运"}]}
+            """, MediaType.APPLICATION_JSON));
+  }
+
+  private static WechatOrderCenterService.CallResult remoteOrder(int state, String tracking, int count) {
+    var root = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+    var order = root.putObject("order").put("order_state", state).put("transaction_id", SHOP_TRANSACTION);
+    if (tracking != null) {
+      order.putObject("shipping").put("logistics_type", 1).put("delivery_mode", 1)
+          .put("finish_shipping", true).put("finish_shipping_count", count)
+          .putArray("shipping_list").addObject().put("express_company", "SF").put("tracking_no", tracking);
+    }
+    return WechatOrderCenterService.CallResult.ok(root);
+  }
+
   private void expectAvailableShippingManagement() {
     expectAccessToken();
     expectTradeManagementProbe("{\"errcode\":0,\"errmsg\":\"ok\",\"is_trade_managed\":true}");
@@ -486,7 +540,7 @@ class WechatShippingServiceTest {
         "18900001234", "测试地址", transactionId, transactionId != null, null, 1,
         null, null, null, false,
         List.of(new ShopModels.OrderItem("item-id", "product-id", "水壶", "", 500, 2, 500, "")),
-        1000, null, null, "", "");
+        1000, null, null, "", "", null, null, false, null, null, null);
   }
 
   private static ActivityOrderModels.Order activityOrder() {

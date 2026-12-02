@@ -16,6 +16,40 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 class MembershipMergeMigrationTest {
   @TempDir Path legacyMigrations;
 
+  @Test void v44BranchBackfillsOnlyItsThreeMissingMigrationsAndKeepsStrictValidation() throws Exception {
+    try (var files = Files.list(Path.of("src/main/resources/db/migration"))) {
+      for (var file : files.toList()) {
+        String name = file.getFileName().toString();
+        if (!name.matches("V43_[123]__.*")) Files.copy(file, legacyMigrations.resolve(name));
+      }
+    }
+    try (var pg = EmbeddedPostgres.builder().setServerConfig("unix_socket_directories", "").start()) {
+      var source = new DriverManagerDataSource(pg.getJdbcUrl("postgres", "postgres"), "postgres", "");
+      String location = "filesystem:" + legacyMigrations.toAbsolutePath();
+      Flyway.configure().dataSource(source).locations(location).target("44").load().migrate();
+      var latest = Flyway.configure().dataSource(source).load();
+      var strategy = new BranchMigrationStrategy();
+      var extra = Files.createDirectory(legacyMigrations.resolve("extra"));
+      Files.writeString(extra.resolve("V42_9__unrelated.sql"), "SELECT 1;");
+      var all = Flyway.configure().dataSource(source).locations("classpath:db/migration", "filesystem:" + extra.toAbsolutePath()).load();
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> strategy.migrate(all))
+          .isInstanceOf(org.flywaydb.core.api.exception.FlywayValidateException.class);
+      var db = new JdbcTemplate(source);
+      assertThat(db.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE version LIKE '43.%'", Integer.class)).isZero();
+      // A known branch gap must never waive checksum validation on an already applied migration.
+      db.update("UPDATE flyway_schema_history SET checksum=checksum+1 WHERE version='44'");
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> strategy.migrate(latest))
+          .isInstanceOf(org.flywaydb.core.api.exception.FlywayValidateException.class);
+      assertThat(db.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE version LIKE '43.%'", Integer.class)).isZero();
+      db.update("UPDATE flyway_schema_history SET checksum=checksum-1 WHERE version='44'");
+      strategy.migrate(latest);
+      assertThat(db.queryForList("SELECT version FROM flyway_schema_history WHERE version LIKE '43.%' ORDER BY installed_rank", String.class))
+          .containsExactly("43.1","43.2","43.3");
+      latest.validate();
+      strategy.migrate(latest);
+    }
+  }
+
   @Test void version22WithoutMembershipCanUpgradeWithoutRepricingOrChangingHistoricalRecords()
       throws Exception {
     var membershipVersions = Set.of("V15__memberships.sql", "V16__shop_membership_prices.sql",
@@ -111,8 +145,14 @@ class MembershipMergeMigrationTest {
       assertThat(beforeProductOptions.migrate().migrationsExecuted).isEqualTo(1);
       var beforeRouteDetails = Flyway.configure().dataSource(source).target("45").load();
       assertThat(beforeRouteDetails.migrate().migrationsExecuted).isEqualTo(1);
+      assertThat(Flyway.configure().dataSource(source).target("46").load().migrate().migrationsExecuted).isEqualTo(1);
+      db.update("UPDATE shop_order SET status='SHIPPED',shipped_at=CURRENT_TIMESTAMP-INTERVAL '4 days',confirm_reminded_at=CURRENT_TIMESTAMP WHERE id='order'");
+      var legacyAttempt = db.queryForObject("SELECT confirm_reminded_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class);
       var latest = Flyway.configure().dataSource(source).load();
-      assertThat(latest.migrate().migrationsExecuted).isEqualTo(1);
+      assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
+          .contains("47", "48", "49", "50");
+      assertThat(db.queryForObject("SELECT legacy_reminder_attempt_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class)).isEqualTo(legacyAttempt);
+      assertThat(db.queryForObject("SELECT delivery_signed_at IS NULL AND confirm_reminded_at IS NULL FROM shop_order WHERE id='order'", Boolean.class)).isTrue();
       assertThat(db.queryForObject("SELECT cardinality(sizes)+cardinality(colors)+cardinality(gallery_urls) FROM product WHERE id='gear'", Integer.class)).isZero();
       assertThat(db.queryForMap("SELECT product_size, product_color FROM shop_order_item WHERE id='item'"))
           .containsEntry("product_size", null).containsEntry("product_color", null);
@@ -126,8 +166,11 @@ class MembershipMergeMigrationTest {
       assertThat(db.queryForObject("SELECT count(*) FROM media_asset", Integer.class)).isZero();
       assertThat(db.queryForObject("SELECT count(*) FROM activity WHERE early_bird_participant_limit<>0", Integer.class)).isZero();
       assertThat(db.queryForObject("SELECT count(*) FROM activity_order WHERE early_bird_participants<>0", Integer.class)).isZero();
-      assertThat(db.queryForMap("SELECT address, latitude, display_name FROM activity_boarding_point WHERE name='厦门北站南广场'"))
-          .containsEntry("address", "厦门北站南广场").containsEntry("latitude", 24.6).containsEntry("display_name", null);
+      assertThat(db.queryForMap("SELECT address, latitude, display_name, remark FROM activity_boarding_point WHERE name='厦门北站南广场'"))
+          .containsEntry("address", "厦门北站南广场").containsEntry("latitude", 24.6)
+          .containsEntry("display_name", null).containsEntry("remark", null);
+      assertThat(db.queryForObject("SELECT primary_field FROM activity_boarding_point_settings WHERE id=1", String.class))
+          .isEqualTo("REMARK");
       assertThat(db.queryForObject("SELECT COUNT(*) FROM activity_boarding_point WHERE address='景区大门'", Integer.class)).isZero();
       assertThat(db.queryForMap("SELECT rich_blocks,rich_markdown FROM activity_template WHERE id='legacy-template'"))
           .containsEntry("rich_blocks",legacyBlocks).containsEntry("rich_markdown",null);

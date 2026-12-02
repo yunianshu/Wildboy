@@ -13,9 +13,13 @@ export interface NavigationPoint {
 export interface BoardingPointLocation {
   name: string;
   displayName?: string | null;
+  remark?: string | null;
   address: string;
   latitude: number | null;
   longitude: number | null;
+}
+export interface BoardingPointDisplaySettings {
+  primaryField: "REMARK" | "LOCATION" | "ADDRESS";
 }
 export interface EarlyBirdOffer {
   participantLimit: number;
@@ -223,6 +227,14 @@ export interface Order {
   paymentInitiated: boolean;
   shippingCompany?: string;
   shippingTrackingNo?: string;
+  shippedAt?: string | null;
+  receiptConfirmedAt?: string | null;
+  deliverySignedAt?: string | null;
+  confirmRemindedAt?: string | null;
+  shippingCorrectionAllowed?: boolean;
+  shippingCorrectionStatus?: "PENDING" | "REVIEW_REQUIRED" | null;
+  confirmReminderStatus?: "PENDING" | "RETRYING" | "STOPPED" | "SENT" | null;
+  confirmReminderErrcode?: number | null;
   paidAt: string | null;
   version: number;
   createdAt: string;

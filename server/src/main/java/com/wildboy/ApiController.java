@@ -57,7 +57,7 @@ public class ApiController {
 
   @GetMapping("/activities/{id}")
   Activity get(@PathVariable String id) {
-    return activities.get(id, false);
+    return activities.publicDetail(id);
   }
 
   @GetMapping("/activities/{id}/attendees")
@@ -71,7 +71,7 @@ public class ApiController {
       @RequestParam(required = false) RegistrationStatus status,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return activities.registrations(user.id(), null, status, page, size);
+    return activities.publicRegistrations(user.id(), status, page, size);
   }
 
   @GetMapping("/activities/{id}/registrations/me")
@@ -134,10 +134,27 @@ public class ApiController {
     return activities.saveBoardingPointLocation(input);
   }
 
+  @PutMapping("/admin/activity-boarding-point-locations/remark")
+  BoardingPointLocation saveBoardingPointRemark(
+      @RequestParam String name, @Valid @RequestBody BoardingPointRemarkInput input) {
+    return activities.saveBoardingPointRemark(name, input.remark());
+  }
+
   @DeleteMapping("/admin/activity-boarding-point-locations")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void deleteBoardingPointLocation(@RequestParam String name) {
     activities.deleteBoardingPointLocation(name);
+  }
+
+  @GetMapping("/admin/activity-boarding-point-display")
+  BoardingPointDisplaySettings boardingDisplaySettings() {
+    return activities.boardingDisplaySettings();
+  }
+
+  @PutMapping("/admin/activity-boarding-point-display")
+  BoardingPointDisplaySettings saveBoardingDisplaySettings(
+      @Valid @RequestBody BoardingPointDisplaySettings input) {
+    return activities.saveBoardingDisplaySettings(input);
   }
 
   @PostMapping("/admin/activities")

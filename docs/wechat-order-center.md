@@ -11,7 +11,7 @@
 | 订单中心：订单数据同步 | ✅ 自动（微信支付交易自动同步，无需逐单上报；旧版 upload API 已下线） | — |
 | 订单中心：订单详情跳转路径 | ✅ 本次接入 | `WechatOrderCenterService.updateOrderDetailPath`，后台「基础配置 → 微信电商订单」一键配置 |
 | 订单中心：小程序订单详情落地页 | ✅ 本次新增 | `pages/order-detail/index`（支持 `no=${商品订单号}&channel=1` 深链；装备/活动订单统一解析） |
-| 确认收货闭环 | ✅ 本次接入 | weappOrderConfirm 组件 + 服务端 get_order 复核（`POST /api/v1/order-center/orders/{id}/confirm-receipt`）+ 发货 72h 后 `notify_confirm_receive` 自动提醒（`OrderConfirmReminderJob`，每单一次） |
+| 确认收货闭环 | ✅ 本次接入 | weappOrderConfirm 组件 + 服务端 get_order 复核（`POST /api/v1/order-center/orders/{id}/confirm-receipt`）+ 发货满 72 小时且已登记实际快递签收时间后，由 `notify_confirm_receive` 提醒（`OrderConfirmReminderJob`，每单一次） |
 | 微信消息推送（trade_manage_* 事件） | ⏸ 暂缓（用户确认，不影响支付与结算） | — |
 
 ## 上线前人工步骤（代码之外，必做）
@@ -26,14 +26,16 @@
 
 ## 运行开关
 
-- `WILDBOY_SHIPPING_ENABLED`（默认 false）：发货上报与订单中心外呼的总开关，与 `wildboy.shipping.enabled` 对应；生产开启，本地/测试关闭（关闭时确认收货跳过微信复核直接落库，便于联调）。
+- `WILDBOY_SHIPPING_ENABLED` 控制发货上报和订单中心调用，默认关闭。关闭期间，已确认订单保留结果，待确认订单等待微信复核。
 - `.env.example` 已列出该变量；`docker-compose.yml` 与 `deploy/compose.production-api.yml` 透传。
 
 ## 行为要点
 
 - 订单数据展示在微信「我 → 服务 → 购物消费 → 小程序购物订单」，由支付交易自动同步（JSAPI 下单的 `description` 作为商品描述、`out_trade_no` 用于跳转）。
 - 结算：实物订单用户确认收货后结算，未确认则发货后 T+10 自动确认；虚拟商品（活动报名）T+2。
-- 确认收货组件回调不可信：服务端必须以 `get_order` 的 `order_state ≥ 3` 复核后才写 `shop_order.receipt_confirmed_at`。
+- 服务端使用 `get_order` 复核确认收货。只有状态 3（确认收货）或 4（交易完成）才写入可信的 `receipt_verified_at`。旧版的 `receipt_confirmed_at` 保留供审计，后台按批复核历史记录。
+- 管理员在网页后台“订单与发货”按承运商记录填写实际签收时间。请求以 Unix 秒传递 `received_time`。历史订单也可补录。微信受理或返回 10060030（已用过提醒机会）时记录完成，暂时失败每小时重试，最多八次。已退款、签收时间无效等情况停止重试，后台订单可查看状态及最近错误码。旧版未核实的尝试时间保存在 `legacy_reminder_attempt_at`。[微信签收提醒接口](https://developers.weixin.qq.com/miniprogram/dev/server/API/order_shipping/api_notifyconfirmreceive.html)
+- 已发货的微信订单可在上报尚未核实成功时提交运单更正。系统先通过 `get_order` 核对微信运单及重新发货机会。确认成功后再更新用户可见运单，并清空原运单的签收时间。需人工核对的更正可在“发货上报”查看。
 - 退款不需要也不允许更新发货管理状态（`order_state=5` 由微信依据退款结果自动维护；对已退款单上传发货会报 10060004）。
 - 48 小时发货规范由既有流程满足：后台发货录入即触发 `upload_shipping_info`；活动订单支付成功即虚拟发货。
 
@@ -41,4 +43,5 @@
 
 - 用户：`GET /api/v1/order-center/resolve?no=`（按订单号解析本人订单）；`POST /api/v1/order-center/orders/{id}/confirm-receipt`
 - 管理：`GET /api/v1/admin/wechat-order-center/status`；`PUT /api/v1/admin/wechat-order-center/order-detail-path`
-- 数据库：V26 迁移为 `shop_order` 增加 `shipped_at`、`receipt_confirmed_at`、`confirm_reminded_at`。
+- 管理员可通过 `PUT /api/v1/admin/orders/{id}/shipment` 提交订单版本、物流公司和运单号，通过 `PUT /api/v1/admin/orders/{id}/delivery-signature` 提交订单版本和含时区的 `signedAt`。
+- V49 保存待确认的运单更正、收货复核时间和提醒重试结果。

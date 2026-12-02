@@ -182,7 +182,10 @@ describe("real component flows", () => {
     expect(url.searchParams.get("title")).toBe("测试");
     expect(url.searchParams.get("page")).toBe("0");
     expect(wrapper.find(".workspace-note").exists()).toBe(false);
-    expect(wrapper.find('a[href="/activities/new"]').exists()).toBe(true);
+    const newActivity = wrapper.get('a[href^="/activities/new"]');
+    expect(router.resolve(newActivity.attributes("href")!).query.list).toBe(
+      router.currentRoute.value.fullPath,
+    );
     expect(wrapper.find('a[href="/activities/categories"]').text()).toBe("活动分类");
     expect(wrapper.find('[aria-label="活动分页"]').exists()).toBe(false);
     const actions = wrapper

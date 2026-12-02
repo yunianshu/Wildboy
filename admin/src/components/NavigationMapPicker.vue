@@ -1,28 +1,39 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import FormModal from "./FormModal.vue";
 import {
+  coordinate,
   mapKey,
   pickerOrigin,
   pickerUrl,
   readSelection,
-  type Coordinate,
   type MapPlace,
 } from "../navigation-map";
+import type { BoardingPointLocation } from "../types";
 
 const props = defineProps<{
   title: string;
-  initial?: Coordinate;
+  saved?: BoardingPointLocation;
   busy: boolean;
   error: string;
 }>();
-const emit = defineEmits<{ close: []; confirm: [place: MapPlace]; reselect: [] }>();
+const remark = defineModel<string>("remark", { required: true });
+const emit = defineEmits<{ close: []; confirm: [place?: MapPlace]; reselect: [] }>();
 const pending = ref<MapPlace>();
 const confirmButton = ref<HTMLButtonElement>();
 const frame = ref<HTMLIFrameElement>();
 const mapVisible = ref(true);
 const restartButton = ref<HTMLButtonElement>();
-const url = mapKey() ? pickerUrl(props.initial) : null;
+const url = mapKey()
+  ? pickerUrl(coordinate(props.saved?.longitude, props.saved?.latitude) ?? undefined)
+  : null;
+const selection = computed(() => pending.value ?? (props.saved && {
+  title: props.saved.displayName || props.saved.address || props.saved.name,
+  address: props.saved.address,
+}));
+const canSave = computed(() => !!pending.value || (
+  !!props.saved && remark.value.trim() !== (props.saved.remark?.trim() || "")
+));
 
 function receiveSelection(event: MessageEvent<unknown>) {
   // The provider posts after the user confirms a location inside the map.
@@ -42,7 +53,7 @@ function receiveSelection(event: MessageEvent<unknown>) {
 }
 
 function confirmSelection() {
-  if (!props.busy && pending.value) emit("confirm", pending.value);
+  if (!props.busy && canSave.value) emit("confirm", pending.value);
 }
 
 function reselect() {
@@ -72,14 +83,12 @@ onUnmounted(() => window.removeEventListener("message", receiveSelection));
     :busy="busy"
     @close="emit('close')"
   >
+    <p v-if="error" class="field-error picker-error" role="alert">{{ error }}</p>
+    <p v-if="busy" class="picker-status" role="status">正在保存上车点…</p>
     <p v-if="!url" class="error-box" role="alert">
       地图选址尚未配置，暂时无法选择地址。
     </p>
     <template v-else>
-      <p v-if="error" class="field-error picker-error" role="alert">
-        {{ error }}
-      </p>
-      <p v-if="busy" class="picker-status" role="status">正在保存上车点…</p>
       <div v-if="mapVisible" class="picker-surface" :inert="busy">
         <iframe
           ref="frame"
@@ -90,22 +99,26 @@ onUnmounted(() => window.removeEventListener("message", receiveSelection));
         />
       </div>
       <div v-else class="picker-reset">
-        <p role="status">未选择上车点</p>
+        <p role="status">{{ saved ? "沿用当前上车点" : "未选择上车点" }}</p>
         <button ref="restartButton" type="button" class="secondary" @click="restartPicker">重新选址</button>
       </div>
-      <div class="picker-footer">
-        <div v-if="pending" class="picker-selection" aria-label="已选上车点">
-          <strong>{{ pending.title || pending.address }}</strong>
-          <p v-if="pending.address && pending.address !== pending.title">{{ pending.address }}</p>
-        </div>
-        <div class="picker-actions">
-          <button v-if="pending" type="button" class="secondary" :disabled="busy" @click="reselect">取消选中</button>
-          <button ref="confirmButton" type="button" class="primary" :disabled="busy || !pending" @click="confirmSelection">
-            保存
-          </button>
-        </div>
-      </div>
     </template>
+    <div v-if="url || saved" class="picker-footer">
+      <div v-if="selection" class="picker-selection" aria-label="已选上车点">
+        <strong>{{ selection.title || selection.address }}</strong>
+        <p v-if="selection.title && selection.address && selection.address !== selection.title">{{ selection.address }}</p>
+      </div>
+      <label v-if="selection" class="picker-remark">
+        备注（选填，小程序可见）
+        <input v-model="remark" maxlength="200" type="text" :disabled="busy" />
+      </label>
+      <div class="picker-actions">
+        <button v-if="pending" type="button" class="secondary" :disabled="busy" @click="reselect">取消选中</button>
+        <button ref="confirmButton" type="button" class="primary" :disabled="busy || !canSave" @click="confirmSelection">
+          保存
+        </button>
+      </div>
+    </div>
   </FormModal>
 </template>
 
@@ -142,7 +155,7 @@ onUnmounted(() => window.removeEventListener("message", receiveSelection));
 }
 .picker-selection {
   display: grid;
-  flex: 1 1 200px;
+  flex: 1 1 100%;
   gap: 3px;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -150,6 +163,11 @@ onUnmounted(() => window.removeEventListener("message", receiveSelection));
 .picker-selection p {
   margin: 0;
   color: var(--rf-muted);
+}
+.picker-remark {
+  flex: 1 1 220px;
+  margin: 0;
+  min-width: 0;
 }
 .picker-actions {
   display: flex;

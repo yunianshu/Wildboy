@@ -31,7 +31,7 @@ api_deploy() {
   case "${api_stage#/root/wildboy-deploy/api-jar.}" in
     ''|*[!A-Za-z0-9]*) echo "Invalid staging directory suffix" >&2; return 1 ;;
   esac
-  scp -q $API_SSH_OPTS "$API_LOCAL_DIR/app.jar" "$API_HOST:$api_stage/app.jar"
+  scp -q $API_SSH_OPTS "$API_LOCAL_DIR/app.jar" deploy/prepare-rollback-jar.py "$API_HOST:$api_stage/"
   ssh $API_SSH_OPTS "$API_HOST" "sh -s -- '$api_stage' '$api_sha'" < deploy/switch-api-jar.sh
   curl -fsS --max-time 15 'https://api.wildboy.com.cn/api/v1/activities?page=0&size=1' >/dev/null
   echo "Production public API: OK"

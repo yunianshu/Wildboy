@@ -5,16 +5,40 @@ import {
   sessionVersion,
   isSessionCurrent,
 } from "../../utils/api";
-import { Activity, Registration } from "../../utils/models";
+import { Activity, Participant, Registration } from "../../utils/models";
 import {
   activityView,
-  boardingAddress,
+  boardingChoiceLabel,
   message,
   safeId,
   RequestEpoch,
 } from "../../utils/domain";
-const epoch = new RequestEpoch();
 import { enterPage } from "../../utils/page-motion";
+
+const epoch = new RequestEpoch();
+type ParticipantGroup = {
+  boardingPoint: string;
+  label: string;
+  participants: Pick<Participant, "id" | "participantName">[];
+};
+
+function groupParticipants(activity: Activity, participants: Participant[]) {
+  const groups = new Map<string, ParticipantGroup>();
+  for (const { id, participantName, boardingPoint } of participants) {
+    const key = boardingPoint || "";
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        boardingPoint: key,
+        label: key ? boardingChoiceLabel(activity, key) : "",
+        participants: [],
+      };
+      groups.set(key, group);
+    }
+    group.participants.push({ id, participantName });
+  }
+  return [...groups.values()];
+}
 
 Page({
   data: {
@@ -24,9 +48,9 @@ Page({
     loading: true,
     error: "",
     confirmed: false,
-    boardingAddresses: "",
+    participantCount: 0,
+    participantGroups: [] as ParticipantGroup[],
     activity: null as ReturnType<typeof activityView> | null,
-    registration: null as Registration | null,
   },
   onLoad(o) {
     this.setData({
@@ -40,7 +64,12 @@ Page({
   },
   onHide() {
     epoch.invalidate();
-    this.setData({ confirmed: false, activity: null, registration: null });
+    this.setData({
+      confirmed: false,
+      activity: null,
+      participantCount: 0,
+      participantGroups: [],
+    });
   },
   onUnload() {
     epoch.invalidate();
@@ -53,7 +82,8 @@ Page({
       error: "",
       confirmed: false,
       activity: null,
-      registration: null,
+      participantCount: 0,
+      participantGroups: [],
     });
     if (!this.data.id || !this.data.registrationId) {
       this.setData({
@@ -89,12 +119,12 @@ Page({
         });
         return;
       }
+      const participants = r.participants ?? [];
       this.setData({
         confirmed: true,
-        boardingAddresses: [...new Set((r.participants || []).map((p) =>
-          p.boardingPoint ? boardingAddress(a, p.boardingPoint) : "").filter(Boolean))].join("、"),
+        participantCount: participants.length,
+        participantGroups: groupParticipants(a, participants),
         activity: activityView({ ...a, coverUrl: mediaUrl(a.coverUrl) }),
-        registration: r,
       });
     } catch (e) {
       if (epoch.valid(n)) this.setData({ error: message(e) });

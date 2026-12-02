@@ -39,7 +39,7 @@ const choices = computed(() => {
     rows.set(name, {
       name,
       displayName: point?.displayName || row?.displayName,
-      address: point?.address || row?.address || name,
+      address: point?.address ?? row?.address ?? name,
       latitude: point?.latitude ?? row?.latitude ?? null,
       longitude: point?.longitude ?? row?.longitude ?? null,
     });
@@ -96,7 +96,7 @@ function toggle(row: BoardingPointLocation) {
       kind: "BOARDING",
       label: row.name,
       ...(row.displayName?.trim() ? { displayName: row.displayName.trim() } : {}),
-      address: row.address || row.name,
+      address: row.address || (row.displayName ? "" : row.name),
       latitude: row.latitude,
       longitude: row.longitude,
     },

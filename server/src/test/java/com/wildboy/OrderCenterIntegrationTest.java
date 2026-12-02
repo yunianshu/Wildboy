@@ -165,18 +165,20 @@ class OrderCenterIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.receiptConfirmed").value(true));
 
-    // 微信侧尚未确认（order.order_state=2）→ 拒绝且不落库
-    var early = new WechatOrderCenterService.CallResult(true, 0, "",
-        new ObjectMapper().createObjectNode().putObject("order").put("order_state", 2));
-    when(wechatOrders.verifyReceiptConfirmed("42000000000000000000000000000023")).thenReturn(early);
     var another = shopOrder(owner.id(), "SHIPPED", "42000000000000000000000000000023", "7" + "0".repeat(31));
-    mvc.perform(post("/api/v1/order-center/orders/" + another + "/confirm-receipt")
-            .header("Authorization", token))
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("RECEIPT_NOT_CONFIRMED_WECHAT"));
-    assertThat(db.queryForObject(
-        "SELECT receipt_confirmed_at FROM shop_order WHERE id=?", java.time.OffsetDateTime.class, another))
-        .isNull();
+    for (int state : new int[] {1, 2, 5, 6, 7}) {
+      var response = json.createObjectNode();
+      response.putObject("order").put("order_state", state);
+      when(wechatOrders.verifyReceiptConfirmed("42000000000000000000000000000023"))
+          .thenReturn(WechatOrderCenterService.CallResult.ok(response));
+      mvc.perform(post("/api/v1/order-center/orders/" + another + "/confirm-receipt").header("Authorization", token))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECEIPT_NOT_CONFIRMED_WECHAT"));
+      assertThat(db.queryForObject("SELECT receipt_confirmed_at FROM shop_order WHERE id=?", java.time.OffsetDateTime.class, another)).isNull();
+    }
+    when(wechatOrders.verifyReceiptConfirmed("42000000000000000000000000000023"))
+        .thenReturn(WechatOrderCenterService.CallResult.ok(json.createObjectNode().put("order_state", 4)));
+    mvc.perform(post("/api/v1/order-center/orders/" + another + "/confirm-receipt").header("Authorization", token))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.receiptConfirmed").value(true));
   }
 
   @Test
@@ -257,53 +259,120 @@ class OrderCenterIntegrationTest {
   }
 
   @Test
-  void reminderRetriesTransportFailuresAndConsumesOnlyRealWechatAnswers() {
-    var orderId = shopOrder(owner.id(), "SHIPPED", "42000000000000000000000000000041", "10" + "0".repeat(30));
-    db.update("UPDATE shop_order SET shipped_at=CURRENT_TIMESTAMP-INTERVAL '73 hours' WHERE id=?", orderId);
-    // 网络异常（errcode<0，未到达微信）不消耗「每支付单一次」的机会
-    when(wechatOrders.notifyConfirmReceive("42000000000000000000000000000041"))
-        .thenReturn(new WechatOrderCenterService.CallResult(true, -1, "notify_confirm_receive", null));
+  void deliverySignatureRequiresEvidenceAndOnlySuccessfulRemindersAreConsumed() throws Exception {
+    String transaction = "42000000000000000000000000000041";
+    var id = shopOrder(owner.id(), "SHIPPED", transaction, "10" + "0".repeat(30));
+    var shipped = java.time.OffsetDateTime.now().minusDays(4).withNano(0);
+    var signed = shipped.plusDays(3);
+    db.update("UPDATE shop_order SET shipped_at=? WHERE id=?", shipped, id);
+    when(wechatOrders.enabled()).thenReturn(true);
     reminderJob.remindDue();
-    assertThat(db.queryForObject(
-        "SELECT confirm_reminded_at FROM shop_order WHERE id=?", java.time.OffsetDateTime.class, orderId))
-        .isNull();
-    // 凭据类错误（token 过期，提醒未送达用户）同样保留待办
-    when(wechatOrders.notifyConfirmReceive("42000000000000000000000000000041"))
-        .thenReturn(new WechatOrderCenterService.CallResult(true, 42001, "notify_confirm_receive", null));
+    verify(wechatOrders, never()).notifyConfirmReceive(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong());
+    var admin = "Bearer " + auth.login(auth.user("signature:" + UUID.randomUUID(), "Admin", "ADMIN")).token();
+    var path = "/api/v1/admin/orders/" + id + "/delivery-signature";
+    long version = db.queryForObject("SELECT version FROM shop_order WHERE id=?", Long.class, id);
+    var body = json.createObjectNode().put("version", version).put("signedAt", signed.toString());
+    mvc.perform(put(path).header("Authorization", token).contentType("application/json").content(body.toString()))
+        .andExpect(status().isForbidden());
+    for (var invalid : new java.time.OffsetDateTime[] {shipped, java.time.OffsetDateTime.now().plusHours(1)}) {
+      mvc.perform(put(path).header("Authorization", admin).contentType("application/json")
+          .content(body.deepCopy().put("signedAt", invalid.toString()).toString())).andExpect(status().isBadRequest());
+    }
+    mvc.perform(put(path).header("Authorization", admin).contentType("application/json").content(body.toString()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.deliverySignedAt").isString());
+    mvc.perform(put(path).header("Authorization", admin).contentType("application/json").content(body.toString()))
+        .andExpect(status().isConflict());
+    for (int code : new int[] {-1, 42001, 10060004}) {
+      when(wechatOrders.notifyConfirmReceive(transaction, signed.toEpochSecond()))
+          .thenReturn(WechatOrderCenterService.CallResult.failed(code, "notify_confirm_receive"));
+      reminderJob.remindDue();
+      assertThat(db.queryForObject("SELECT confirm_reminded_at IS NULL AND confirm_retry_at>CURRENT_TIMESTAMP FROM shop_order WHERE id=?", Boolean.class, id)).isTrue();
+      db.update("UPDATE shop_order SET confirm_retry_at=CURRENT_TIMESTAMP WHERE id=?", id);
+    }
+    when(wechatOrders.notifyConfirmReceive(transaction, signed.toEpochSecond())).thenReturn(WechatOrderCenterService.CallResult.ok(null));
     reminderJob.remindDue();
-    assertThat(db.queryForObject(
-        "SELECT confirm_reminded_at FROM shop_order WHERE id=?", java.time.OffsetDateTime.class, orderId))
-        .isNull();
-    // 微信明确应答（成功或明确拒绝）视为机会已消耗，不再重复触发
-    when(wechatOrders.notifyConfirmReceive("42000000000000000000000000000041"))
-        .thenReturn(new WechatOrderCenterService.CallResult(true, 0, "", null));
     reminderJob.remindDue();
-    assertThat(db.queryForObject(
-        "SELECT confirm_reminded_at FROM shop_order WHERE id=?", java.time.OffsetDateTime.class, orderId))
-        .isNotNull();
+    verify(wechatOrders, org.mockito.Mockito.times(4)).notifyConfirmReceive(transaction, signed.toEpochSecond());
+    assertThat(db.queryForObject("SELECT confirm_reminded_at FROM shop_order WHERE id=?", java.time.OffsetDateTime.class, id)).isNotNull();
   }
 
   @Test
-  void reminderOnlyTargetsMatureUnconfirmedWechatShippedOrders() {
-    var reminded = shopOrder(owner.id(), "SHIPPED", "42000000000000000000000000000051", "11" + "0".repeat(30));
+  void anAlreadyConsumedWechatReminderRecoversFromALostAcknowledgment() {
+    String transaction = "42000000000000000000000000000055";
+    var id = shopOrder(owner.id(), "SHIPPED", transaction, "16" + "0".repeat(30));
+    var signed = java.time.OffsetDateTime.now().minusDays(1).withNano(0);
+    db.update("UPDATE shop_order SET shipped_at=?,delivery_signed_at=? WHERE id=?", signed.minusDays(3), signed, id);
+    when(wechatOrders.enabled()).thenReturn(true);
+    when(wechatOrders.notifyConfirmReceive(transaction, signed.toEpochSecond()))
+        .thenReturn(WechatOrderCenterService.CallResult.failed(10060030,"notify_confirm_receive"));
+    reminderJob.remindDue();
+    reminderJob.remindDue();
+    verify(wechatOrders).notifyConfirmReceive(transaction, signed.toEpochSecond());
+    assertThat(db.queryForObject("SELECT confirm_reminded_at IS NOT NULL FROM shop_order WHERE id=?", Boolean.class,id)).isTrue();
+  }
+
+  @Test
+  void legacyReceiptTimeDoesNotBypassWechatAndGetsRechecked() throws Exception {
+    var id = shopOrder(owner.id(), "SHIPPED", "legacy-receipt-review", "18" + "0".repeat(30));
+    db.update("UPDATE shop_order SET receipt_confirmed_at=CURRENT_TIMESTAMP-INTERVAL '2 days' WHERE id=?",id);
+    String url = "/api/v1/order-center/orders/" + id + "/confirm-receipt";
+    var refunded = json.createObjectNode();
+    refunded.putObject("order").put("order_state", 5);
+    when(wechatOrders.verifyReceiptConfirmed("legacy-receipt-review")).thenReturn(WechatOrderCenterService.CallResult.ok(refunded));
+    mvc.perform(post(url).header("Authorization",token)).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("RECEIPT_NOT_CONFIRMED_WECHAT"));
+    when(wechatOrders.enabled()).thenReturn(true);
+    reminderJob.remindDue();
+    reminderJob.remindDue();
+    verify(wechatOrders, org.mockito.Mockito.times(2)).verifyReceiptConfirmed("legacy-receipt-review");
+    assertThat(db.queryForObject("SELECT receipt_confirmed_at IS NOT NULL AND receipt_verified_at IS NULL AND receipt_rechecked_at IS NOT NULL FROM shop_order WHERE id=?",
+        Boolean.class,id)).isTrue();
+
+    var valid = shopOrder(owner.id(), "SHIPPED", "valid-legacy-receipt", "19" + "0".repeat(30));
+    db.update("UPDATE shop_order SET receipt_confirmed_at=CURRENT_TIMESTAMP-INTERVAL '1 day' WHERE id=?",valid);
+    var completed = json.createObjectNode();
+    completed.putObject("order").put("order_state", 4);
+    when(wechatOrders.verifyReceiptConfirmed("valid-legacy-receipt")).thenReturn(WechatOrderCenterService.CallResult.ok(completed));
+    reminderJob.remindDue();
+    assertThat(db.queryForObject("SELECT receipt_verified_at IS NOT NULL FROM shop_order WHERE id=?",Boolean.class,valid)).isTrue();
+  }
+
+  @Test
+  void reminderStopsForRefundedRemoteOrderAndBoundsTemporaryFailures() {
+    var refunded = shopOrder(owner.id(), "SHIPPED", "refund-from-wechat", "20" + "0".repeat(30));
+    var uncertain = shopOrder(owner.id(), "SHIPPED", "pending-from-wechat", "21" + "0".repeat(30));
+    var signed = java.time.OffsetDateTime.now().minusDays(3).withNano(0);
+    db.update("UPDATE shop_order SET shipped_at=?,delivery_signed_at=? WHERE id IN (?,?)",signed.minusDays(2),signed,refunded,uncertain);
+    db.update("UPDATE shop_order SET confirm_reminder_attempts=? WHERE id=?",OrderConfirmReminderJob.MAX_ATTEMPTS-1,uncertain);
+    when(wechatOrders.enabled()).thenReturn(true);
+    when(wechatOrders.notifyConfirmReceive("refund-from-wechat",signed.toEpochSecond()))
+        .thenReturn(WechatOrderCenterService.CallResult.failed(10060028,"notify_confirm_receive"));
+    when(wechatOrders.verifyReceiptConfirmed("refund-from-wechat"))
+        .thenReturn(WechatOrderCenterService.CallResult.ok(json.createObjectNode().put("order_state",5)));
+    when(wechatOrders.notifyConfirmReceive("pending-from-wechat",signed.toEpochSecond()))
+        .thenReturn(WechatOrderCenterService.CallResult.failed(-1,"notify_confirm_receive"));
+    reminderJob.remindDue();
+    reminderJob.remindDue();
+    verify(wechatOrders).notifyConfirmReceive("refund-from-wechat",signed.toEpochSecond());
+    verify(wechatOrders).notifyConfirmReceive("pending-from-wechat",signed.toEpochSecond());
+    for (var id : java.util.List.of(refunded, uncertain)) {
+      assertThat(db.queryForObject("SELECT confirm_retry_at IS NULL AND confirm_reminded_at IS NULL FROM shop_order WHERE id=?",
+          Boolean.class,id)).isTrue();
+    }
+  }
+
+  @Test
+  void reminderSkipsFreshConfirmedUnpaidAndNonWechatDeliveries() {
     var fresh = shopOrder(owner.id(), "SHIPPED", "42000000000000000000000000000052", "12" + "0".repeat(30));
     var free = shopOrder(owner.id(), "SHIPPED", null, "13" + "0".repeat(30));
     var confirmed = shopOrder(owner.id(), "SHIPPED", "42000000000000000000000000000053", "14" + "0".repeat(30));
     var paid = shopOrder(owner.id(), "PAID", "42000000000000000000000000000054", "15" + "0".repeat(30));
-    db.update("UPDATE shop_order SET shipped_at=CURRENT_TIMESTAMP-INTERVAL '73 hours' WHERE id IN (?,?,?,?)",
-        reminded, free, confirmed, paid);
+    db.update("UPDATE shop_order SET shipped_at=CURRENT_TIMESTAMP-INTERVAL '73 hours', delivery_signed_at=CURRENT_TIMESTAMP-INTERVAL '1 hour' WHERE id IN (?,?,?)", free, confirmed, paid);
+    db.update("UPDATE shop_order SET shipped_at=CURRENT_TIMESTAMP-INTERVAL '2 hours',delivery_signed_at=CURRENT_TIMESTAMP WHERE id=?", fresh);
     db.update("UPDATE shop_order SET receipt_confirmed_at=CURRENT_TIMESTAMP WHERE id=?", confirmed);
-    when(wechatOrders.notifyConfirmReceive("42000000000000000000000000000051"))
-        .thenReturn(new WechatOrderCenterService.CallResult(true, 0, "", null));
+    when(wechatOrders.enabled()).thenReturn(true);
     reminderJob.remindDue();
-    verify(wechatOrders).notifyConfirmReceive("42000000000000000000000000000051");
-    verify(wechatOrders, never()).notifyConfirmReceive("42000000000000000000000000000052");
-    verify(wechatOrders, never()).notifyConfirmReceive("42000000000000000000000000000053");
-    verify(wechatOrders, never()).notifyConfirmReceive("42000000000000000000000000000054");
-    for (String id : new String[] {fresh, free, confirmed, paid})
-      assertThat(db.queryForObject(
-          "SELECT confirm_reminded_at FROM shop_order WHERE id=?", java.time.OffsetDateTime.class, id))
-          .isNull();
+    verify(wechatOrders, never()).notifyConfirmReceive(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong());
   }
 
   @Test

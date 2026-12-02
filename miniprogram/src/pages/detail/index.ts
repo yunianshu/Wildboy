@@ -104,7 +104,7 @@ function extractNavItems(points?: NavigationPoint[]): NavDisplayItem[] {
         id: p.id || `nav-${idx}`,
         kind,
         kindLabel: kindTextMap[kind],
-        label: p.displayName?.trim() || fallback,
+        label: p.boardingPointLabel?.trim() || p.displayName?.trim() || fallback,
         address: address || label,
         latitude: p.latitude,
         longitude: p.longitude,

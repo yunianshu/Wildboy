@@ -24,6 +24,7 @@ public class MediaService {
   static final int MAX_BYTES = 4 * 1024 * 1024;
   static final long MAX_VIDEO_BYTES = 30L * 1024 * 1024;
   static final Set<String> CATEGORIES = Set.of("ACTIVITY", "SHOP", "ARTICLE", "HOME", "UNCATEGORIZED");
+  private static final String UPLOAD_PATH = "/assets/uploads/";
   private static final Pattern MEDIA_FILE = Pattern.compile("[0-9a-f-]{36}\\.png");
   private static final Logger log = LoggerFactory.getLogger(MediaService.class);
   final Path root;
@@ -252,7 +253,7 @@ public class MediaService {
 
   @Transactional
   public void delete(String id) {
-    MediaAsset asset = findById(id);
+    MediaAsset asset = findById(id, true);
     List<MediaReference> refs = findReferencesByUrl(asset.url());
     if (!refs.isEmpty()) {
       String preview = refs.stream().limit(3).map(MediaReference::label).collect(Collectors.joining("、"));
@@ -303,11 +304,28 @@ public class MediaService {
     }
   }
 
+  /** Keep a newly bound library image available until the caller commits its product edit. */
+  void lockProductImages(Collection<String> urls) {
+    for (String url : new TreeSet<>(urls)) {
+      if (!url.startsWith(UPLOAD_PATH)) continue;
+      String filename = url.substring(UPLOAD_PATH.length());
+      if (!MEDIA_FILE.matcher(filename).matches()) continue;
+      boolean exists = !db.queryForList(
+          "SELECT id FROM media_asset WHERE url=? FOR KEY SHARE", String.class, url).isEmpty();
+      if (!exists || !Files.isRegularFile(root.resolve(filename)))
+        throw ApiException.conflict("MEDIA_ASSET_MISSING", "所选图片已被删除，请从素材库重新选择");
+    }
+  }
+
   private MediaAsset findById(String id) {
+    return findById(id, false);
+  }
+
+  private MediaAsset findById(String id, boolean lock) {
     if (db == null || id == null || id.isBlank()) throw ApiException.notFound();
     return db.query(
             "SELECT id, filename, url, name, category, width, height, size_bytes, created_at, updated_at "
-                + "FROM media_asset WHERE id = ?",
+                + "FROM media_asset WHERE id = ?" + (lock ? " FOR UPDATE" : ""),
             MediaService::mapAsset,
             id)
         .stream()
@@ -331,8 +349,15 @@ public class MediaService {
         like, like, like);
 
     db.query(
-        "SELECT id, name FROM product WHERE image_url = ? ORDER BY updated_at DESC LIMIT 20",
+        "SELECT id, name FROM product WHERE image_url = ? OR ? = ANY(gallery_urls) ORDER BY updated_at DESC LIMIT 20",
         rs -> { refs.add(new MediaReference("PRODUCT", rs.getString("id"), "商品《" + rs.getString("name") + "》")); },
+        url, url);
+
+    db.query("""
+        SELECT o.id, o.order_no FROM shop_order o
+        WHERE EXISTS (SELECT 1 FROM shop_order_item i WHERE i.order_id=o.id AND i.image_url=?)
+        ORDER BY o.created_at DESC LIMIT 20
+        """, rs -> { refs.add(new MediaReference("SHOP_ORDER", rs.getString("id"), "装备订单 " + rs.getString("order_no"))); },
         url);
 
     db.query(
@@ -380,7 +405,7 @@ public class MediaService {
     for (MediaReference ref : refs) {
       switch (ref.type()) {
         case "ACTIVITY", "ACTIVITY_TEMPLATE", "ACTIVITY_CONTENT" -> { return "ACTIVITY"; }
-        case "PRODUCT", "PRODUCT_CONTENT" -> { return "SHOP"; }
+        case "PRODUCT", "PRODUCT_CONTENT", "SHOP_ORDER" -> { return "SHOP"; }
         case "ARTICLE" -> { return "ARTICLE"; }
         case "HOME_LAYOUT", "HOME_SHORTCUTS" -> { return "HOME"; }
         default -> {}

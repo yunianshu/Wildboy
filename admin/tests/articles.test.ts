@@ -191,7 +191,7 @@ describe("article editor page", () => {
     expect(writes()).toHaveLength(0);
     w.unmount();
   });
-  it("saves content before metadata with a shared version chain, then publishes", async () => {
+  it("saves draft metadata and content in one write, then publishes the saved version", async () => {
     const w = await view("/articles/article-1/edit");
     await loadRich(w);
     await typeContent(w, "更新正文");
@@ -199,13 +199,13 @@ describe("article editor page", () => {
     expect(button(w, "发布").attributes("disabled")).toBeDefined();
     await button(w, "保存").trigger("click");
     await flushPromises();
-    expect(writes()[0][0].endsWith("/content")).toBe(true);
-    expect(JSON.parse(writes()[0][1].body)).toEqual({
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0][0].endsWith("/articles/article-1")).toBe(true);
+    expect(JSON.parse(writes()[0][1].body)).toMatchObject({
+      title: "修改标题",
       markdown: "更新正文",
       version: 0,
     });
-    expect(writes()[1][0].endsWith("/articles/article-1")).toBe(true);
-    expect(JSON.parse(writes()[1][1].body).version).toBe(1);
     await button(w, "发布").trigger("click");
     expect(w.text()).toContain("发布文章？");
     await button(w, "确认发布").trigger("click");
@@ -213,13 +213,40 @@ describe("article editor page", () => {
     const publish = fetcher.mock.calls.find((c: any) =>
       c[0].endsWith("/publish"),
     )!;
-    expect(JSON.parse(publish[1].body)).toEqual({ version: 2 });
+    expect(JSON.parse(publish[1].body)).toEqual({ version: 1 });
     expect(w.text()).toContain("文章已发布，将在小程序探索页展示。");
     await typeContent(w, "发布后的首次更新");
     await button(w, "发布更新").trigger("click");
     await flushPromises();
-    expect(JSON.parse(writes().at(-1)![1].body).version).toBe(3);
+    expect(JSON.parse(writes().at(-1)![1].body).version).toBe(2);
     expect(markdownText).toBe("发布后的首次更新");
+    w.unmount();
+  });
+  it("does not write the edited body when draft metadata fails validation", async () => {
+    const w = await view("/articles/article-1/edit");
+    await loadRich(w);
+    await typeContent(w, "应保留在编辑器的正文");
+    await w.get('[aria-label="文章标题"]').setValue(" ");
+    await button(w, "保存").trigger("click");
+    await flushPromises();
+    expect(w.get('[role="alert"]').text()).toContain("请填写文章标题");
+    expect(writes()).toHaveLength(0);
+    expect(vditorInstances.at(-1)!.value).toBe("应保留在编辑器的正文");
+    w.unmount();
+  });
+  it.each([
+    ["", "回顾正文", ".cover-setting", "请先上传文章封面"],
+    ["/assets/cover.jpg", "", ".article-body-heading h2", "请先填写文章正文"],
+  ])("checks publish requirements before opening confirmation", async (cover, body, field, hint) => {
+    article.coverUrl = cover;
+    markdownText = body;
+    const w = await view("/articles/article-1/edit");
+    await loadRich(w);
+    await button(w, "发布").trigger("click");
+    expect(w.get('[role="alert"]').text()).toContain(hint);
+    expect(document.activeElement).toBe(w.get(field).element);
+    expect(button(w, "确认发布")).toBeUndefined();
+    expect(writes()).toHaveLength(0);
     w.unmount();
   });
   it("edits a published article and releases metadata and body together", async () => {
@@ -286,6 +313,8 @@ describe("article editor page", () => {
     await flushPromises();
     expect(w.text()).toContain("文章版本或状态已变化");
     expect(w.text()).toContain("修改待发布");
+    expect(button(w, "发布更新").attributes("disabled")).toBeDefined();
+    expect(button(w, "读取最新版本")).toBeDefined();
     expect(
       w.get<HTMLTextAreaElement>('[aria-label="文章标题"]').element.value,
     ).toBe("未发布标题");
@@ -318,10 +347,11 @@ describe("article editor page", () => {
     expect(writes()).toHaveLength(1);
     w.unmount();
   });
-  it("asks once before leaving with unsaved content or metadata", async () => {
+  it("asks once per navigation when both content and metadata are unsaved", async () => {
     const w = await view("/articles/article-1/edit");
     await loadRich(w);
     await typeContent(w, "尚未保存的图文");
+    await w.get('[aria-label="文章标题"]').setValue("尚未保存的标题");
     const router = (w.vm as any).$router;
     vi.mocked(confirmation.askConfirm).mockClear();
     vi.mocked(confirmation.askConfirm).mockResolvedValue(false);
@@ -331,6 +361,7 @@ describe("article editor page", () => {
     vi.mocked(confirmation.askConfirm).mockResolvedValue(true);
     await router.push("/other");
     expect(router.currentRoute.value.path).toBe("/other");
+    expect(confirmation.askConfirm).toHaveBeenCalledTimes(2);
     w.unmount();
   });
   it("prevents repeated saves and ignores a late response after logout", async () => {
@@ -349,6 +380,9 @@ describe("article editor page", () => {
     // 保存中按钮文案变化，重复点击应被 saving 守卫拦截
     await button(w, "正在保存…")?.trigger("click");
     expect(writes()).toHaveLength(1);
+    const router = (w.vm as any).$router;
+    await router.push("/other");
+    expect(router.currentRoute.value.path).toBe("/articles/article-1/edit");
     clearSession();
     await flushPromises();
     finish({

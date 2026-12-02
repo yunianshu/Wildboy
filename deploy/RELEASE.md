@@ -26,8 +26,8 @@ sh deploy/release.sh --dry-run            # 预演（只打印步骤，不执行
 | 2 | 开发机执行 Maven `clean verify`，保留通过测试的 JAR | 阻断 |
 | 3 | `git push origin main` 推送 GitHub | 阻断 |
 | 4 | SSH 直推服务器 `deploy-staging` 分支并 `--ff-only` 快进 main；上传 `deploy/deploy-steps.sh` | 阻断 |
-| 5 | 上传并校验 JAR，沿用原 API 镜像重建容器。随后构建管理后台并运行烟雾检查 | API 启动或本机冒烟失败时恢复上一套 Compose 配置。管理后台步骤超时 10 分钟 |
-| 6 | 公网烟雾：www.wildboy.com.cn 200、api.wildboy.com.cn 公开接口 200 | 阻断 |
+| 5 | 上传并校验 JAR，沿用原 API 镜像重建容器。构建管理后台并刷新公网 HTTPS 配置 | API 启动或本机冒烟失败时恢复上一套运行配置。管理后台步骤超时 10 分钟 |
+| 6 | 验证两个公网域名的读取请求与 7 MiB 视频入口鉴权 | 阻断 |
 
 步骤 4 通过 SSH 同步部署文件。只部署后端时，从开发机运行 `sh deploy/deploy-api.sh`。
 
@@ -35,7 +35,8 @@ sh deploy/release.sh --dry-run            # 预演（只打印步骤，不执行
 
 - API 容器启动时 Flyway 自动校验并迁移；生产库当前在 V23。
 - **涉及 `server/src/main/resources/db/migration/` 新增迁移的发布**，先做预检：临时库写入生产 `flyway_schema_history` 的 checksum，用新迁移文件跑一次 Flyway `validate`（参考 2026-11-14 的做法），避免校验失败导致 API 起不来。
-- 迁移文件一经生产应用不可修改内容（checksum 会失效）；只允许追加新版本号。
+- 已应用的迁移必须保留原文件和校验和。新增迁移使用新版本号。
+- API 切换前，服务器用 Python 3 检查当前 JAR。若运行的是缺少 V43.1–43.3 的 V44 早鸟版，暂存目录会生成 `rollback.jar` 和 `compose.rollback.yml` 供自动恢复。兼容包包含旧版应用和原始迁移，继续使用严格校验。
 
 ## 回退
 

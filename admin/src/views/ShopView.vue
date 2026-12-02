@@ -11,8 +11,8 @@ import {
   watch,
 } from "vue";
 import { askConfirm } from "../confirm";
-import { routeLocationKey, routerKey } from "vue-router";
-import { currentUser, errorMessage, request } from "../api";
+import { onBeforeRouteLeave, routeLocationKey, routerKey } from "vue-router";
+import { ApiError, currentUser, errorMessage, request } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import FormModal from "../components/FormModal.vue";
 import ProductGallery from "../components/ProductGallery.vue";
@@ -66,6 +66,8 @@ const route = inject(routeLocationKey, null);
 const productQuery = ref("");
 const productStatus = ref("");
 const notice = ref("");
+const createdProductId = ref("");
+const createUncertain = ref(false);
 let formSnapshot = "";
 
 const router = inject(routerKey, null);
@@ -124,6 +126,8 @@ function clear() {
   busy.value = false;
   error.value = "";
   notice.value = "";
+  createdProductId.value = "";
+  createUncertain.value = false;
   formError.value = "";
 }
 watch(currentUser, clear, { flush: "sync" });
@@ -198,6 +202,7 @@ function closePreview() {
 }
 function openNew() {
   formError.value = "";
+  createUncertain.value = false;
   editingId.value = "";
   editingVersion.value = 0;
   form.value = {
@@ -218,6 +223,7 @@ function openNew() {
 }
 function edit(product: Product) {
   formError.value = "";
+  createUncertain.value = false;
   editingId.value = product.id;
   editingVersion.value = product.version;
   form.value = {
@@ -239,16 +245,18 @@ function edit(product: Product) {
   formSnapshot = JSON.stringify(form.value);
   formOpen.value = true;
 }
+function hasDraft() {
+  return formOpen.value && JSON.stringify(form.value) !== formSnapshot;
+}
+async function canLeaveForm() {
+  if (!formOpen.value) return true;
+  if (busy.value || galleryBusy.value) return false;
+  return !hasDraft() || (await askConfirm("商品修改未保存，确定放弃吗？"));
+}
 async function reset(saved = false) {
-  if (galleryBusy.value) return;
-  if (
-    !saved &&
-    formOpen.value &&
-    JSON.stringify(form.value) !== formSnapshot &&
-    !(await askConfirm("商品修改未保存，确定放弃吗？"))
-  )
-    return;
+  if (!saved && !(await canLeaveForm())) return false;
   formError.value = "";
+  createUncertain.value = false;
   editingId.value = "";
   editingVersion.value = 0;
   formOpen.value = false;
@@ -270,6 +278,30 @@ async function reset(saved = false) {
     const { edit: _, ...query } = route.query;
     void router.replace({ query });
   }
+  return true;
+}
+async function checkCreation() {
+  const name = form.value.name.trim();
+  if (!(await reset())) return;
+  appliedCategory.value = productStatus.value = "";
+  productQuery.value = name;
+  if (router && route) {
+    await router.replace({
+      query: {
+        ...route.query,
+        category: undefined,
+        productStatus: undefined,
+        productId: undefined,
+        productQuery: name,
+      },
+    });
+  }
+  await load();
+}
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (!formOpen.value || (!hasDraft() && !busy.value && !galleryBusy.value)) return;
+  event.preventDefault();
+  event.returnValue = "";
 }
 watch(
   [products, () => route?.query.edit],
@@ -286,11 +318,12 @@ function showFormError(message: string) {
 }
 async function save() {
   if (galleryBusy.value) return;
-  if (busy.value || pendingPayload.value) return;
+  if (busy.value || pendingPayload.value || createUncertain.value) return;
   formError.value = "";
   const name = form.value.name.trim(),
     imageUrl = form.value.imageUrl.trim(),
-    stock = Number(form.value.stock);
+    stockInput = String(form.value.stock).trim(),
+    stock = Number(stockInput);
   if (!name || name.length > 120 || !form.value.description.trim()) {
     showFormError("请填写商品名称和说明");
     return;
@@ -312,13 +345,13 @@ async function save() {
     return;
   }
   if (
-    categories.value.length &&
+    (!editingId.value || categories.value.length > 0) &&
     !categories.value.some((c) => c.id === form.value.categoryId)
   ) {
     showFormError("选择有效的商品分类");
     return;
   }
-  if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) {
+  if (!stockInput || !Number.isInteger(stock) || stock < 0 || stock > 1000000) {
     showFormError("请输入有效库存整数");
     return;
   }
@@ -365,24 +398,28 @@ function cancelSave() {
 async function submitProduct(payload: ProductInput & { version?: number }) {
   busy.value = true;
   const n = generation;
+  const id = editingId.value;
   try {
-    const id = editingId.value;
-    if (id)
-      await request<Product>(`/admin/shop/products/${encodeURIComponent(id)}`, {
-        method: "PUT",
+    const saved = await request<Product>(
+      id ? `/admin/shop/products/${encodeURIComponent(id)}` : "/admin/shop/products",
+      {
+        method: id ? "PUT" : "POST",
         body: JSON.stringify(payload),
-      });
-    else
-      await request<Product>("/admin/shop/products", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+      },
+    );
     if (n !== generation) return;
+    if (!id && !saved?.id) throw new Error("创建响应缺少商品编号");
     await reset(true);
-    notice.value = "商品已保存";
+    if (n !== generation) return;
+    createdProductId.value = id ? "" : saved.id;
+    notice.value = id ? "商品已保存" : "商品已创建";
     await load();
   } catch (e) {
-    if (n === generation) showFormError(errorMessage(e));
+    if (n !== generation) return;
+    if (!id && (!(e instanceof ApiError) || e.status === 0 || e.status >= 500)) {
+      createUncertain.value = true;
+      showFormError("创建结果待核对，当前输入已保留。请先返回商品列表查看。");
+    } else showFormError(errorMessage(e));
   } finally {
     if (n === generation) busy.value = false;
   }
@@ -390,8 +427,13 @@ async function submitProduct(payload: ProductInput & { version?: number }) {
 onMounted(() => {
   void load();
   void loadCategories();
+  window.addEventListener("beforeunload", beforeUnload);
 });
-onUnmounted(clear);
+onBeforeRouteLeave((to) => to.path === "/login" || canLeaveForm());
+onUnmounted(() => {
+  window.removeEventListener("beforeunload", beforeUnload);
+  clear();
+});
 useForegroundRefresh(() => {
   if (!busy.value && !formOpen.value) void load();
 });
@@ -444,7 +486,19 @@ useForegroundRefresh(() => {
         </button>
       </div>
     </header>
-    <p v-if="notice" class="success-box" role="status">{{ notice }}</p>
+    <p v-if="notice" class="success-box" role="status">
+      {{ notice }}
+      <RouterLink
+        v-if="createdProductId"
+        class="text-button"
+        :to="{
+          path: '/shop/products/' + encodeURIComponent(createdProductId) + '/content',
+          query: route?.query,
+        }"
+      >
+        继续编辑商品
+      </RouterLink>
+    </p>
     <p v-if="error" role="alert" class="error-box">
       {{ error }} <button class="text-button" @click="load">重试</button>
     </p>
@@ -583,6 +637,14 @@ useForegroundRefresh(() => {
         tabindex="-1"
       >
         {{ formError }}
+        <button
+          v-if="createUncertain"
+          class="text-button"
+          type="button"
+          @click="checkCreation"
+        >
+          返回列表核对
+        </button>
       </p>
       <p v-if="categoriesError" class="error-box" role="alert">
         {{ categoriesError }}
@@ -651,12 +713,20 @@ useForegroundRefresh(() => {
       <template #footer>
         <div class="dialog-actions">
           <button
+            class="secondary"
+            type="button"
+            :disabled="busy || galleryBusy"
+            @click="reset()"
+          >
+            取消
+          </button>
+          <button
             class="primary"
             type="submit"
             form="shop-product-form"
-            :disabled="busy || galleryBusy || !!categoriesError"
+            :disabled="busy || galleryBusy || !!categoriesError || createUncertain"
           >
-            {{ busy ? "正在保存…" : "确认并保存" }}
+            {{ busy ? "正在保存…" : "保存商品" }}
           </button>
         </div>
       </template>

@@ -242,7 +242,7 @@ useForegroundRefresh(() => {
 });
 </script>
 <template>
-  <main class="workspace">
+  <main class="workspace activity-workspace">
     <header class="page-heading catalog-toolbar">
       <h1>活动管理</h1>
       <form
@@ -276,7 +276,13 @@ useForegroundRefresh(() => {
       </form>
       <div class="catalog-actions">
         <RouterLink class="secondary button" to="/activities/categories">活动分类</RouterLink>
-        <RouterLink class="primary button" to="/activities/new">
+        <RouterLink
+          class="primary button"
+          :to="{
+            path: '/activities/new',
+            query: route?.fullPath.includes('?') ? { list: route.fullPath } : undefined,
+          }"
+        >
           <AppIcon name="plus" :size="16" />新建活动
         </RouterLink>
       </div>
@@ -494,6 +500,35 @@ useForegroundRefresh(() => {
   </main>
 </template>
 <style scoped>
+.activity-workspace {
+  container: activity-workspace / inline-size;
+}
+@container activity-workspace (860px < width <= 1080px) {
+  .activity-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .activity-category-rail {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .activity-category-rail h2 {
+    flex: none;
+    margin: 0 0 0 8px;
+  }
+  .activity-category-options {
+    display: flex;
+    min-width: 0;
+    overflow-x: auto;
+  }
+  .activity-category-options button {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: 220px;
+  }
+}
 .expired-tag {
   display: inline-block;
   margin-left: 6px;

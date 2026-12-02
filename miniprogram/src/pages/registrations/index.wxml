@@ -56,7 +56,7 @@
         ><view class="record-title">{{item.activityTitle}}</view
         ><view class="muted">报名时间 {{item.dateText}} · {{item.participants.length}} 人</view
         ><view class="muted small" wx:for="{{item.participants}}" wx:for-item="participant" wx:key="id"
-          >{{participant.participantName}}<text wx:if="{{participant.boardingPoint}}"> · 上车地点 {{participant.boardingPoint}}</text></view
+          >{{participant.participantName}}<text wx:if="{{participant.boardingPoint}}"> · 上车地点 {{participant.boardingPointLabel || participant.boardingPoint}}</text></view
         ><button class="secondary" data-id="{{item.activityId}}" bindtap="open">
           查看活动安排
         </button></view

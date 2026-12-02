@@ -47,6 +47,27 @@
 .trip-row view {
   word-break: break-all;
 }
+.signup-participants {
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: var(--rf-surface);
+  text-align: left;
+}
+.signup-participant-group {
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+.signup-participant-group + .signup-participant-group {
+  border-top: 1px solid var(--rf-line);
+}
+.signup-boarding-label {
+  margin: 2px 0 4px;
+  font-weight: 600;
+}
+.signup-participant {
+  font-size: 14px;
+  line-height: 1.6;
+}
 .notice {
   text-align: left;
   margin-bottom: 30rpx;

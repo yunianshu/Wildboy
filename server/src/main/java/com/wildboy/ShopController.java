@@ -119,6 +119,19 @@ public class ShopController {
     return shop.ship(id, input.version(), user.id(), input.company(), input.trackingNo());
   }
 
+  @PutMapping("/admin/orders/{id}/shipment")
+  Order correctShipment(@PathVariable String id, @AuthenticationPrincipal Models.User user,
+      @Valid @RequestBody ShipInput input) {
+    shop.correctShipment(id, input, user.id());
+    return shop.order(id, null, true);
+  }
+
+  @PutMapping("/admin/orders/{id}/delivery-signature")
+  Order recordDeliverySignature(@PathVariable String id, @AuthenticationPrincipal Models.User user,
+      @Valid @RequestBody DeliverySignatureInput input) {
+    return shop.recordDeliverySignature(id, input, user.id());
+  }
+
   @PostMapping("/payments/wechat/notify")
   Map<String, String> paymentNotification(
       @RequestBody String body, HttpServletRequest request) {

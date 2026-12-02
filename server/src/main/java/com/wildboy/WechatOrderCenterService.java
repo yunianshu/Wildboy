@@ -35,8 +35,16 @@ public class WechatOrderCenterService {
   /** 订单详情路径的占位符，微信跳转时会替换为实际商户订单号。 */
   public static final String ORDER_NO_PLACEHOLDER = "${商品订单号}";
   /** get_order 返回的 order_state：3=确认收货、4=交易完成。 */
+  static final int ORDER_STATE_AWAITING_SHIPMENT = 1;
+  static final int ORDER_STATE_SHIPPED = 2;
   static final int ORDER_STATE_CONFIRMED = 3;
   static final int ORDER_STATE_FINISHED = 4;
+  static final int ORDER_STATE_REFUNDED = 5;
+  static final int ORDER_STATE_AWAITING_SETTLEMENT = 6;
+  static final int REMINDER_NOT_SHIPPED = 10060028;
+  static final int REMINDER_BAD_DELIVERY_TIME = 10060029;
+  static final int REMINDER_ALREADY_SENT = 10060030;
+  static final int REMINDER_UNSUPPORTED_LOGISTICS = 10060032;
 
   private final WechatNotificationGateway gateway;
   private final RestClient client;
@@ -126,7 +134,7 @@ public class WechatOrderCenterService {
   }
 
   /**
-   * 确认收货复核：order_state ≥ 3 视为微信侧已确认/已完成。
+   * 确认收货复核：order_state 为 3 或 4 视为微信侧已确认/已完成。
    *
    * <p>Disabled integration returns skipped; callers must not treat it as proof of receipt.
    * Missing configuration is a verification failure.
@@ -151,17 +159,22 @@ public class WechatOrderCenterService {
     JsonNode order = result.body().path("order");
     JsonNode state = order.has("order_state") ? order.get("order_state")
         : result.body().path("order_state");
-    return state.asInt(-1);
+    return state.isIntegralNumber() && state.canConvertToInt() ? state.intValue() : -1;
+  }
+
+  static boolean isReceiptConfirmed(int state) {
+    return state == ORDER_STATE_CONFIRMED || state == ORDER_STATE_FINISHED;
   }
 
   /** 确认收货提醒（快递签收后提醒用户确认收货，每支付单限一次）。 */
-  public CallResult notifyConfirmReceive(String transactionId) {
+  public CallResult notifyConfirmReceive(String transactionId, long receivedTime) {
     if (!enabled || gateway.appId.isBlank() || gateway.secret.isBlank())
       return CallResult.skipped("disabled");
     if (transactionId == null || transactionId.isBlank())
       return CallResult.skipped("missing_transaction");
     var body = new LinkedHashMap<String, Object>();
     body.put("transaction_id", transactionId);
+    body.put("received_time", receivedTime);
     return post("notify_confirm_receive", body);
   }
 

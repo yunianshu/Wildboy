@@ -119,11 +119,12 @@ describe("markdown article content editor", () => {
     const w = await mountEditor();
     expect(instances).toHaveLength(1);
     expect(instances[0].value).toBe("# 标题\n\n正文");
+    instances[0].ready();
     instances[0].value = "# 标题\n\n新正文";
     instances[0].fireInput();
     expect(dirtyOf(w)).toBe(true);
     // 保存动作由编辑页顶栏触发：调用组件暴露的 save()
-    await (w.vm as unknown as { save: () => Promise<void> }).save();
+    await expect(w.vm.save()).resolves.toBe(true);
     await flushPromises();
     const put = fetch.mock.calls.find((c: any) => c[1]?.method === "PUT")!;
     expect(JSON.parse(put[1].body)).toEqual({
@@ -171,13 +172,16 @@ describe("markdown article content editor", () => {
     vi.stubGlobal("fetch", fetch);
     const w = await mountEditor();
     const inst = instances[0];
+    inst.ready();
     inst.value = "本地修改";
     inst.fireInput();
-    await (w.vm as unknown as { save: () => Promise<void> }).save();
+    await expect(w.vm.save()).resolves.toBe(false);
     await flushPromises();
     expect(w.get('[role="alert"]').text()).toContain("内容冲突");
     expect(inst.value).toBe("本地修改");
     expect(dirtyOf(w)).toBe(true);
+    await expect(w.vm.save()).resolves.toBe(false);
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
     w.unmount();
   });
 

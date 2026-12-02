@@ -35,6 +35,7 @@ public class WechatShippingService {
   private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
   private final WechatNotificationGateway gateway; // 复用 access_token 缓存，避免同 appid 重复取 token
   private final AuthService auth;
+  private final WechatOrderCenterService orders;
   private final RestClient client;
   private final boolean enabled; // 生产开启；测试环境保持关闭，避免外呼微信
   private boolean tradeManaged;
@@ -43,24 +44,27 @@ public class WechatShippingService {
   private UploadResult tradeFailure;
   private int tradeFailures;
 
-  public enum Outcome { REPORTED, RETRYABLE, NOT_OPEN, DISABLED, INAPPLICABLE }
+  public enum Outcome { REPORTED, RETRYABLE, REVIEW_REQUIRED, NOT_OPEN, DISABLED, INAPPLICABLE }
 
   /** 明确区分永久不适用、关闭开关、尚未开通和临时失败；只有 REPORTED 是受理成功。 */
   public record UploadResult(Outcome outcome, int errcode, String error) {
-    boolean attempted() { return outcome == Outcome.REPORTED || outcome == Outcome.RETRYABLE; }
+    boolean attempted() { return outcome == Outcome.REPORTED || outcome == Outcome.RETRYABLE || outcome == Outcome.REVIEW_REQUIRED; }
     static UploadResult skipped(String reason) { return new UploadResult(Outcome.INAPPLICABLE, 0, reason); }
     static UploadResult disabled() { return new UploadResult(Outcome.DISABLED, 0, "disabled"); }
     static UploadResult notOpen() { return new UploadResult(Outcome.NOT_OPEN, 0, "trade_management_not_open"); }
     static UploadResult ok() { return new UploadResult(Outcome.REPORTED, 0, ""); }
     static UploadResult failed(int errcode, String error) { return new UploadResult(Outcome.RETRYABLE, errcode, error); }
+    static UploadResult review(int errcode, String error) { return new UploadResult(Outcome.REVIEW_REQUIRED, errcode, error); }
   }
 
   public WechatShippingService(
       WechatNotificationGateway gateway,
       AuthService auth,
+      WechatOrderCenterService orders,
       @Value("${wildboy.shipping.enabled:false}") boolean enabled) {
     this.gateway = gateway;
     this.auth = auth;
+    this.orders = orders;
     this.enabled = enabled;
     var f = new JdkClientHttpRequestFactory(
         HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
@@ -81,8 +85,16 @@ public class WechatShippingService {
 
   // ShippingReportService 持有订单锁时同步调用，避免资格检查与退款之间的竞态。
   UploadResult uploadShopShipmentNow(ShopModels.Order order, String company, String trackingNo) {
+    return reportShopShipment(order, company, trackingNo, false);
+  }
+
+  UploadResult correctShopShipmentNow(ShopModels.Order order, String company, String trackingNo) {
+    return reportShopShipment(order, company, trackingNo, true);
+  }
+
+  private UploadResult reportShopShipment(ShopModels.Order order, String company, String trackingNo, boolean correction) {
     return upload(order.orderNo(), order.paymentTransactionId(), order.userId(), 1,
-        () -> courierShipping(order, company, trackingNo));
+        () -> courierShipping(order, company, trackingNo), correction);
   }
 
   private Map<String, Object> courierShipping(ShopModels.Order order, String company, String trackingNo) {
@@ -132,6 +144,11 @@ public class WechatShippingService {
   UploadResult upload(
       String orderNo, String transactionId, String userId, int logisticsType,
       Supplier<Map<String, Object>> shippingInfo) {
+    return upload(orderNo, transactionId, userId, logisticsType, shippingInfo, false);
+  }
+
+  private UploadResult upload(String orderNo, String transactionId, String userId, int logisticsType,
+      Supplier<Map<String, Object>> shippingInfo, boolean correction) {
     if (transactionId == null || transactionId.isBlank())
       return UploadResult.skipped("missing_transaction"); // 免支付订单没有微信交易记录，无需上报
     if (!enabled) return UploadResult.disabled();
@@ -152,6 +169,10 @@ public class WechatShippingService {
     try {
       var shipping = shippingInfo.get();
       if (shipping == null) return UploadResult.failed(-1, "shipping_payload_unavailable");
+      if (logisticsType == 1) {
+        var verified = checkCourierShipment(transactionId, shipping, correction);
+        if (verified != null) return verified;
+      }
       var body = new LinkedHashMap<String, Object>();
       body.put("order_key", Map.of("order_number_type", 2, "transaction_id", transactionId));
       body.put("logistics_type", logisticsType);
@@ -179,6 +200,36 @@ public class WechatShippingService {
       log.warn("发货信息上报异常 order={} error={}", orderNo, e.getClass().getSimpleName());
       return UploadResult.failed(-1, "shipping_request_failed");
     }
+  }
+
+  private UploadResult checkCourierShipment(String transactionId, Map<String, Object> requested, boolean correction) {
+    var result = orders.verifyReceiptConfirmed(transactionId);
+    if (!result.attempted() || result.errcode() != 0 || result.body() == null)
+      return UploadResult.failed(result.errcode(), "shipping_order_lookup_failed");
+    var order = result.body().path("order");
+    int state = WechatOrderCenterService.orderState(result);
+    if (!transactionId.equals(order.path("transaction_id").asText())
+        || state < WechatOrderCenterService.ORDER_STATE_AWAITING_SHIPMENT
+        || state > WechatOrderCenterService.ORDER_STATE_AWAITING_SETTLEMENT)
+      return UploadResult.failed(-1, "shipping_order_lookup_invalid");
+
+    var logistics = order.path("shipping");
+    var parcels = logistics.path("shipping_list");
+    boolean finished = logistics.path("finish_shipping").asBoolean();
+    if (state == WechatOrderCenterService.ORDER_STATE_AWAITING_SHIPMENT && !finished && parcels.isEmpty()) return null;
+    if (state == WechatOrderCenterService.ORDER_STATE_REFUNDED)
+      return UploadResult.review(0, "shipping_remote_refunded");
+    boolean singleCourierParcel = finished && logistics.path("logistics_type").asInt() == 1
+        && logistics.path("delivery_mode").asInt() == 1 && parcels.isArray() && parcels.size() == 1;
+    boolean matches = singleCourierParcel && requested.get("express_company").equals(parcels.get(0).path("express_company").asText())
+        && requested.get("tracking_no").equals(parcels.get(0).path("tracking_no").asText());
+    if (matches) return UploadResult.ok();
+
+    var count = logistics.path("finish_shipping_count");
+    if (correction && state == WechatOrderCenterService.ORDER_STATE_SHIPPED && singleCourierParcel
+        && !order.path("in_complaint").asBoolean() && count.isIntegralNumber() && count.canConvertToInt() && count.intValue() == 1)
+      return null;
+    return UploadResult.review(0, correction ? "shipping_replacement_unavailable" : "shipping_remote_mismatch");
   }
 
   /** 重试任务与后台补报需要据此判断是否可以外呼。 */

@@ -43,6 +43,7 @@ class ShippingReportIntegrationTest {
     r.add("wildboy.identity.encryption-key", () -> Base64.getEncoder().encodeToString(new byte[32]));
   }
   @Autowired ShippingReportService reports;
+  @Autowired ShopService shop;
   @Autowired JdbcTemplate db;
   @Autowired PlatformTransactionManager manager;
   @MockitoBean WechatShippingService shipping;
@@ -52,6 +53,7 @@ class ShippingReportIntegrationTest {
     db.execute("TRUNCATE app_user,activity,legal_consent,legal_document_version,audit_event,product,shipping_report CASCADE");
     when(shipping.shippingEnabled()).thenReturn(true);
     when(shipping.uploadShopShipmentNow(any(), any(), any())).thenReturn(WechatShippingService.UploadResult.ok());
+    when(shipping.correctShopShipmentNow(any(), any(), any())).thenReturn(WechatShippingService.UploadResult.ok());
     when(shipping.uploadActivityFulfillmentNow(any(), any())).thenReturn(WechatShippingService.UploadResult.ok());
   }
 
@@ -154,6 +156,59 @@ class ShippingReportIntegrationTest {
 
     verify(shipping).uploadShopShipmentNow(any(ShopModels.Order.class), eq("顺丰速运"), eq("323244567777"));
     assertThat(reports.get(reportId).get("status")).isEqualTo("REPORTED");
+  }
+
+  @Test
+  void correctedShipmentUsesNewWaybillAndCanRecoverAnExhaustedReport() {
+    var actor = user();
+    var id = shippedShopOrder(actor);
+    db.update("UPDATE shop_order SET status='PAID' WHERE id=?", id);
+    when(shipping.uploadShopShipmentNow(any(), eq("错别字"), any()))
+        .thenReturn(WechatShippingService.UploadResult.failed(-1, "unknown_carrier"));
+    var shipped = shop.ship(id, shop.order(id,null,true).version(), actor, "错别字", "old");
+    var report = reports.register("shop", id, shipped.orderNo(), 1);
+    assertThat(reports.get(report)).containsEntry("status","FAILED");
+    db.update("UPDATE shipping_report SET attempts=8,next_retry_at=NULL WHERE id=?", report);
+    var fix = new ShopModels.ShipInput(shipped.version(), "顺丰速运", "new");
+    assertThatThrownBy(() -> shop.correctShipment(id, new ShopModels.ShipInput(shipped.version()-1,"SF","new"),actor))
+        .hasMessageContaining("刷新");
+    db.update("UPDATE shipping_report SET attempt_token='active',lease_until=CURRENT_TIMESTAMP+INTERVAL '1 minute' WHERE id=?", report);
+    assertThatThrownBy(() -> shop.correctShipment(id,fix,actor)).hasMessageContaining("正在执行");
+    db.update("UPDATE shipping_report SET attempt_token=NULL,lease_until=NULL WHERE id=?", report);
+    var updated = shop.correctShipment(id, fix, actor);
+    assertThat(updated.shippedAt()).isEqualTo(shipped.shippedAt());
+    verify(shipping).correctShopShipmentNow(any(),eq("顺丰速运"),eq("new"));
+    var confirmed = shop.order(id,null,true);
+    assertThat(confirmed.shippingTrackingNo()).isEqualTo("new");
+    assertThat(reports.get(report)).containsEntry("status","REPORTED").containsEntry("attempts",1);
+    assertThat(shop.order(id,null,true).shippingCorrectionAllowed()).isFalse();
+    assertThatThrownBy(() -> shop.correctShipment(id,new ShopModels.ShipInput(confirmed.version(),"another","123"),actor))
+        .hasMessageContaining("尚未成功上报");
+  }
+
+  @Test
+  void uncertainCorrectionKeepsThePublicWaybillUntilWechatReconciliation() {
+    var buyer = user();
+    var id = shippedShopOrder(buyer);
+    db.update("UPDATE shop_order SET shipped_at=CURRENT_TIMESTAMP-INTERVAL '4 days',delivery_signed_at=CURRENT_TIMESTAMP-INTERVAL '1 day' WHERE id=?",id);
+    var previous = shop.order(id,buyer,false);
+    when(shipping.correctShopShipmentNow(any(), eq("新公司"), eq("new")))
+        .thenReturn(WechatShippingService.UploadResult.review(10060003,"shipping_replacement_unavailable"),
+            WechatShippingService.UploadResult.ok());
+    shop.correctShipment(id, new ShopModels.ShipInput(previous.version(),"新公司","new"),buyer);
+    var staged = shop.order(id,buyer,false);
+    assertThat(staged.shippingTrackingNo()).isEqualTo(previous.shippingTrackingNo());
+    assertThat(staged.deliverySignedAt()).isEqualTo(previous.deliverySignedAt());
+    assertThat(staged.shippingCorrectionStatus()).isEqualTo("REVIEW_REQUIRED");
+
+    String report = reports.register("shop",id,previous.orderNo(),1);
+    assertThat(reports.get(report)).containsEntry("next_retry_at",null).containsEntry("correction_tracking_no","new");
+    db.update("UPDATE shipping_report SET updated_at=CURRENT_TIMESTAMP-INTERVAL '2 minutes' WHERE id=?",report);
+    reports.retry(report);
+    var published = shop.order(id,buyer,false);
+    assertThat(published.shippingTrackingNo()).isEqualTo("new");
+    assertThat(published.deliverySignedAt()).isNull();
+    assertThat(published.shippingCorrectionStatus()).isNull();
   }
 
   @Test

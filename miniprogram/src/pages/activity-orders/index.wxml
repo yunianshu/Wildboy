@@ -68,7 +68,7 @@
         <view wx:for="{{participants}}" wx:for-item="person" wx:key="id" class="participant-row">
           <text class="participant-name">{{person.participantName}}</text>
           <text class="muted small">{{person.phone}}</text>
-          <text wx:if="{{person.boardingPoint}}" class="muted small">上车地点 {{person.boardingPoint}}</text>
+          <text wx:if="{{person.boardingPoint}}" class="muted small">上车地点 {{person.boardingPointLabel || person.boardingPoint}}</text>
           <text wx:if="{{person.idNumber}}" class="muted small">证件 {{person.idNumber}}</text>
         </view>
       </view>

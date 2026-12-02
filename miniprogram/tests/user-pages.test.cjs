@@ -486,16 +486,59 @@ test("success deeplink cannot manufacture confirmed registration", async () => {
   await p.load();
   assert.equal(p.data.confirmed, false);
 });
-test("success uses matching server record and real activity", async () => {
+test("success uses matching server record and groups participants by boarding point", async () => {
   const p = page("signup-success");
   p.onLoad({ id: activity.id, registrationId: registration.id });
   response = async (path) =>
-    path.endsWith("/registrations/me") ? registration : activity;
+    path.endsWith("/registrations/me")
+      ? {
+          ...registration,
+          participants: [
+            { ...registration.participants[0], boardingPoint: "北站" },
+            { id: "participant-2", participantName: "同行甲", boardingPoint: "东站" },
+            { id: "participant-3", participantName: "同行乙", boardingPoint: "北站" },
+            { id: "participant-4", participantName: "同行丙" },
+          ],
+        }
+      : {
+          ...activity,
+          boardingPoints: ["北站", "东站"],
+          navigationPoints: [
+            {
+              kind: "BOARDING",
+              label: "北站",
+              address: "北站西路",
+              boardingPointLabel: "请在北站二号口集合",
+            },
+          ],
+        };
   await p.load();
   assert.equal(p.data.confirmed, true);
   assert.equal(p.data.activity.title, activity.title);
+  assert.equal(p.data.participantCount, 4);
+  assert.deepEqual(p.data.participantGroups, [
+    {
+      boardingPoint: "北站",
+      label: "请在北站二号口集合",
+      participants: [
+        { id: "participant-1", participantName: "测试" },
+        { id: "participant-3", participantName: "同行乙" },
+      ],
+    },
+    {
+      boardingPoint: "东站",
+      label: "东站",
+      participants: [{ id: "participant-2", participantName: "同行甲" }],
+    },
+    {
+      boardingPoint: "",
+      label: "",
+      participants: [{ id: "participant-4", participantName: "同行丙" }],
+    },
+  ]);
   p.onHide();
   assert.equal(p.data.activity, null);
+  assert.deepEqual(p.data.participantGroups, []);
 });
 test("cancelled or another registration is not a success", async () => {
   for (const r of [

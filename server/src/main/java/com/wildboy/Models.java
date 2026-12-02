@@ -1,5 +1,7 @@
 package com.wildboy;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -45,10 +47,21 @@ public final class Models {
       @Size(max = 300) String address,
       @DecimalMin("-90.0") @DecimalMax("90.0") Double latitude,
       @DecimalMin("-180.0") @DecimalMax("180.0") Double longitude,
-      @Size(max = 200) String displayName) {
+      @Size(max = 200) String displayName,
+      @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+      @JsonInclude(JsonInclude.Include.NON_NULL) String boardingPointLabel) {
+    public NavigationPoint(String id, String kind, String label, String address,
+        Double latitude, Double longitude, String displayName) {
+      this(id, kind, label, address, latitude, longitude, displayName, null);
+    }
+
     public NavigationPoint(String id, String kind, String label, String address,
         Double latitude, Double longitude) {
       this(id, kind, label, address, latitude, longitude, null);
+    }
+
+    public NavigationPoint withBoardingPointLabel(String text) {
+      return new NavigationPoint(id, kind, label, address, latitude, longitude, displayName, text);
     }
   }
 
@@ -57,11 +70,22 @@ public final class Models {
       @Size(max = 300) String address,
       @DecimalMin("-90.0") @DecimalMax("90.0") Double latitude,
       @DecimalMin("-180.0") @DecimalMax("180.0") Double longitude,
-      @Size(max = 200) String displayName) {
+      @Size(max = 200) String displayName,
+      @Size(max = 200) String remark) {
+    public BoardingPointLocation(String name, String address, Double latitude, Double longitude,
+        String displayName) {
+      this(name, address, latitude, longitude, displayName, null);
+    }
+
     public BoardingPointLocation(String name, String address, Double latitude, Double longitude) {
       this(name, address, latitude, longitude, null);
     }
   }
+
+  public record BoardingPointRemarkInput(@NotNull @Size(max = 200) String remark) {}
+
+  public record BoardingPointDisplaySettings(
+      @NotNull @Pattern(regexp = "REMARK|LOCATION|ADDRESS") String primaryField) {}
 
   public record AttendeeView(
       String nickname,
@@ -186,9 +210,19 @@ public final class Models {
   public record BoardingPointInput(@NotBlank @Size(max = 200) String name) {}
 
   public record Participant(
-      String id, String participantName, String idNumber, String phone, String boardingPoint) {
+      String id, String participantName, String idNumber, String phone, String boardingPoint,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String boardingPointLabel) {
+    public Participant(String id, String participantName, String idNumber, String phone,
+        String boardingPoint) {
+      this(id, participantName, idNumber, phone, boardingPoint, null);
+    }
+
     public Participant(String id, String participantName, String idNumber, String phone) {
       this(id, participantName, idNumber, phone, null);
+    }
+
+    public Participant withBoardingPointLabel(String text) {
+      return new Participant(id, participantName, idNumber, phone, boardingPoint, text);
     }
   }
 

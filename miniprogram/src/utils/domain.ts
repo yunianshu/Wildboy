@@ -147,7 +147,7 @@ export function boardingAddress(a: Activity, name: string) {
 }
 export function boardingChoiceLabel(a: Activity, name: string) {
   const point = a.navigationPoints?.find((p) => p.kind === "BOARDING" && p.label === name);
-  return point?.displayName?.trim() || point?.address?.trim() || name;
+  return point?.boardingPointLabel?.trim() || point?.displayName?.trim() || point?.address?.trim() || name;
 }
 export function activityView(a: Activity) {
   const meetingPoint = a.meetingPoint === "示例集合点"

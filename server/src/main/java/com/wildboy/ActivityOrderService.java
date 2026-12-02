@@ -43,8 +43,9 @@ public class ActivityOrderService {
     },user==null?new Object[]{id}:new Object[]{id,user}).stream().findFirst().orElseThrow(ApiException::notFound);
   }
   public List<Models.Participant> participants(String id,String user) {
-    get(id,user);
-    return db.query("SELECT * FROM activity_order_participant WHERE order_id=? ORDER BY position",(r,n)->new Models.Participant(r.getString("id"),r.getString("participant_name"),identity.masked(r.getString("id_number")),r.getString("phone"),r.getString("boarding_point")),id);
+    var order = get(id,user);
+    var participants = db.query("SELECT * FROM activity_order_participant WHERE order_id=? ORDER BY position",(r,n)->new Models.Participant(r.getString("id"),r.getString("participant_name"),identity.masked(r.getString("id_number")),r.getString("phone"),r.getString("boarding_point")),id);
+    return user == null ? participants : activities.withBoardingPointLabels(order.activityId(), participants);
   }
   public List<Models.Participant> maskedParticipants(String id) {
     return participants(id,null).stream().map(UserService::maskedParticipant).toList();

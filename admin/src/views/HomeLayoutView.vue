@@ -1973,7 +1973,7 @@ onUnmounted(() => {
                   首页排位（{{ layout.activities.featuredActivityIds.length }} /
                   {{ activitySlotCount }} 位）
                 </h3>
-                <span class="field-hint">点击右侧填入空位，拖动已填卡片可换位</span>
+                <span class="field-hint">点击候选活动填入空位，拖动已填卡片换位</span>
               </div>
               <div class="featured-activities activity-slots-grid">
                 <template v-for="slot in activitySlots" :key="slot.index">
@@ -2049,7 +2049,7 @@ onUnmounted(() => {
                     <small>{{
                       nextActivitySlotIndex === slot.index
                         ? "下一个填入此位"
-                        : "空位 · 点击右侧填入"
+                        : "空位"
                     }}</small>
                   </div>
                 </template>
@@ -4000,48 +4000,56 @@ onUnmounted(() => {
 }
 .builder-grid {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 272px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
 .builder-grid > * {
   min-width: 0;
 }
-@media (min-width: 1200px) and (min-height: 480px) {
-  .layout-workspace {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    padding-bottom: 12px;
-  }
-  .builder-grid {
-    flex: 1;
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .module-rail,
-  .module-editor,
-  .phone-preview {
-    max-height: 100%;
-    overflow: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-  }
-  .module-editor {
-    align-self: stretch;
-  }
+.module-editor {
+  container: home-editor / inline-size;
 }
-@media (max-width: 1199px) {
+.phone-preview {
+  grid-column: 1 / -1;
+}
+@container admin-main (min-width: 781px) {
   .builder-grid {
     grid-template-columns: 220px minmax(0, 1fr);
   }
-  .phone-preview {
-    grid-column: 1 / -1;
-  }
 }
-@media (max-width: 780px) {
-  .builder-grid {
-    grid-template-columns: minmax(0, 1fr);
+@media (min-width: 1200px) {
+  @container admin-main (min-width: 1160px) {
+    .builder-grid {
+      grid-template-columns: 240px minmax(0, 1fr) 272px;
+    }
+    .phone-preview {
+      grid-column: auto;
+    }
+    @media (min-height: 480px) {
+      .layout-workspace {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+        padding-bottom: 12px;
+      }
+      .builder-grid {
+        flex: 1;
+        min-height: 0;
+        grid-template-rows: minmax(0, 1fr);
+      }
+      .module-rail,
+      .module-editor,
+      .phone-preview {
+        max-height: 100%;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+      }
+      .module-editor {
+        align-self: stretch;
+      }
+    }
   }
 }
 .module-rail,
@@ -4597,13 +4605,13 @@ onUnmounted(() => {
 }
 .activity-slot-workbench {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
-@media (max-width: 900px) {
+@container home-editor (min-width: 560px) {
   .activity-slot-workbench {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   }
 }
 .activity-slots-pane,
@@ -4700,6 +4708,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 4px;
   margin-top: 4px;
   padding-top: 5px;
@@ -4709,6 +4718,7 @@ onUnmounted(() => {
   font-size: 11.5px;
   padding: 0 2px;
   min-height: 22px;
+  white-space: nowrap;
 }
 .activity-empty-slot {
   display: flex;
@@ -4766,7 +4776,8 @@ onUnmounted(() => {
 .candidate-card-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   width: 100%;
   min-width: 0;
   height: auto;
@@ -4809,11 +4820,12 @@ onUnmounted(() => {
   object-fit: cover;
 }
 .candidate-info {
-  flex: 1;
+  flex: 1 1 104px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow-wrap: anywhere;
 }
 .candidate-title {
   display: -webkit-box;
@@ -4839,6 +4851,7 @@ onUnmounted(() => {
 }
 .candidate-fill-pill {
   flex-shrink: 0;
+  margin-inline-start: auto;
   padding: 5px 10px;
   border-radius: 999px;
   background: var(--rf-soft, #e9f4ed);

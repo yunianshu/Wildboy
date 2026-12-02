@@ -84,6 +84,17 @@ class WechatOrderCenterServiceTest {
   }
 
   @Test
+  void reminderIncludesActualCarrierSignatureInEpochSeconds() {
+    expectAccessToken();
+    wechat.expect(requestTo(WECHAT + "/wxa/sec/order/notify_confirm_receive?access_token=order-center-token"))
+        .andExpect(method(HttpMethod.POST))
+        .andExpect(content().json("{\"transaction_id\":\"4200000001\",\"received_time\":1700000000}", JsonCompareMode.STRICT))
+        .andRespond(withSuccess("{\"errcode\":0}", MediaType.APPLICATION_JSON));
+    assertEquals(0, service.notifyConfirmReceive("4200000001", 1700000000L).errcode());
+    wechat.verify();
+  }
+
+  @Test
   void orderStatePrefersTheNestedOrderFieldAndFallsBackToTopLevel() {
     var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
     var nested = mapper.createObjectNode();
@@ -98,6 +109,11 @@ class WechatOrderCenterServiceTest {
 
   @Test
   void missingOrderStateResolvesToMinusOne() {
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    for (var state : java.util.List.of(mapper.createObjectNode().put("order_state", 3.5),
+        mapper.createObjectNode().put("order_state", "3"), mapper.createObjectNode().put("order_state", 4294967299L))) {
+      assertEquals(-1, WechatOrderCenterService.orderState(WechatOrderCenterService.CallResult.ok(state)));
+    }
     var missing = new WechatOrderCenterService.CallResult(true, 0, "", null);
     assertEquals(-1, WechatOrderCenterService.orderState(missing));
   }
@@ -156,7 +172,7 @@ class WechatOrderCenterServiceTest {
 
     var path = disabled.updateOrderDetailPath("pages/order-detail/index?no=${商品订单号}");
     var verify = disabled.verifyReceiptConfirmed("4200000001");
-    var remind = disabled.notifyConfirmReceive("4200000001");
+    var remind = disabled.notifyConfirmReceive("4200000001", 1700000000L);
     var confirmation = disabled.confirmationCompleted();
 
     assertFalse(path.attempted());

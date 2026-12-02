@@ -334,14 +334,15 @@ test("activity detail omits boarding list and gates unset facts without turning 
   assert.equal(mountPage("detail").toggleBoardingStops, undefined);
 });
 
-test("navigation picker displays boarding POI names, never address rows, and opens the saved pin", async () => {
+test("navigation picker uses configured boarding labels and opens the saved pin", async () => {
   const address = "厦门市湖里区嘉禾路468号";
   const routeList = "890路,807路,841路等11条线路";
   api.request = async (path) => path === "/activities/nav-place-name" ? {
     id: "nav-place-name", title: "导航位置", category: "WEEKLY", priceCents: 0,
     coverUrl: "/assets/hero-hiking.jpg", galleryUrls: [],
     navigationPoints: [
-      { id: "saved", kind: "BOARDING", label: address, address, displayName: " SM城市广场北门 ", latitude: 24.5, longitude: 118.1 },
+      { id: "saved", kind: "BOARDING", label: address, address, displayName: " SM城市广场北门 ",
+        boardingPointLabel: "北门集合", latitude: 24.5, longitude: 118.1 },
       { id: "legacy", kind: "BOARDING", label: routeList, address: routeList, latitude: 24.4, longitude: 118.2 },
       { id: "named", kind: "BOARDING", label: "会展中心东门", address: "会展路 1 号", latitude: 24.6, longitude: 118.3 },
     ],
@@ -350,12 +351,12 @@ test("navigation picker displays boarding POI names, never address rows, and ope
   detail.onLoad({ id: "nav-place-name" });
   await detail.load();
   detail.openAllNavPicker();
-  assert.deepEqual(detail.data.navPickerItems.map((point) => point.label), ["SM城市广场北门", "上车点 2", "会展中心东门"]);
+  assert.deepEqual(detail.data.navPickerItems.map((point) => point.label), ["北门集合", "上车点 2", "会展中心东门"]);
   const markup = require("node:fs").readFileSync("dist/pages/detail/index.wxml", "utf8");
   assert.doesNotMatch(markup, /nav-sheet-addr|{{item.address}}/);
   detail.selectNavItem({ currentTarget: { dataset: { index: 0 } } });
   assert.deepEqual(openedLocations[0], {
-    name: "SM城市广场北门", address, latitude: 24.5, longitude: 118.1, scale: 16,
+    name: "北门集合", address, latitude: 24.5, longitude: 118.1, scale: 16,
   });
 });
 

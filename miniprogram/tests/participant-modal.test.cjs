@@ -137,7 +137,7 @@ test("markup connects the bottom sheet buttons and uses isolated draft inputs", 
   assert.match(html, /bindinput="inputParticipantDraft"/);
 });
 
-test("registration loads the configured display name without changing the boarding key", async (t) => {
+test("registration uses the configured boarding label without changing the boarding key", async (t) => {
   const api = require("../dist/utils/api.js");
   const legal = require("../dist/utils/legal.js");
   const p = page();
@@ -149,13 +149,14 @@ test("registration loads the configured display name without changing the boardi
       capacity: 10, registeredCount: 0,
       boardingPoints: ["stable-stop-key"],
       navigationPoints: [
-        { kind: "BOARDING", label: "stable-stop-key", address: "101路、102路等线路", displayName: "科技园公交站" },
+        { kind: "BOARDING", label: "stable-stop-key", address: "101路、102路等线路", displayName: "科技园公交站",
+          boardingPointLabel: "请在公交站旁集合" },
       ],
     };
   });
   t.mock.method(legal, "currentLegal", async () => null);
   await p.load();
-  assert.deepEqual(p.data.boardingChoices, ["请选择上车地点", "科技园公交站"]);
+  assert.deepEqual(p.data.boardingChoices, ["请选择上车地点", "请在公交站旁集合"]);
   p.chooseBoardingPoint({ currentTarget: { dataset: { index: 0 } }, detail: { value: "1" } });
   assert.equal(p.data.participants[0].boardingPoint, "stable-stop-key");
 });

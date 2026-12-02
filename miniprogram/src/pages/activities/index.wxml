@@ -34,12 +34,12 @@
               <view class="card-title">{{item.title}}</view>
               <view class="card-meta">{{item.departureLabel}}</view>
               <view wx:if="{{item.location}}" class="card-detail">{{item.location}}</view>
+              <view wx:if="{{item.earlyBirdLabel}}" class="early-bird-tag">{{item.earlyBirdLabel}}</view>
               <view class="card-footer">
                 <text class="card-availability">{{item.enabled ? '余 ' + item.available + ' 位' : item.label}}</text>
                 <text class="activity-price {{item.priceCents > 0 ? 'activity-price-paid' : ''}}">{{item.priceLabel}}</text>
               </view>
             </view>
-            <view wx:if="{{item.earlyBirdLabel}}" class="early-bird-tag">{{item.earlyBirdLabel}}</view>
           </view>
           <ui-state wx:if="{{error}}" kind="error">{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
           <ui-state wx:if="{{loadingMore}}" kind="loading" compact="{{true}}">正在加载…</ui-state>

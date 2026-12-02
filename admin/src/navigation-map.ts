@@ -46,7 +46,7 @@ export function readSelection(data: unknown): MapPlace | null {
     typeof result.poiaddress === "string" ? result.poiaddress.trim() : "";
   return {
     ...point,
-    title: (name || address).slice(0, 200),
+    title: name.slice(0, 200),
     address: address.slice(0, 300),
   };
 }

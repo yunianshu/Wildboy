@@ -123,7 +123,13 @@ public final class ShopModels {
       OffsetDateTime shippedAt,
       OffsetDateTime receiptConfirmedAt,
       String shippingCompany,
-      String shippingTrackingNo) {}
+      String shippingTrackingNo,
+      OffsetDateTime deliverySignedAt,
+      OffsetDateTime confirmRemindedAt,
+      boolean shippingCorrectionAllowed,
+      String shippingCorrectionStatus,
+      String confirmReminderStatus,
+      Integer confirmReminderErrcode) {}
 
   public record Quote(String productId, int quantity, int originalTotalCents, int totalCents, MembershipModels.Pricing pricing) {}
 
@@ -133,6 +139,8 @@ public final class ShopModels {
       @com.fasterxml.jackson.annotation.JsonProperty("package") String packageValue,
       String signType,
       String paySign) {}
+
+  public record DeliverySignatureInput(@NotNull @Min(0) Long version, @NotNull OffsetDateTime signedAt) {}
 
   public record ShipInput(
       @NotNull @Min(0) Long version,

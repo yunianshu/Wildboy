@@ -47,6 +47,7 @@ docker run -d --name wildboy-admin --restart unless-stopped --network host \
   -v "$RUNTIME_DIR/admin/nginx-admin.conf:/etc/nginx/conf.d/default.conf:ro" \
   nginx:1.27-alpine >/dev/null
 sleep 2
+sh deploy/reload-https-nginx.sh
 
 echo "==> 5/5 smoke checks"
 curl -sf http://127.0.0.1:8080/actuator/health >/dev/null && echo "api: OK"

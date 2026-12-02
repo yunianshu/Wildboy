@@ -44,7 +44,7 @@ IFS=,
 set -f
 for compose_file in $previous_files; do
   case "$compose_file" in
-    /root/wildboy-deploy/api-jar.*/compose.jar.yml|/root/wildboy-deploy/jar-*/compose.jar.yml) ;;
+    /root/wildboy-deploy/api-jar.*/compose.jar.yml|/root/wildboy-deploy/api-jar.*/compose.rollback.yml|/root/wildboy-deploy/jar-*/compose.jar.yml) ;;
     /*) base_files="${base_files:+$base_files,}$compose_file" ;;
     *) echo "ERROR: unexpected production Compose configuration" >&2; exit 1 ;;
   esac
@@ -52,19 +52,35 @@ done
 IFS=$original_ifs
 [ -n "$base_files" ] || { echo "ERROR: production Compose files not found" >&2; exit 1; }
 
-cat > "$stage/compose.jar.yml" <<EOF
+write_jar_overlay() {
+  cat > "$1" <<EOF
 services:
   api:
     volumes:
       - type: bind
-        source: $stage/app.jar
+        source: $2
         target: /app/app.jar
         read_only: true
         bind:
           create_host_path: false
 EOF
+}
+
+write_jar_overlay "$stage/compose.jar.yml" "$stage/app.jar"
 next_files="$base_files,$stage/compose.jar.yml"
 compose_with "$next_files" config --quiet
+
+# Stage the legacy-compatible rollback before changing the running container.
+docker cp "$previous_container:/app/app.jar" "$stage/previous.jar"
+python3 "$stage/prepare-rollback-jar.py" "$stage/previous.jar" "$stage/app.jar" "$stage/rollback.jar"
+rm -f "$stage/previous.jar"
+rollback_files=$previous_files
+if [ -f "$stage/rollback.jar" ]; then
+  chmod 644 "$stage/rollback.jar"
+  write_jar_overlay "$stage/compose.rollback.yml" "$stage/rollback.jar"
+  rollback_files="$previous_files,$stage/compose.rollback.yml"
+  compose_with "$rollback_files" config --quiet
+fi
 
 restart_api() {
   compose_with "$1" up -d --no-build --no-deps --pull never --force-recreate api
@@ -87,7 +103,7 @@ if restart_api "$next_files" && wait_for_api &&
   echo "Production API healthy with JAR $expected_sha"
 else
   echo "ERROR: API deployment failed, restoring the previous Compose configuration" >&2
-  if restart_api "$previous_files" && wait_for_api; then
+  if restart_api "$rollback_files" && wait_for_api; then
     echo "Previous API is healthy" >&2
   else
     echo "ERROR: previous API failed its health check" >&2

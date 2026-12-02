@@ -656,8 +656,17 @@ function markSaved(
   }
 }
 async function save() {
+  if (
+    workflowBusy.value ||
+    props.disabled ||
+    !props.path ||
+    versionConflict.value ||
+    !ready.value ||
+    !validateLength()
+  )
+    return false;
   const content = readContent();
-  if (workflowBusy.value || props.disabled || !content || !props.path) return;
+  if (!content) return false;
   const n = ++generation,
     actor = currentUser.value;
   busy.value = true;
@@ -670,6 +679,7 @@ async function save() {
     if (n === generation && actor === currentUser.value) {
       markSaved(d, content.version);
       emit("saved", d.version);
+      return true;
     }
   } catch (e) {
     if (n === generation) {
@@ -679,11 +689,19 @@ async function save() {
   } finally {
     if (n === generation) busy.value = false;
   }
+  return false;
 }
-async function canLeave() {
+async function canLeave(hasOtherChanges = false) {
   if (writeBusy.value) return false;
   syncDirty();
-  return !dirty.value || (await askConfirm("图文尚未保存，确定离开吗？"));
+  return (
+    (!dirty.value && !hasOtherChanges) ||
+    (await askConfirm(
+      hasOtherChanges
+        ? "修改尚未保存，确定离开吗？"
+        : "图文尚未保存，确定离开吗？",
+    ))
+  );
 }
 function openWechatPaste() {
   if (canInsert()) fragment.value = { placement: selectedPlacement() };

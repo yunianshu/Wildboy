@@ -88,9 +88,9 @@ WECHAT_PAY_NOTIFY_URL=https://你的API域名/api/v1/payments/wechat/notify
 - 本机不支持 Unix-domain socket，所以嵌入式数据库测试使用其官方配置关闭 Unix socket、通过127.0.0.1 TCP连接；Mockito 使用官方 subclass mock-maker避免动态 JVM attach，未修改或跳过验收断言。
 - 尚未真实微信 AppID/code 登录、微信开发者工具预览、真机报名或正式服务器部署。数据库测试版本与生产镜像版本可能不同，发布前须在目标 PostgreSQL 版本做一次部署验收。
 
-## 小程序管理员与全局筛选
+## 后台身份与全局筛选
 
-小程序管理端与网页管理端复用 `POST /api/v1/auth/admin`。返回的会话必须通过 `GET /api/v1/me` 校验，只有服务端角色 `ADMIN` 能使用 `/api/v1/admin/**`；客户端页面隐藏、请求 body 或自定义 header 均不能授权。普通微信登录仍为 `USER`，不会因打开管理页面自动升级。账号密码由部署管理员配置；小程序不得保存管理员密码，切换/退出身份必须清理前一身份的数据和会话。当前退出仅清理客户端会话，已签发 token 仍受服务端到期时间控制，不声称已服务端撤销。
+网页后台使用 `POST /api/v1/auth/admin` 登录，通过 `GET /api/v1/me` 校验身份。服务端按 `ADMIN` 角色授权 `/api/v1/admin/**`。小程序使用微信登录，展示该账号的报名和订单。
 
 - `GET /api/v1/admin/activities?status=DRAFT|PUBLISHED|CANCELLED`：可选全局状态筛选，可与 `category`、`page`、`size` 组合。不传 `status` 返回全部状态。无效状态返回 400。
 - `GET /api/v1/me/registrations?status=CONFIRMED|CANCELLED`：仅当前用户，按全库匹配记录筛选后分页。不传返回全部状态；无效状态返回 400。
@@ -124,5 +124,7 @@ WECHAT_PAY_NOTIFY_URL=https://你的API域名/api/v1/payments/wechat/notify
 ## 会员与收费活动增量
 
 V15–V17 分别增加会员等级、商城价格快照和活动独立订单，沿用恢复包的迁移编号与校验和。V18–V22 对应已合入的管理员配置、候补退休、联系人、微信角色和商品分类及原价。V23 增加活动支付尝试和查单记录，用于安全释放超时未付款订单的名额，并补充报名历史和待支付订单索引。新库按编号迁移。见 [会员设置与金额规则](memberships.md) 和 [收费活动订单](activity-orders-api.md)。
+
+运行过 V44 早鸟版本的数据库若仅缺 V43.1、V43.2 或 V43.3，API 启动时会按顺序补齐这些迁移并继续升级。此路径沿用 Flyway 的校验和检查，保持默认的严格版本顺序。
 
 若既有库已经应用 V18–V22，且经 `flyway_schema_history` 确认缺少 V15–V17、其余校验和匹配，备份后可仅在首次升级设置 `SPRING_FLYWAY_OUT_OF_ORDER=true`，让 Flyway 补执行这三条迁移。升级完成后移除此环境变量，再以默认配置验证。使用隔离 PostgreSQL 验证了这条路径及历史订单价格回填。

@@ -32,6 +32,7 @@ public class ShopService {
   private final MembershipService memberships;
   private final WechatShippingService shipping;
   private final ShippingReportService shippingReports;
+  private final MediaService media;
 
   public ShopService(
       JdbcTemplate db,
@@ -43,7 +44,7 @@ public class ShopService {
       PlatformTransactionManager transactionManager,
       MembershipService memberships,
       WechatShippingService shipping,
-      ShippingReportService shippingReports) {
+      ShippingReportService shippingReports, MediaService media) {
     this.db = db;
     this.memberships = memberships;
     this.legal = legal;
@@ -54,6 +55,7 @@ public class ShopService {
     this.transactions = new TransactionTemplate(transactionManager);
     this.shipping = shipping;
     this.shippingReports = shippingReports;
+    this.media = media;
   }
 
   // The category name is resolved at read time so renaming a category updates every product
@@ -80,6 +82,24 @@ public class ShopService {
               r.getObject("updated_at", OffsetDateTime.class),
               readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"));
 
+  private static final String ORDER_SELECT = """
+      SELECT shop_order.*,
+        (status='SHIPPED' AND NULLIF(payment_transaction_id,'') IS NOT NULL
+          AND receipt_verified_at IS NULL AND confirm_reminded_at IS NULL
+          AND report.reported_at IS NULL AND report.report_status IS DISTINCT FROM 'REPORTED') AS shipping_correction_allowed,
+        CASE WHEN report.has_correction AND report.report_retry_at IS NULL THEN 'REVIEW_REQUIRED'
+             WHEN report.has_correction THEN 'PENDING' END AS shipping_correction_status,
+        CASE WHEN status<>'SHIPPED' OR receipt_verified_at IS NOT NULL OR delivery_signed_at IS NULL THEN NULL
+             WHEN confirm_reminded_at IS NOT NULL THEN 'SENT'
+             WHEN confirm_retry_at IS NULL THEN 'STOPPED'
+             WHEN confirm_reminder_attempts>0 THEN 'RETRYING' ELSE 'PENDING' END AS confirm_reminder_status
+      FROM shop_order LEFT JOIN LATERAL (
+        SELECT r.status AS report_status, r.reported_at, r.next_retry_at AS report_retry_at,
+          r.correction_company IS NOT NULL AS has_correction
+        FROM shipping_report r WHERE r.source='shop' AND r.order_id=shop_order.id
+      ) report ON true
+      """;
+
   private final RowMapper<Order> orderMapper =
       (r, n) ->
           new Order(
@@ -102,9 +122,13 @@ public class ShopService {
               List.of(),
               r.getInt("original_total_cents"),
               r.getObject("shipped_at", OffsetDateTime.class),
-              r.getObject("receipt_confirmed_at", OffsetDateTime.class),
+              r.getObject("receipt_verified_at", OffsetDateTime.class),
               r.getString("shipping_company"),
-              r.getString("shipping_tracking_no"));
+              r.getString("shipping_tracking_no"),
+              r.getObject("delivery_signed_at", OffsetDateTime.class),
+              r.getObject("confirm_reminded_at", OffsetDateTime.class), r.getBoolean("shipping_correction_allowed"),
+              r.getString("shipping_correction_status"), r.getString("confirm_reminder_status"),
+              r.getObject("confirm_reminder_errcode", Integer.class));
 
   public List<Product> products(boolean admin) {
     return products(admin, null);
@@ -192,6 +216,15 @@ public class ShopService {
     return urls.stream().filter(url -> !url.equals(input.imageUrl())).toList();
   }
 
+  private List<String> checkedGallery(ProductInput input, Product current) {
+    var gallery = gallery(input, current == null ? List.of() : current.galleryUrls());
+    var added = new HashSet<>(gallery);
+    if (current != null) added.removeAll(current.galleryUrls());
+    if (current == null || !input.imageUrl().equals(current.imageUrl())) added.add(input.imageUrl());
+    media.lockProductImages(added);
+    return gallery;
+  }
+
   // A blank category on create means the default bucket; on edit it keeps the current one.
   private String categoryId(ProductInput input, Product current) {
     String id =
@@ -220,7 +253,7 @@ public class ShopService {
         originalPrice,
         input.stock(),
         input.status().name(),
-        asArray(sizes(input, List.of())), asArray(options(input.colors(), List.of(), 20, 32)), asArray(gallery(input, List.of())));
+        asArray(sizes(input, List.of())), asArray(options(input.colors(), List.of(), 20, 32)), asArray(checkedGallery(input, null)));
     activities.audit(actor, id, "PRODUCT_CREATE");
     return product(id, true);
   }
@@ -250,7 +283,7 @@ public class ShopService {
         originalPrice,
         input.stock(),
         input.status().name(),
-        asArray(sizes(input, current.sizes())), asArray(options(input.colors(), current.colors(), 20, 32)), asArray(gallery(input, current.galleryUrls())),
+        asArray(sizes(input, current.sizes())), asArray(options(input.colors(), current.colors(), 20, 32)), asArray(checkedGallery(input, current)),
         id);
     activities.audit(actor, id, "PRODUCT_EDIT");
     return product(id, true);
@@ -293,13 +326,14 @@ public class ShopService {
         order.shippedAt(),
         order.receiptConfirmedAt(),
         order.shippingCompany(),
-        order.shippingTrackingNo());
+        order.shippingTrackingNo(), order.deliverySignedAt(), order.confirmRemindedAt(), order.shippingCorrectionAllowed(),
+        order.shippingCorrectionStatus(), order.confirmReminderStatus(), order.confirmReminderErrcode());
   }
 
   public Order order(String id, String userId, boolean admin) {
     var result =
         db.query(
-            "SELECT * FROM shop_order WHERE id=?" + (admin ? "" : " AND user_id=?"),
+            ORDER_SELECT + " WHERE id=?" + (admin ? "" : " AND user_id=?"),
             orderMapper,
             admin ? new Object[] {id} : new Object[] {id, userId});
     if (result.isEmpty()) throw ApiException.notFound();
@@ -307,7 +341,7 @@ public class ShopService {
   }
 
   public Order orderByRequest(String requestId, String userId) {
-    var result = db.query("SELECT * FROM shop_order WHERE user_id=? AND request_id=?", orderMapper, userId, requestId);
+    var result = db.query(ORDER_SELECT + " WHERE user_id=? AND request_id=?", orderMapper, userId, requestId);
     if (result.isEmpty()) throw ApiException.notFound();
     return withItems(result.getFirst());
   }
@@ -316,7 +350,7 @@ public class ShopService {
   Order lockOrder(String id, String userId, boolean admin) {
     var result =
         db.query(
-            "SELECT * FROM shop_order WHERE id=?" + (admin ? "" : " AND user_id=?") + " FOR UPDATE",
+            ORDER_SELECT + " WHERE id=?" + (admin ? "" : " AND user_id=?") + " FOR UPDATE OF shop_order",
             orderMapper,
             admin ? new Object[] {id} : new Object[] {id, userId});
     if (result.isEmpty()) throw ApiException.notFound();
@@ -358,7 +392,7 @@ public class ShopService {
     args.add(page * size);
     var items =
         db.query(
-            "SELECT * FROM shop_order WHERE " + where + " ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
+            ORDER_SELECT + " WHERE " + where + " ORDER BY created_at DESC,id LIMIT ? OFFSET ?",
             orderMapper,
             args.toArray());
     return new Page<>(
@@ -401,7 +435,7 @@ public class ShopService {
       throw new ApiException(400, "INVALID_REQUEST_ID", "下单请求号格式无效");
     String fingerprint = fingerprint(quantities, lines, recipient, phone, address, input);
     if (requestId != null) {
-      var previous = db.query("SELECT * FROM shop_order WHERE user_id=? AND request_id=?", orderMapper, userId, requestId);
+      var previous = db.query(ORDER_SELECT + " WHERE user_id=? AND request_id=?", orderMapper, userId, requestId);
       if (!previous.isEmpty()) {
         String oldFingerprint = db.queryForObject("SELECT request_fingerprint FROM shop_order WHERE id=?", String.class, previous.getFirst().id());
         if (!fingerprint.equals(oldFingerprint))
@@ -724,7 +758,7 @@ public class ShopService {
       throw new ApiException(400, "PAYMENT_MERCHANT_MISMATCH", "支付通知商户不匹配");
     var order =
         db.query(
-                "SELECT * FROM shop_order WHERE order_no=? FOR UPDATE",
+                ORDER_SELECT + " WHERE order_no=? FOR UPDATE OF shop_order",
                 orderMapper,
                 transaction.getOutTradeNo())
             .stream()
@@ -751,18 +785,83 @@ public class ShopService {
     activities.audit(order.userId(), order.id(), "ORDER_PAID");
   }
 
-  @Transactional
-  public Order ship(String id, long version, String actor, String company, String trackingNo) {
+  // Callers verify WeChat while holding the order lock before recording receipt.
+  void recordVerifiedReceipt(String id) {
+    int updated = db.update("""
+        UPDATE shop_order SET receipt_confirmed_at=COALESCE(receipt_confirmed_at,CURRENT_TIMESTAMP),
+          receipt_verified_at=CURRENT_TIMESTAMP,receipt_rechecked_at=CURRENT_TIMESTAMP,confirm_retry_at=NULL,
+          version=version+1,updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND status='SHIPPED' AND receipt_verified_at IS NULL
+        """, id);
+    if (updated != 1 || !"SHIPPED".equals(db.queryForObject("SELECT status FROM shop_order WHERE id=?", String.class, id)))
+      throw ApiException.conflict("ORDER_NOT_SHIPPED", "只有已发货订单可以确认收货");
+  }
+
+  private Order lockShipmentVersion(String id, long version) {
     Order order = lockOrder(id, null, true);
     if (order.version() != version)
       throw ApiException.conflict("STALE_VERSION", "订单已被修改，请刷新后重试");
+    return order;
+  }
+
+  private void checkShipmentRefund(String id) {
+    boolean refund = Boolean.TRUE.equals(db.queryForObject("""
+        SELECT EXISTS(SELECT 1 FROM refund_request WHERE order_id=? AND status NOT IN ('REJECTED','CLOSED'))
+        """, Boolean.class, id));
+    if (refund) throw ApiException.conflict("REFUND_PENDING", "退款申请处理中，不能发货");
+  }
+
+  @Transactional
+  public Order correctShipment(String id, ShipInput input, String actor) {
+    Order order = lockShipmentVersion(id, input.version());
+    if (!order.shippingCorrectionAllowed())
+      throw ApiException.conflict("SHIPPING_NOT_CORRECTABLE", "仅可更正尚未成功上报且未确认收货的微信订单");
+    checkShipmentRefund(id);
+    requireTracking(input.company(), input.trackingNo());
+    String company = input.company().strip(), tracking = input.trackingNo().strip();
+    if (company.equals(order.shippingCompany()) && tracking.equals(order.shippingTrackingNo()))
+      throw new ApiException(400, "SHIPPING_UNCHANGED", "请修改物流公司或运单号");
+    String reportId = shippingReports.register("shop", id, order.orderNo(), 1);
+    shippingReports.stageCorrection(reportId, company, tracking);
+    db.update("UPDATE shop_order SET version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
+    activities.audit(actor, id, "ORDER_SHIPPING_CORRECTION");
+    shippingReports.submitAfterCommit(reportId);
+    return order(id, null, true);
+  }
+
+  @Transactional
+  public Order recordDeliverySignature(String id, DeliverySignatureInput input, String actor) {
+    Order order = lockShipmentVersion(id, input.version());
+    if (!"SHIPPED".equals(order.status()) || order.paymentTransactionId() == null
+        || order.paymentTransactionId().isBlank() || order.shippedAt() == null || order.receiptConfirmedAt() != null)
+      throw ApiException.conflict("ORDER_NOT_AWAITING_RECEIPT", "仅可登记待确认收货的微信订单签收时间");
+    checkShipmentRefund(id);
+    if (order.shippingCorrectionStatus() != null)
+      throw ApiException.conflict("SHIPPING_CORRECTION_PENDING", "请核对物流更正状态后再登记签收时间");
+    var signed = input.signedAt();
+    if (signed.toEpochSecond() <= order.shippedAt().toEpochSecond() || signed.isAfter(OffsetDateTime.now()))
+      throw new ApiException(400, "INVALID_DELIVERY_TIME", "签收时间须晚于发货时间且不能晚于当前时间");
+    if (db.update("""
+        UPDATE shop_order SET delivery_signed_at=?,confirm_retry_at=CURRENT_TIMESTAMP,confirm_reminder_attempts=0,confirm_reminder_errcode=NULL,
+          version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND confirm_reminded_at IS NULL
+        """, signed, id) == 0)
+      throw ApiException.conflict("RECEIPT_REMINDER_SENT", "微信已受理提醒，无法更改签收时间");
+    activities.audit(actor, id, "ORDER_DELIVERY_SIGNED");
+    return order(id, null, true);
+  }
+
+  private static void requireTracking(String company, String trackingNo) {
+    if (company == null || company.isBlank() || trackingNo == null || trackingNo.isBlank())
+      throw new ApiException(400, "SHIPPING_DETAILS_REQUIRED", "微信支付订单发货需填写物流公司和运单号");
+  }
+
+  @Transactional
+  public Order ship(String id, long version, String actor, String company, String trackingNo) {
+    Order order = lockShipmentVersion(id, version);
     if (!order.status().equals("PAID") && !order.status().equals("CONFIRMED_FREE"))
       throw ApiException.conflict("ORDER_NOT_SHIPPABLE", "只有已支付或免支付已确认订单可以发货");
-    if (db.queryForObject("SELECT COUNT(*) FROM refund_request WHERE order_id=? AND status NOT IN ('REJECTED','CLOSED')",Integer.class,id)>0)
-      throw ApiException.conflict("REFUND_PENDING", "退款申请处理中，不能发货");
-    if (order.status().equals("PAID")
-        && (company == null || company.isBlank() || trackingNo == null || trackingNo.isBlank()))
-      throw new ApiException(400, "SHIPPING_DETAILS_REQUIRED", "微信支付订单发货需填写物流公司和运单号");
+    checkShipmentRefund(id);
+    if (order.status().equals("PAID")) requireTracking(company, trackingNo);
     db.update(
         "UPDATE shop_order SET status='SHIPPED',shipping_company=?,shipping_tracking_no=?,shipped_at=CURRENT_TIMESTAMP,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
         company == null ? "" : company.strip(),

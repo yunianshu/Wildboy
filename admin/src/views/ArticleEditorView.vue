@@ -39,10 +39,15 @@ const route = useRoute(),
   loading = ref(false),
   saving = ref(false),
   createUncertain = ref(false),
+  writeConflict = ref(false),
   error = ref(""),
   success = ref(""),
   dialog = ref<"publish" | "official" | null>(null);
 const rich = ref<InstanceType<typeof MarkdownEditor> | null>(null);
+const coverBusy = ref(false);
+const coverSetting = ref<HTMLElement | null>(null);
+const bodyHeading = ref<HTMLElement | null>(null);
+const errorBanner = ref<HTMLElement | null>(null);
 const sources = ref<Activity[]>([]),
   sourcePage = ref(0),
   sourceMore = ref(false),
@@ -55,19 +60,24 @@ const form = reactive({
 });
 const baseline = ref(JSON.stringify(form));
 const dirty = computed(() => JSON.stringify(form) !== baseline.value);
+const needsReload = computed(
+  () => writeConflict.value || Boolean(rich.value?.versionConflict),
+);
 const isPublished = computed(
   () => !!current.value && current.value.status === "PUBLISHED",
 );
 const contentPending = computed(
   () =>
     !!id.value &&
-    (!rich.value?.loaded || rich.value?.busy || rich.value?.dirty),
+    (!rich.value?.ready || !rich.value.loaded || rich.value.busy || rich.value.dirty),
 );
 const actionBlocked = computed(
-  () => saving.value || coverBusy.value || dirty.value || contentPending.value,
+  () =>
+    loading.value || saving.value || coverBusy.value || needsReload.value ||
+    dirty.value || contentPending.value,
 );
 const unpublishBusy = computed(
-  () => saving.value || coverBusy.value || !!rich.value?.busy,
+  () => loading.value || saving.value || coverBusy.value || needsReload.value || !!rich.value?.busy,
 );
 function fill(article: Article, previousVersion?: number) {
   if (previousVersion !== undefined) {
@@ -82,11 +92,23 @@ function fill(article: Article, previousVersion?: number) {
   });
   baseline.value = JSON.stringify(form);
   error.value = "";
+  writeConflict.value = false;
 }
 function articleError(e: unknown) {
   return e instanceof ApiError && e.status === 409
     ? "文章版本或状态已变化，请重新加载后核对；不会自动覆盖。"
     : errorMessage(e);
+}
+function revealError() {
+  void nextTick(() => {
+    errorBanner.value?.focus({ preventScroll: true });
+    errorBanner.value?.scrollIntoView?.({ block: "nearest" });
+  });
+}
+function showWriteError(e: unknown) {
+  writeConflict.value = !!id.value && e instanceof ApiError && e.status === 409;
+  error.value = writeConflict.value ? articleError(e) : errorMessage(e);
+  revealError();
 }
 let epoch = 0;
 let alive = true;
@@ -95,7 +117,7 @@ onUnmounted(() => {
   epoch++;
 });
 async function load() {
-  if (!id.value || !currentUser.value) return;
+  if (!id.value || !currentUser.value) return false;
   const n = ++epoch,
     actor = currentUser.value;
   loading.value = true;
@@ -104,12 +126,16 @@ async function load() {
     const a = await request<Article>(
       `/admin/articles/${encodeURIComponent(id.value)}`,
     );
-    if (n === epoch && actor === currentUser.value && alive) fill(a);
+    if (n === epoch && actor === currentUser.value && alive) {
+      fill(a);
+      return true;
+    }
   } catch (e) {
     if (n === epoch && alive) error.value = articleError(e);
   } finally {
     if (n === epoch && alive) loading.value = false;
   }
+  return false;
 }
 watch(
   () => id.value,
@@ -183,6 +209,19 @@ function validateTitle() {
   }
   return true;
 }
+function validatePublishable(markdown: string) {
+  if (!form.coverUrl.trim()) {
+    error.value = "请先上传文章封面，再发布。";
+    coverSetting.value?.focus();
+    return false;
+  }
+  if (!markdown.trim()) {
+    error.value = "请先填写文章正文，再发布。";
+    bodyHeading.value?.focus();
+    return false;
+  }
+  return true;
+}
 function articleFields() {
   return {
     title: form.title.trim(),
@@ -192,9 +231,20 @@ function articleFields() {
   };
 }
 async function saveMetaRequest(): Promise<boolean> {
-  if (!validateTitle()) return false;
+  const editor = rich.value;
   const previousVersion = current.value?.version;
-  const newContent = !id.value ? rich.value?.readContent() : null;
+  const content = !id.value || editor?.dirty ? editor?.readContent() : null;
+  if (editor?.dirty && !content) {
+    error.value = "正文尚未加载完成，请稍候再保存。";
+    revealError();
+    return false;
+  }
+  if (id.value && content && content.version !== previousVersion) {
+    writeConflict.value = true;
+    error.value = "正文和文章信息的版本已变化，请重新加载后核对。";
+    revealError();
+    return false;
+  }
   const n = epoch,
     actor = currentUser.value;
   error.value = "";
@@ -207,46 +257,53 @@ async function saveMetaRequest(): Promise<boolean> {
         method: id.value ? "PUT" : "POST",
         body: JSON.stringify({
           ...articleFields(),
-          ...(newContent ? { markdown: newContent.markdown } : {}),
+          ...(content ? { markdown: content.markdown } : {}),
           version: previousVersion,
         }),
       },
     );
     if (n !== epoch || actor !== currentUser.value || !alive) return false;
-    fill(a, previousVersion);
-    if (newContent)
-      rich.value?.markSaved(
-        { markdown: newContent.markdown, version: a.version },
-        newContent.version,
+    fill(a, content ? undefined : previousVersion);
+    if (content)
+      editor?.markSaved(
+        { markdown: content.markdown, version: a.version },
+        content.version,
       );
     success.value = "已保存。";
-    if (!id.value) await router.replace(`/articles/${a.id}/edit`);
+    if (!id.value) {
+      saving.value = false;
+      await router.replace(`/articles/${a.id}/edit`);
+    }
     return true;
   } catch (e) {
     if (n === epoch && actor === currentUser.value && alive) {
       createUncertain.value =
         !id.value &&
         (!(e instanceof ApiError) || e.status === 0 || e.status >= 500);
-      error.value = createUncertain.value
-        ? "保存结果待核对。请返回文章列表查看草稿，当前输入已保留。"
-        : articleError(e);
+      if (createUncertain.value) {
+        error.value = "保存结果待核对。请返回文章列表查看草稿，当前输入已保留。";
+        revealError();
+      } else showWriteError(e);
     }
     return false;
   }
 }
 async function savePublished() {
-  if (!validateTitle()) return;
   const target = current.value;
   const editor = rich.value;
   const content = editor?.readContent();
   if (!target || !editor || !content) {
     error.value = "正文尚未加载完成，请稍候再发布更新。";
+    revealError();
     return;
   }
   if (content.version !== target.version) {
+    writeConflict.value = true;
     error.value = "正文和文章信息的版本已变化，请重新加载后核对。";
+    revealError();
     return;
   }
+  if (!validatePublishable(content.markdown)) return;
   const n = epoch;
   const actor = currentUser.value;
   error.value = "";
@@ -267,60 +324,50 @@ async function savePublished() {
     success.value = "更新已发布，小程序将展示新版。";
   } catch (e) {
     if (n === epoch && actor === currentUser.value && alive)
-      error.value = articleError(e);
+      showWriteError(e);
   }
 }
 
 async function save() {
-  if (saving.value || coverBusy.value || rich.value?.busy || !currentUser.value)
+  const editor = rich.value;
+  if (
+    loading.value || saving.value || coverBusy.value || needsReload.value ||
+    editor?.busy || !currentUser.value
+  )
     return;
-  if (rich.value && !rich.value.validateLength()) return;
-  if (!id.value) {
-    if (createUncertain.value || !rich.value?.ready) return;
-    saving.value = true;
-    try {
-      await saveMetaRequest();
-    } finally {
-      if (alive) saving.value = false;
-    }
+  const creating = !id.value;
+  if (creating && (createUncertain.value || current.value || !editor?.ready))
     return;
-  }
-  if (!dirty.value && !rich.value?.dirty) return;
+  if (!creating && (!current.value || (!dirty.value && !editor?.dirty))) return;
+  if (!validateTitle() || (editor?.ready && !editor.validateLength())) return;
+  error.value = "";
   saving.value = true;
   try {
-    if (isPublished.value) {
-      await savePublished();
-      return;
+    if (isPublished.value) await savePublished();
+    else if (creating || dirty.value) await saveMetaRequest();
+    else if (editor) {
+      if ((await editor.save()) && !editor.dirty) success.value = "正文已保存。";
+      else if (editor.versionConflict) revealError();
     }
-    if (rich.value?.dirty) {
-      if (!rich.value.loaded) {
-        error.value = "图文尚未加载完成，请稍候再保存。";
-        return;
-      }
-      await rich.value.save();
-      if (rich.value.dirty) return; // 图文保存失败，编辑器内已展示错误
-    }
-    if (dirty.value) await saveMetaRequest();
-    else success.value = "正文已保存。";
   } finally {
     if (alive) saving.value = false;
   }
 }
 useSaveShortcut(save);
 async function reload() {
-  if (!id.value || saving.value || rich.value?.busy) return;
+  if (!id.value || loading.value || saving.value || coverBusy.value || rich.value?.busy) return;
   if (
     (dirty.value || rich.value?.dirty) &&
     !(await askConfirm("重新加载会丢弃未保存的修改，是否继续？"))
   )
     return;
-  await load();
-  if (current.value) await rich.value?.load?.();
+  if (await load()) await rich.value?.load();
 }
-const coverBusy = ref(false);
 function requestAction(action: "publish" | "official") {
   if (!current.value || actionBlocked.value) return;
   if (action === "official" && current.value.isOfficial) return;
+  if (action === "publish" && !validatePublishable(rich.value?.readContent()?.markdown ?? ""))
+    return;
   error.value = "";
   success.value = "";
   dialog.value = action;
@@ -348,7 +395,7 @@ async function confirmAction() {
     }
   } catch (e) {
     if (n === epoch && actor === currentUser.value && alive) {
-      error.value = articleError(e);
+      showWriteError(e);
       dialog.value = null;
     }
   } finally {
@@ -382,23 +429,22 @@ async function unpublish() {
       success.value = "文章已下架。";
     }
   } catch (e) {
-    if (n === epoch && alive) error.value = articleError(e);
+    if (n === epoch && alive && actor === currentUser.value) showWriteError(e);
   } finally {
     if (alive) saving.value = false;
   }
 }
 async function canLeave() {
-  return (
-    (!dirty.value || (await askConfirm("文章信息尚未保存，确定离开吗？"))) &&
-    (!rich.value || (await rich.value.canLeave()))
-  );
+  if (saving.value || coverBusy.value) return false;
+  if (rich.value) return rich.value.canLeave(dirty.value);
+  return !dirty.value || (await askConfirm("文章信息尚未保存，确定离开吗？"));
 }
 onBeforeRouteLeave(async (to) => to.path === "/login" || (await canLeave()));
 onBeforeRouteUpdate(
   async (to, from) => to.params.id === from.params.id || (await canLeave()),
 );
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (dirty.value || rich.value?.dirty || rich.value?.writeBusy) {
+  if (dirty.value || saving.value || coverBusy.value || rich.value?.dirty || rich.value?.writeBusy) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -413,7 +459,9 @@ useForegroundRefresh(() => {
     !rich.value?.dirty &&
     !rich.value?.busy &&
     !saving.value &&
-    !loading.value
+    !loading.value &&
+    !dialog.value &&
+    !needsReload.value
   )
     void reload();
 });
@@ -443,13 +491,25 @@ useForegroundRefresh(() => {
       </div>
     </header>
 
-    <p v-if="error" role="alert" class="error-box">
-      {{ error }}
-      <button v-if="id" class="text-button" @click="reload">
-        {{ dirty || rich?.dirty ? "采用最新版本" : "重试" }}
+    <p
+      v-if="error || needsReload"
+      ref="errorBanner"
+      role="alert"
+      tabindex="-1"
+      class="error-box"
+    >
+      {{ error || "文章版本已变化，请读取最新版本。" }}
+      <button
+        v-if="needsReload || (id && !current)"
+        type="button"
+        class="text-button"
+        :disabled="loading || !!rich?.busy"
+        @click="reload"
+      >
+        {{ needsReload ? "读取最新版本" : "重试" }}
       </button>
     </p>
-    <UiState v-if="loading" kind="loading" compact>正在加载文章…</UiState>
+    <UiState v-if="loading && !current" kind="loading" compact>正在加载文章…</UiState>
 
     <template v-else-if="!id || current">
       <div class="article-layout">
@@ -470,7 +530,7 @@ useForegroundRefresh(() => {
               maxlength="120"
               placeholder="请输入文章标题"
               aria-label="文章标题"
-              :disabled="saving"
+              :disabled="saving || loading"
             ></textarea>
           </div>
           <div class="article-summary-field field-focus-frame">
@@ -490,11 +550,11 @@ useForegroundRefresh(() => {
               maxlength="500"
               placeholder="用简短文字介绍文章内容，让读者快速了解主题…"
               aria-label="文章摘要"
-              :disabled="saving"
+              :disabled="saving || loading"
             ></textarea>
           </div>
           <div class="article-body-heading">
-            <h2>正文</h2>
+            <h2 ref="bodyHeading" tabindex="-1">正文</h2>
             <small>点击或拖入组件，也可直接粘贴图片</small>
           </div>
           <MarkdownEditor
@@ -507,7 +567,7 @@ useForegroundRefresh(() => {
             :height="620"
             placeholder="从这里开始撰写正文，可粘贴图片或输入 / 插入格式…"
             :path="id ? `/admin/articles/${id}/content` : undefined"
-            :disabled="saving"
+            :disabled="saving || loading"
             @saved="contentSaved"
           />
         </section>
@@ -517,7 +577,7 @@ useForegroundRefresh(() => {
             <header class="article-settings-heading">
               <h2>发布设置</h2>
             </header>
-            <div class="setting-group cover-setting">
+            <div ref="coverSetting" class="setting-group cover-setting" tabindex="-1">
               <div class="setting-label">
                 <strong>文章封面</strong><small>列表与分享时展示</small>
               </div>
@@ -526,7 +586,7 @@ useForegroundRefresh(() => {
                 category="ARTICLE"
                 :preview="form.coverUrl"
                 preview-alt="文章封面"
-                :disabled="saving || (!!id && !current)"
+                :disabled="saving || loading"
                 @busy="coverBusy = $event"
                 @uploaded="form.coverUrl = $event"
               />
@@ -534,7 +594,7 @@ useForegroundRefresh(() => {
                 v-if="form.coverUrl"
                 type="button"
                 class="text-button remove-cover"
-                :disabled="saving || coverBusy"
+                :disabled="saving || loading || coverBusy"
                 @click="form.coverUrl = ''"
               >
                 移除封面
@@ -546,7 +606,7 @@ useForegroundRefresh(() => {
                 id="article-activity"
                 v-model="form.activityId"
                 aria-label="关联活动"
-                :disabled="saving"
+                :disabled="saving || loading"
                 @focus="!sources.length && loadSources()"
               >
                 <option value="">不关联活动</option>
@@ -573,7 +633,7 @@ useForegroundRefresh(() => {
                 v-if="sourceMore"
                 type="button"
                 class="text-button"
-                :disabled="saving || sourceBusy"
+                :disabled="saving || loading || sourceBusy"
                 @click="loadSources(true)"
               >
                 {{ sourceBusy ? "正在加载…" : "加载更多活动" }}
@@ -593,7 +653,7 @@ useForegroundRefresh(() => {
                 isPublished
                   ? "修改与正文一起发布；保存前，小程序仍展示线上版本。"
                   : id
-                    ? "发布前请确认标题、摘要、封面和正文完整。"
+                    ? "发布前请补齐封面和正文。"
                     : "先保存草稿，再点「发布」才会公开。草稿仅管理员可见。"
               }}
             </p>
@@ -648,6 +708,7 @@ useForegroundRefresh(() => {
             :disabled="
               saving ||
               coverBusy ||
+              needsReload ||
               !!rich?.busy ||
               !rich?.loaded ||
               !rich?.ready ||
@@ -664,7 +725,7 @@ useForegroundRefresh(() => {
           <button
             class="secondary"
             :disabled="
-              saving || coverBusy || !!rich?.busy || (!dirty && !rich?.dirty)
+              saving || coverBusy || needsReload || !!rich?.busy || (!dirty && !rich?.dirty)
             "
             @click="save"
             title="保存（Ctrl+S / ⌘S）"
@@ -1058,6 +1119,13 @@ useForegroundRefresh(() => {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+@media (max-width: 1199px) {
+  .article-editor > .error-box,
+  .article-body-heading,
+  .cover-setting {
+    scroll-margin-top: 120px;
+  }
+}
 @media (max-width: 720px) {
   .article-topbar {
     gap: 12px;
@@ -1109,7 +1177,6 @@ useForegroundRefresh(() => {
     padding: 20px;
   }
   .article-footer {
-    position: static;
     padding: 12px;
   }
   .article-footer .footer-status {

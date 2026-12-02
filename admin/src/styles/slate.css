@@ -580,6 +580,36 @@ tbody tr:hover {
     border-radius: 16px;
   }
 }
+@media (max-width: 720px) and (max-height: 640px) {
+  .login-story {
+    gap: 10px;
+    padding: 16px;
+  }
+  .login-story-content {
+    margin-top: 0;
+  }
+  .login-story h1 {
+    font-size: 24px;
+  }
+  .login-kicker {
+    margin-bottom: 4px;
+  }
+  .login-lead {
+    margin-top: 6px;
+  }
+  .login-story > .error-box {
+    padding-block: 10px;
+  }
+  .login-panel {
+    padding: 16px;
+  }
+  .login-form {
+    padding: 20px 16px;
+  }
+  .login-form-heading {
+    margin-bottom: 16px;
+  }
+}
 
 /* Shared primitives and dialog shell: Pen VI3Sz / rhqa8. */
 ::selection {
@@ -952,6 +982,7 @@ td,
   border: 0;
 }
 .morning-shell .main-shell {
+  container: admin-main / inline-size;
   margin-left: 248px;
 }
 .morning-shell .subnav-title {

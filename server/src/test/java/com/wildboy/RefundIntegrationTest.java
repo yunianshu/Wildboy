@@ -97,6 +97,10 @@ class RefundIntegrationTest {
   var third=requested();
   assertThat(third.id()).isNotEqualTo(second.id());
   assertThat(refunds.own(order,user).id()).isEqualTo(third.id());
+  var closed = refunds.get(second.id());
+  refunds.apply(result(second,"CLOSED"),null);
+  assertThat(refunds.get(second.id())).isEqualTo(closed);
+  assertThat(refunds.own(order,user).id()).isEqualTo(third.id());
   // 已终结的历史申请不能被迟到回调复活
   assertThatThrownBy(()->refunds.apply(result(first,"SUCCESS"),null)).hasMessageContaining("状态");
   assertThatThrownBy(()->refunds.apply(result(second,"SUCCESS"),null)).hasMessageContaining("状态");

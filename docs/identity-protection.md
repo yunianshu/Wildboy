@@ -8,7 +8,7 @@
 
 新身份证使用 AES-256-GCM 加密（每条随机 nonce，带认证标签和版本标记）。运行者必须通过安全环境变量配置 `IDENTITY_ENCRYPTION_KEY`（base64 编码的 32 字节专用密钥），不得放入仓库、日志或前端。未配置或格式无效时，需采集证件的报名返回 503 并回滚，不能降级明文。无需证件的报名、取消报名、脱敏列表仍可使用。不要随意更换密钥；先设计密钥托管、备份和轮换流程，否则历史密文无法读取。
 
-所有报名列表及报名结果默认返回脱敏身份证；小程序与网页管理员需显式请求 `POST /api/v1/admin/activities/{activityId}/participants/{participantId}/reveal` 查看原值。端点要求 ADMIN，绑定活动和参与人，并记录 `PARTICIPANT_IDENTITY_REVEAL` 审计，不记录原值。列表不解密，因此配置故障不阻断查看报名数量和取消操作。
+所有报名列表及报名结果默认返回脱敏身份证；网页后台的管理员需显式请求 `POST /api/v1/admin/activities/{activityId}/participants/{participantId}/reveal` 查看原值。端点要求 ADMIN，绑定活动和参与人，并记录 `PARTICIPANT_IDENTITY_REVEAL` 审计，不记录原值。列表不解密，因此配置故障不阻断查看报名数量和取消操作。
 
 ## 历史明文处理（必须由运营者执行，不自动执行）
 

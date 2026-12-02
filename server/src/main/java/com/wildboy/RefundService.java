@@ -136,7 +136,7 @@ public class RefundService {
           ||(r.gatewayRefundId()!=null&&!Objects.equals(r.gatewayRefundId(),remote.refundId()))
           ||!Set.of("SUCCESS","PROCESSING","ABNORMAL","CLOSED").contains(remote.status()))
         throw new ApiException(400,"REFUND_MISMATCH","退款订单或金额不匹配");
-      if(r.status().equals("SUCCESS"))return;
+      if(r.status().equals("SUCCESS") || (r.status().equals("CLOSED") && remote.status().equals("CLOSED")))return;
       if(Set.of("REQUESTED","REJECTED","CLOSED").contains(r.status()))throw ApiException.conflict("REFUND_STATE","退款状态冲突");
       if(remote.status().equals("SUCCESS")) {
         if(!order.status().equals("PAID"))throw ApiException.conflict("REFUND_STATE","订单退款状态冲突");

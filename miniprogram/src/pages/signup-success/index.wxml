@@ -4,7 +4,7 @@
     >{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重新核对</button
     ><button class="secondary ui-button ui-button-block" bindtap="registrations">我的报名</button></ui-state
   >
-  <block wx:elif="{{confirmed && activity && registration}}">
+  <block wx:elif="{{confirmed && activity}}">
     <view class="success-mark"><image class="status-icon" src="/assets/icons-slate/check.svg" mode="aspectFit" aria-hidden="{{true}}" /></view
     ><text class="eyebrow">SEE YOU OUTSIDE</text
     ><view class="title">山野见！</view
@@ -13,13 +13,11 @@
       ><image src="{{activity.coverUrl}}" mode="aspectFill" /><view
         class="trip-content"
         ><view class="trip-title">{{activity.title}}</view
-        ><view class="badge">已锁定 {{registration.participants.length}} 个名额</view
+        ><view class="badge">已锁定 {{participantCount}} 个名额</view
         ><view class="trip-row"
           ><text>出发时间</text><view>{{activity.dateText}}</view></view
         ><view class="trip-row"
           ><text>活动地点</text><view>{{activity.location}}</view></view
-        ><view wx:if="{{boardingAddresses}}" class="trip-row"
-          ><text>上车地点</text><view>{{boardingAddresses}}</view></view
         ><view wx:if="{{activity.showMeeting}}" class="trip-row"
           ><text>集合地点</text><view>{{activity.meetingPoint}}</view></view
         ></view
@@ -28,11 +26,18 @@
     <view class="section-head"
       ><view class="section-title">参与人信息</view></view
     >
-    <view class="record"
-      ><view wx:for="{{registration.participants}}" wx:key="id"
-        >参与人 {{index + 1}} · {{item.participantName}}</view
-      ></view
-    >
+    <view class="signup-participants">
+      <view wx:for="{{participantGroups}}" wx:for-item="group" wx:key="boardingPoint" class="signup-participant-group">
+        <block wx:if="{{group.label}}">
+          <view class="muted small">上车地点</view>
+          <view class="signup-boarding-label">{{group.label}}</view>
+        </block>
+        <view wx:elif="{{participantGroups.length > 1}}" class="muted small">上车地点未记录</view>
+        <view wx:for="{{group.participants}}" wx:for-item="person" wx:key="id" class="signup-participant">
+          {{person.participantName}}
+        </view>
+      </view>
+    </view>
     <view class="notice"
       >活动安排可能变化，出发前请核对并备齐装备。取消规则见活动详情。</view
     >

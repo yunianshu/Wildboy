@@ -50,6 +50,7 @@ class HomeLayoutAndActivityUpgradeTest {
   @Autowired ActivityService activities;
   @Autowired ActivityOrderService activityOrders;
   @Autowired ActivityCopyService copies;
+  @Autowired NotificationService notifications;
   @Autowired LegalService legal;
   @Autowired GeoLocationService geo;
 
@@ -547,6 +548,189 @@ class HomeLayoutAndActivityUpgradeTest {
         .andExpect(jsonPath("$.navigationPoints[2].displayName").doesNotExist())
         .andExpect(jsonPath("$.navigationPoints[2].latitude").value(24.7));
     assertThat(activities.lock(activity.id()).navigationPoints().getFirst()).isEqualTo(legacy);
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void boardingDisplayUsesTheCatalogRemarkAndConfiguredFallbacksForPublishedStops() throws Exception {
+    String settings = "/api/v1/admin/activity-boarding-point-display";
+    String catalog = "/api/v1/admin/activity-boarding-point-locations";
+    var stop = new NavigationPoint("entry", "BOARDING", "报名标识", "湖里大道27号", 24.5, 118.1, "科技园公交站");
+    var unnamed = new NavigationPoint("unnamed", "BOARDING", "旧站标识", "会展路5号", 24.6, 118.2);
+    var activity = createPublished("上车点显示顺序", 12, List.of(stop, unnamed));
+    String detail = "/api/v1/activities/" + activity.id();
+
+    mvc.perform(get(settings).header("Authorization", adminHeader)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.primaryField").value("REMARK"));
+    mvc.perform(post(catalog).header("Authorization", adminHeader).contentType("application/json")
+            .content(json.writeValueAsBytes(new BoardingPointLocation(
+                "上车点目录标识", stop.address(), stop.latitude(), stop.longitude(), "科技园公交站", "  提前十分钟到  "))))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.remark").value("提前十分钟到"));
+    mvc.perform(get(detail)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.boardingPoints[0]").value("报名标识"))
+        .andExpect(jsonPath("$.navigationPoints[0].boardingPointLabel").value("提前十分钟到"))
+        .andExpect(jsonPath("$.navigationPoints[0].latitude").value(24.5))
+        .andExpect(jsonPath("$.navigationPoints[1].boardingPointLabel").value("会展路5号"));
+
+    mvc.perform(put(settings).contentType("application/json").content("{\"primaryField\":\"LOCATION\"}"))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(put(settings).header("Authorization", adminHeader).contentType("application/json")
+            .content("{\"primaryField\":\"UNKNOWN\"}")).andExpect(status().isBadRequest());
+    for (var field : List.of("LOCATION", "ADDRESS", "REMARK")) {
+      mvc.perform(put(settings).header("Authorization", adminHeader).contentType("application/json")
+              .content(json.writeValueAsBytes(new BoardingPointDisplaySettings(field))))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.primaryField").value(field));
+      String expected = switch (field) {
+        case "LOCATION" -> "科技园公交站";
+        case "ADDRESS" -> "湖里大道27号";
+        default -> "提前十分钟到";
+      };
+      mvc.perform(get(detail)).andExpect(status().isOk())
+          .andExpect(jsonPath("$.navigationPoints[0].boardingPointLabel").value(expected));
+    }
+
+    mvc.perform(put(catalog + "/remark").param("name", "上车点目录标识")
+            .header("Authorization", adminHeader).contentType("application/json").content("{\"remark\":\"  \"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.remark").doesNotExist())
+        .andExpect(jsonPath("$.address").value("湖里大道27号"));
+    mvc.perform(get(detail)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.navigationPoints[0].boardingPointLabel").value("科技园公交站"));
+    assertThat(activities.lock(activity.id()).navigationPoints()).containsExactly(stop, unnamed);
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void participantViewsUseTheDisplayLabelWhileKeepingTheirSavedBoardingKey() throws Exception {
+    String stop = "旧版上车点";
+    activities.saveBoardingPointLocation(new BoardingPointLocation(stop, "", null, null, null, "桥下等车"));
+    var activity = createPublished("旧上车点报名", 7,
+        List.of(new NavigationPoint("old", "BOARDING", stop, stop, null, null)));
+    assertThat(activities.publicDetail(activity.id()).navigationPoints().getFirst().boardingPointLabel())
+        .isEqualTo("桥下等车");
+    db.update("UPDATE activity SET navigation_points='[]' WHERE id=?", activity.id());
+    var user = auth.user("boarding-label:" + UUID.randomUUID(), "User", "USER");
+    db.update("UPDATE app_user SET real_name='测试姓名',phone='13912345678' WHERE id=?", user.id());
+    String userHeader = "Bearer " + auth.login(user).token();
+    var participant = new ParticipantInput("测试姓名", "", "13912345678", stop);
+    activities.register(activity.id(), user.id(), new RegistrationInput(List.of(participant),
+        legal.current().privacy().version(), legal.current().terms().version()));
+
+    mvc.perform(get("/api/v1/activities/" + activity.id())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.navigationPoints[0].boardingPointLabel").value("桥下等车"))
+        .andExpect(jsonPath("$.navigationPoints[0].latitude").doesNotExist());
+    mvc.perform(get("/api/v1/me/registrations").header("Authorization", userHeader)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].participants[0].boardingPoint").value(stop))
+        .andExpect(jsonPath("$.items[0].participants[0].boardingPointLabel").value("桥下等车"));
+
+    var order = UUID.randomUUID().toString();
+    var quote = new ActivityOrderModels.Quote(
+        List.of(new ActivityOrderModels.PriceLine(100, 1, 100, null, null, null, null, null)), "test");
+    db.update("""
+        INSERT INTO activity_order(id,order_no,activity_id,activity_title,user_id,request_key,request_fingerprint,
+          status,party_size,original_total_cents,total_cents,currency,quote_json,expires_at)
+        VALUES(?,?,?,?,?,'boarding-label','test','PAID',1,100,100,'CNY',?,CURRENT_TIMESTAMP)
+        """, order, order.replace("-", ""), activity.id(), activity.title(), user.id(), json.writeValueAsString(quote));
+    db.update("""
+        INSERT INTO activity_order_participant(id,order_id,participant_name,id_number,phone,position,boarding_point)
+        VALUES(?,?,'测试姓名','','13912345678',0,?)
+        """, UUID.randomUUID().toString(), order, stop);
+    mvc.perform(get("/api/v1/activity-orders/" + order + "/participants").header("Authorization", userHeader))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[0].boardingPoint").value(stop))
+        .andExpect(jsonPath("$[0].boardingPointLabel").value("桥下等车"));
+  }
+
+  @Test
+  void editingTheSecondBoardingPointNotifiesOnlyItsBookedFreeAndPaidParties() throws Exception {
+    var north = new NavigationPoint("north", "BOARDING", "北站", "北门", 24.5, 118.1);
+    var south = new NavigationPoint("south", "BOARDING", "南站", "南门", 24.6, 118.2);
+    var a = createPublished("上车安排", 7, List.of(north, south));
+    var free = auth.user("fixture:" + UUID.randomUUID(), "South", "USER");
+    var other = auth.user("fixture:" + UUID.randomUUID(), "North", "USER");
+    var paid = auth.user("fixture:" + UUID.randomUUID(), "Paid", "USER");
+    for (var user : List.of(free, other)) {
+      db.update("UPDATE app_user SET real_name='测试姓名',phone='13912345678' WHERE id=?", user.id());
+      var participant = new ParticipantInput("测试姓名", "", "13912345678", user == free ? "南站" : "北站");
+      activities.register(a.id(), user.id(), new RegistrationInput(List.of(participant),
+          legal.current().privacy().version(), legal.current().terms().version()));
+    }
+    var orderId = UUID.randomUUID().toString();
+    db.update("""
+        INSERT INTO activity_order(id,order_no,activity_id,activity_title,user_id,request_key,request_fingerprint,
+          status,party_size,original_total_cents,total_cents,currency,quote_json,expires_at)
+        VALUES(?,?,?,'上车安排',?,'key','test','PAID',1,100,100,'CNY','{}',CURRENT_TIMESTAMP)
+        """, orderId, orderId.replace("-",""), a.id(), paid.id());
+    db.update("""
+        INSERT INTO activity_order_participant(id,order_id,participant_name,id_number,phone,position,boarding_point)
+        VALUES(?,?,'测试姓名','','13912345678',0,'南站')
+        """, UUID.randomUUID().toString(), orderId);
+    var current = activities.get(a.id(), true);
+    var input = json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(copies.snapshot(current))
+        .put("version", current.version());
+    var moved = new NavigationPoint("new-id", "BOARDING", "南站", "南站西门", 24.65, 118.25);
+    input.set("navigationPoints", json.valueToTree(List.of(north, moved)));
+    var updated = activities.edit(a.id(), json.treeToValue(input, ActivityInput.class), actorId);
+    input.put("version", updated.version());
+    input.set("navigationPoints", json.valueToTree(List.of(
+        new NavigationPoint("another-id", "BOARDING", "南站", "南站西门", 24.65, 118.25), north)));
+    activities.edit(a.id(), json.treeToValue(input, ActivityInput.class), actorId);
+    assertThat(db.queryForList("SELECT user_id FROM notification_outbox WHERE activity_id=? AND kind='ACTIVITY_CHANGED'",
+        String.class, a.id())).containsExactlyInAnyOrder(free.id(), paid.id());
+  }
+
+  @Test
+  void bookedStopsCannotBeRemovedAndReorderingTheDefaultMeetingDoesNotNotify() throws Exception {
+    var north = new NavigationPoint("north","BOARDING","北站","北门",24.5,118.1);
+    var south = new NavigationPoint("south","BOARDING","南站","南门",24.6,118.2);
+    var a = createPublished("上车点变更测试",7,List.of(north,south));
+    var buyer = auth.user("fixture:" + UUID.randomUUID(),"Buyer","USER");
+    db.update("UPDATE app_user SET real_name='测试姓名',phone='13912345678' WHERE id=?",buyer.id());
+    activities.register(a.id(),buyer.id(),new RegistrationInput(
+        List.of(new ParticipantInput("测试姓名","","13912345678",south.label())),
+        legal.current().privacy().version(),legal.current().terms().version()));
+    db.update("UPDATE activity SET meeting_point=? WHERE id=?",north.address(),a.id());
+    var current = activities.get(a.id(),true);
+    var input = json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(copies.snapshot(current))
+        .put("version",current.version()).put("meetingPoint",south.address());
+    input.set("boardingPoints",json.valueToTree(List.of(south.label(),north.label())));
+    input.set("navigationPoints",json.valueToTree(List.of(south,north)));
+    mvc.perform(put("/api/v1/admin/activities/" + a.id()).header("Authorization", adminHeader)
+        .contentType("application/json").content(input.toString())).andExpect(status().isOk());
+    assertThat(db.queryForObject("SELECT count(*) FROM notification_outbox WHERE activity_id=?",Integer.class,a.id())).isZero();
+
+    current = activities.get(a.id(),true);
+    input.put("version",current.version());
+    input.set("boardingPoints",json.valueToTree(List.of(north.label())));
+    input.set("navigationPoints",json.valueToTree(List.of(north)));
+    mvc.perform(put("/api/v1/admin/activities/" + a.id()).header("Authorization", adminHeader)
+        .contentType("application/json").content(input.toString())).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("BOARDING_POINT_IN_USE"));
+    assertThat(activities.get(a.id(),true).boardingPoints()).contains(south.label());
+    assertThat(activities.own(a.id(),buyer.id()).participants().getFirst().boardingPoint()).isEqualTo(south.label());
+  }
+
+  @Test
+  void aBoardingChangeCarriesTheUnsentScheduleChangeForward() throws Exception {
+    var south = new NavigationPoint("south","BOARDING","南站","南门",24.6,118.2);
+    var a = createPublished("合并出发通知",7,List.of(south));
+    var buyer = auth.user("fixture:" + UUID.randomUUID(),"Buyer","USER");
+    db.update("UPDATE app_user SET real_name='测试姓名',phone='13912345678' WHERE id=?",buyer.id());
+    activities.register(a.id(),buyer.id(),new RegistrationInput(
+        List.of(new ParticipantInput("测试姓名","","13912345678",south.label())),
+        legal.current().privacy().version(),legal.current().terms().version()));
+    var current = activities.get(a.id(),true);
+    var input = json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(copies.snapshot(current))
+        .put("version",current.version()).put("startAt",current.startAt().plusHours(2).toString())
+        .put("endAt",current.endAt().plusHours(2).toString());
+    var moved = activities.edit(a.id(),json.treeToValue(input,ActivityInput.class),actorId);
+    input.put("version",moved.version());
+    input.set("navigationPoints",json.valueToTree(List.of(
+        new NavigationPoint("south","BOARDING",south.label(),"南站西门",24.65,118.25))));
+    activities.edit(a.id(),json.treeToValue(input,ActivityInput.class),actorId);
+    var queued = db.queryForList("SELECT * FROM notification_outbox WHERE activity_id=? AND kind='ACTIVITY_CHANGED' ORDER BY change_version",a.id());
+    assertThat(queued).hasSize(2);
+    assertThat(queued.getLast().get("detail").toString()).contains("活动时间","上车点");
+    assertThat(notifications.relevant(queued.getFirst())).isFalse();
+    assertThat(notifications.relevant(queued.getLast())).isTrue();
   }
 
   @Test

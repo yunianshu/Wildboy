@@ -5,6 +5,7 @@ export interface NavigationPoint {
   kind: NavigationPointKind;
   label: string;
   displayName?: string | null;
+  boardingPointLabel?: string;
   address: string;
   latitude: number | null;
   longitude: number | null;
@@ -75,6 +76,7 @@ export interface ParticipantInput {
 }
 export interface Participant extends ParticipantInput {
   id: string;
+  boardingPointLabel?: string;
 }
 export interface Registration {
   id: string;

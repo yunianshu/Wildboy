@@ -483,6 +483,7 @@ async function save() {
     return;
   }
   const pendingPrice = pricingDirty.value ? priceYuan.value : null;
+  const pendingEarlyBirdForm = { ...earlyBird };
   const pendingEarlyBird = earlyBirdDirty.value
     ? earlyBirdPayload(earlyBird)
     : null;
@@ -518,8 +519,9 @@ async function save() {
     if (!alive || actor !== currentUser.value) return;
     assign(data);
     if (pendingPrice !== null) {
-      priceYuan.value = pendingPrice;
       if (priceEditable.value) {
+        priceYuan.value = pendingPrice;
+        Object.assign(earlyBird, pendingEarlyBirdForm);
         try {
           const updated = await putDraftPrice(
             data,
@@ -539,10 +541,17 @@ async function save() {
             conflict.value = true;
             error.value = "活动资料已保存。价格结果待核对，请重新加载后确认。";
           } else {
-            error.value = "活动资料已保存，报名价格未确认。 " + error.value;
+            error.value = "活动资料已保存，报名价格和优惠仍待保存。" + error.value;
           }
+          editSection.value = "pricing";
+          revealEditorError();
           return;
         }
+      } else {
+        error.value = "活动资料已保存。报名情况已变化，此次价格和优惠尚未保存。";
+        editSection.value = "pricing";
+        revealEditorError();
+        return;
       }
     }
     if (draftContent) {
@@ -585,7 +594,10 @@ async function save() {
         : "活动修改已保存。";
     if (!id.value) {
       saving.value = false;
-      await router.replace(`/activities/${data.id}/edit`);
+      await router.replace({
+        path: `/activities/${data.id}/edit`,
+        query: route.query,
+      });
     }
   } catch (e) {
     if (!alive || actor !== currentUser.value) return;
@@ -770,7 +782,13 @@ function closeEditor() {
   );
 }
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (dirty.value || contentEditor.value?.dirty || contentEditor.value?.busy) {
+  if (
+    dirty.value ||
+    saving.value ||
+    galleryUploading.value ||
+    contentEditor.value?.dirty ||
+    contentEditor.value?.writeBusy
+  ) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -781,18 +799,15 @@ function saveFromShortcut() {
   else void save();
 }
 useSaveShortcut(saveFromShortcut);
-onBeforeRouteLeave(
-  async (to) =>
-    to.path === "/login" ||
-    (!saving.value && !galleryUploading.value &&
-      (await canLeaveContent()) &&
-      (!dirty.value || (await askConfirm("修改尚未保存，确定离开吗？")))),
-);
+async function canLeaveEditor() {
+  if (saving.value || galleryUploading.value) return false;
+  const editor = contentEditor.value;
+  if (editor) return editor.canLeave(dirty.value);
+  return !dirty.value || (await askConfirm("修改尚未保存，确定离开吗？"));
+}
+onBeforeRouteLeave((to) => to.path === "/login" || canLeaveEditor());
 onBeforeRouteUpdate(
-  async () =>
-    !saving.value &&
-    (await canLeaveContent()) &&
-    (!dirty.value || (await askConfirm("修改尚未保存，确定切换活动吗？"))),
+  (to, from) => to.params.id === from.params.id || canLeaveEditor(),
 );
 const activityCatalog = ref(defaultActivityCategories);
 const categoryCatalogReady = ref(false);
@@ -2200,9 +2215,6 @@ useForegroundRefresh(() => {
   }
   .activity-registration-fields {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .activity-savebar {
-    position: static;
   }
   .early-bird-fields {
     grid-template-columns: minmax(0, 1fr);

@@ -3,7 +3,7 @@ import "../styles/catalog-split.css";
 import { computed, inject, onUnmounted, ref, watch } from "vue";
 import { routeLocationKey, routerKey, type LocationQueryRaw } from "vue-router";
 import { ApiError, currentUser, errorMessage, request } from "../api";
-import { displayDate } from "../forms";
+import { displayDate, fromShanghaiInput, toShanghaiInput } from "../forms";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { shopOrderTone } from "../statusTone";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
@@ -22,6 +22,11 @@ const revealed = ref(new Set<string>());
 const revealTarget = ref<Order | null>(null);
 const detailed = ref(new Set<string>());
 const shipping = ref<Order | null>(null);
+type ShipmentAction = "ship" | "correct" | "signature";
+const shipmentAction = ref<ShipmentAction>("ship");
+const shipmentTitles = { ship: "确认订单已发货", correct: "更正物流信息", signature: "登记快递签收" };
+const shipmentSubmit = { ship: "确认发货", correct: "保存并重新上报", signature: "保存签收时间" };
+const signedAt = ref("");
 const shipCompany = ref("");
 const shipTracking = ref("");
 const shippingError = ref("");
@@ -75,6 +80,7 @@ function clear() {
   shipping.value = null;
   shippingError.value = "";
   shippingConflictId.value = "";
+  signedAt.value = shipCompany.value = shipTracking.value = "";
   busy.value = false;
   error.value = "";
   notice.value = "";
@@ -145,12 +151,20 @@ async function load() {
     if (n === generation) busy.value = false;
   }
 }
-function openShipping(order: Order) {
-  if (busy.value || !canShip(order) || shippingConflictId.value === order.id)
+function canRecordSignature(order: Order) {
+  return order.status === "SHIPPED" && !!order.paymentTransactionId && !!order.shippedAt
+    && !order.receiptConfirmedAt && !order.confirmRemindedAt && !order.shippingCorrectionStatus;
+}
+function openShipping(order: Order, action: ShipmentAction = "ship") {
+  const allowed = action === "ship" ? canShip(order)
+    : action === "correct" ? order.shippingCorrectionAllowed : canRecordSignature(order);
+  if (busy.value || !allowed || shippingConflictId.value === order.id)
     return;
   shippingError.value = "";
-  shipCompany.value = "";
-  shipTracking.value = "";
+  shipmentAction.value = action;
+  signedAt.value = toShanghaiInput(order.deliverySignedAt ?? null);
+  shipCompany.value = order.shippingCompany ?? "";
+  shipTracking.value = order.shippingTrackingNo ?? "";
   shipping.value = order;
 }
 function closeShipping() {
@@ -164,33 +178,47 @@ async function ship() {
   if (
     !shipping.value ||
     busy.value ||
-    !canShip(shipping.value) ||
     shippingConflictId.value === shipping.value.id
   )
     return;
   const order = shipping.value;
+  const action = shipmentAction.value;
+  const signature = fromShanghaiInput(signedAt.value);
+  if (action === "signature" && (!signature || !order.shippedAt ||
+      Date.parse(signature) <= Date.parse(order.shippedAt) || Date.parse(signature) > Date.now())) {
+    shippingError.value = "请按快递签收记录填写晚于发货时间且不晚于当前时间的时间。";
+    return;
+  }
   if (
-    order.status === "PAID" &&
+    action !== "signature" && order.status !== "CONFIRMED_FREE" &&
     (!shipCompany.value.trim() || !shipTracking.value.trim())
   ) {
-    shippingError.value = "微信支付订单必须填写物流公司和运单号后再标记发货。";
+    shippingError.value = "请填写物流公司和运单号。";
     return;
   }
   const n = generation;
   busy.value = true;
   shippingError.value = "";
   try {
-    await request<Order>(`/admin/orders/${order.id}/ship`, {
-      method: "POST",
-      body: JSON.stringify({
-        version: order.version,
-        company: shipCompany.value.trim(),
-        trackingNo: shipTracking.value.trim(),
-      }),
+    const endpoint = { ship: "ship", correct: "shipment", signature: "delivery-signature" }[action];
+    const details = action === "signature"
+      ? { signedAt: signature }
+      : { company: shipCompany.value.trim(), trackingNo: shipTracking.value.trim() };
+    const saved = await request<Order>(`/admin/orders/${order.id}/${endpoint}`, {
+      method: action === "ship" ? "POST" : "PUT",
+      body: JSON.stringify({ version: order.version, ...details }),
     });
     if (n !== generation) return;
     shipping.value = null;
-    notice.value = "发货信息已保存";
+    if (action === "correct") {
+      notice.value = saved?.shippingCorrectionStatus === "REVIEW_REQUIRED"
+        ? "需到发货上报核对微信运单。"
+        : saved?.shippingCorrectionStatus === "PENDING"
+          ? "更正信息已提交，等待微信确认。"
+          : "微信已确认更正后的运单。";
+    } else {
+      notice.value = action === "signature" ? "快递签收时间已保存" : "发货信息已保存";
+    }
     await load();
   } catch (e) {
     if (n !== generation) return;
@@ -199,7 +227,7 @@ async function ship() {
       shippingError.value = `${e.message} 请返回检查，刷新后核对订单状态。`;
     } else if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) {
       shippingConflictId.value = order.id;
-      shippingError.value = "发货结果待核对。请返回检查，刷新订单后确认状态。";
+      shippingError.value = "保存结果待核对。请返回检查，刷新订单后确认状态。";
     } else shippingError.value = errorMessage(e);
   } finally {
     if (n === generation) busy.value = false;
@@ -320,6 +348,14 @@ useForegroundRefresh(() => {
               {{ order.shippingCompany || "物流" }}
               {{ order.shippingTrackingNo }}
             </p>
+            <p v-if="order.deliverySignedAt" class="muted">快递签收 {{ displayDate(order.deliverySignedAt) }}</p>
+            <p v-if="order.confirmRemindedAt" class="muted">微信已受理确认收货提醒</p>
+            <p v-else-if="order.confirmReminderStatus === 'STOPPED'" class="error">
+              收货提醒已停止<template v-if="order.confirmReminderErrcode != null">（{{ order.confirmReminderErrcode }}）</template>
+            </p>
+            <p v-else-if="order.confirmReminderStatus === 'RETRYING'" class="muted">收货提醒等待重试</p>
+            <p v-if="order.shippingCorrectionStatus === 'PENDING'" class="muted">运单更正等待微信确认</p>
+            <p v-else-if="order.shippingCorrectionStatus === 'REVIEW_REQUIRED'" class="error">请在发货上报核对运单更正</p>
             <p v-if="order.reconciliationRequired" class="error">
               需核对微信订单状态，库存暂保留，请勿手动回库。
             </p>
@@ -339,6 +375,10 @@ useForegroundRefresh(() => {
           >
         </p>
         <div class="action-row">
+          <button v-if="order.shippingCorrectionAllowed" class="text-button" @click="openShipping(order, 'correct')">更正物流</button>
+          <button v-if="canRecordSignature(order)" class="text-button" @click="openShipping(order, 'signature')">
+            {{ order.deliverySignedAt ? "更正签收时间" : "登记快递签收" }}
+          </button>
           <button class="text-button" @click="toggleDetail(order.id)">
             {{ detailed.has(order.id) ? "隐藏明细" : "展开商品明细" }}</button
           ><button class="text-button" @click="toggle(order)">
@@ -403,13 +443,15 @@ useForegroundRefresh(() => {
     <FormModal
       :busy="busy"
       v-if="shipping"
-      label="确认订单已发货"
+      :label="shipmentTitles[shipmentAction]"
       @close="closeShipping"
       ><template #title
-        ><h2 id="shipping-dialog-title">确认订单已发货？</h2></template
+        ><h2 id="shipping-dialog-title">{{ shipmentTitles[shipmentAction] }}</h2></template
       >
 
-      <p>请确认商品已交给物流。</p>
+      <p v-if="shipmentAction === 'ship'">请确认商品已交给物流。</p>
+      <p v-else-if="shipmentAction === 'correct'">提交后系统会核对微信运单，确认后才更新此订单的物流信息。</p>
+      <p v-else>请按承运商的签收记录填写北京时间。</p>
       <!-- 弹窗打开后背景变暗，列出来自哪个订单，避免发错货。 -->
       <dl v-if="shipping" class="ship-order-summary">
         <div>
@@ -432,26 +474,31 @@ useForegroundRefresh(() => {
       <p v-if="shippingError" role="alert" class="error-box">
         {{ shippingError }}
       </p>
-      <label
-        >物流公司<input
-          v-model="shipCompany"
-          maxlength="64"
-          :disabled="busy"
-          :placeholder="
-            shipping.status === 'PAID'
-              ? '微信支付订单必填，如顺丰速运 / SF'
-              : '选填，如顺丰速运 / SF'
-          "
-      /></label>
-      <label
-        >运单号<input
-          v-model="shipTracking"
-          maxlength="64"
-          :disabled="busy"
-          :placeholder="
-            shipping.status === 'PAID' ? '微信支付订单必填' : '选填'
-          "
-      /></label>
+      <label v-if="shipmentAction === 'signature'">快递实际签收时间
+        <input v-model="signedAt" type="datetime-local" :disabled="busy" />
+      </label>
+      <template v-else>
+        <label
+          >物流公司<input
+            v-model="shipCompany"
+            maxlength="64"
+            :disabled="busy"
+            :placeholder="
+              shipping.status !== 'CONFIRMED_FREE'
+                ? '微信支付订单必填，如顺丰速运 / SF'
+                : '选填，如顺丰速运 / SF'
+            "
+        /></label>
+        <label
+          >运单号<input
+            v-model="shipTracking"
+            maxlength="64"
+            :disabled="busy"
+            :placeholder="
+              shipping.status !== 'CONFIRMED_FREE' ? '微信支付订单必填' : '选填'
+            "
+        /></label>
+      </template>
       <div class="dialog-actions">
         <button
           type="button"
@@ -467,12 +514,12 @@ useForegroundRefresh(() => {
           :disabled="
             busy ||
             shippingConflictId === shipping.id ||
-            (shipping.status === 'PAID' &&
+            (shipmentAction === 'signature' ? !signedAt : shipping.status !== 'CONFIRMED_FREE' &&
               (!shipCompany.trim() || !shipTracking.trim()))
           "
           @click="ship"
         >
-          确认发货
+          {{ shipmentSubmit[shipmentAction] }}
         </button>
       </div>
     </FormModal>

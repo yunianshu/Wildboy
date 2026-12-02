@@ -24,12 +24,18 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ matrix.app }}/package-lock.json
       - run: npm ci
-      - run: npm test
+      - name: ${{ matrix.app }} application tests
+        run: npm test
       - run: npm run build
-      - name: Native mini-program interaction regressions
+      - name: Video upload limits across deployment proxies
+        if: matrix.app == 'admin'
+        run: |
+          node --test ../tests/nginx-uploads.test.cjs
+          python3 ../tests/test_deploy_recovery.py
+      - name: Native consumer page and registration workflows
         if: matrix.app == 'miniprogram'
         run: node --test ../tests/e2e/mobile*.cjs
-      - name: Legal version and consent regressions
+      - name: Published legal documents and WeChat user consent
         if: matrix.app == 'miniprogram'
         run: node --test ../tests/e2e/legal*.cjs
   server:

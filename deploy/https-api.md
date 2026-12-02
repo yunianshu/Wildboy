@@ -2,6 +2,8 @@
 
 `https://api.wildboy.com.cn` 通过独立的 `wildboy-https` Compose 项目监听 443，反代至现有 `127.0.0.1:8080`。它与 AnyService 的 80 端口和网页后台的 8081 端口共存。Spring 仍负责 API 权限与微信支付回调验签。该入口仅转发 `/api/v1`、`/api/v1/…` 和 `/assets/…`，屏蔽演示登录。
 
+四个 Nginx 入口对 `/api/v1/admin/media/video` 允许 32 MiB 请求体，容纳 30 MiB 视频和 multipart 封装。其他接口仍使用 6 MiB 上限。
+
 ## 证书与启动
 
 1. 让域名的 A 记录指向部署主机。仅在主机具备公网 IPv6 时添加 AAAA 记录。部署主机需允许公网 TCP 443，API 端口 8080 保持仅本机可达。
@@ -28,7 +30,7 @@ docker compose -p wildboy-https -f deploy/compose.https.yml exec -T api-https ng
 
 `https://www.wildboy.com.cn/` 将页面和静态资源转发到本机 8081，`/api/v1` 转发到本机 8080。使用单独覆盖 `www.wildboy.com.cn` 的证书。将 `fullchain.pem` 和 `privkey.pem` 放在 `/etc/wildboy/tls/www.wildboy.com.cn/`，或通过 `WILDBOY_ADMIN_TLS_DIR` 指定目录。后续通过 Compose 部署 HTTPS 时，在现有 `-f deploy/compose.https.yml` 后追加 `-f deploy/compose.admin-https.yml`。
 
-当前线上 `wildboy-api-https` 容器将两套域名配置合在 `/root/wildboy-deploy/api-https/nginx-stage.conf`，后台证书部署在其 `tls/www.wildboy.com.cn/` 子目录。续期后更新该处证书，执行 `nginx -t` 再重载 HTTPS 容器。验收管理员登录页、匿名管理 API 的 401 响应和 `api.wildboy.com.cn` 的公开接口。
+当前线上 `wildboy-api-https` 容器将两套域名配置合在 `/root/wildboy-deploy/api-https/nginx-stage.conf`，后台证书部署在其 `tls/www.wildboy.com.cn/` 子目录。完整发布会使用两份仓库模板更新合并配置，保留正在使用的证书路径。候选配置先在当前容器中验证，再原地写入挂载文件并重载。公网冒烟会向两个域名提交 7 MiB 的匿名视频入口请求，要求业务鉴权返回 401。
 
 ## 生产 API 与微信支付
 
@@ -37,6 +39,8 @@ docker compose -p wildboy-https -f deploy/compose.https.yml exec -T api-https ng
 - 现有服务器 `.env` 保存数据库凭据、管理员 BCrypt 哈希、身份证加密密钥和微信应用配置。微信支付额外需要 `WECHAT_PAY_MERCHANT_ID`、`WECHAT_PAY_MERCHANT_SERIAL_NUMBER`、`WECHAT_PAY_PUBLIC_KEY_ID` 和 `WECHAT_PAY_API_V3_KEY`。`CORS_ORIGINS` 填入实际网页后台的完整 Origin，含协议与端口。配置文件仅允许部署账户读取，禁止提交或在共享日志中输出。
 - 将商户私钥 `apiclient_key.pem` 和微信支付公钥 `wechatpay_public_key.pem` 放入 `/etc/wildboy/wechat-pay/`（可用 `WILDBOY_WECHAT_PAY_KEY_DIR` 指定）。覆盖文件以只读方式挂载为容器内 `/run/secrets/` 下同名文件。商户私钥仅授予 API 镜像中 `wildboy` 用户必要的读取权限，按实际镜像的 UID/GID 设置，可用 `docker compose run --rm --no-deps --entrypoint id api` 核对。HTTPS 私钥和微信支付商户私钥用途独立。
 - 覆盖文件固定使用 `prod`。AnyService 和 8081 继续连接同一个 API，正式账号从现有数据库或服务器 bootstrap 配置读取。
+- 运行过 V44 早鸟版本的数据库若仅缺 V43.1、V43.2 或 V43.3，API 启动时会按顺序补齐这些迁移并继续升级。此路径沿用 Flyway 的校验和检查，保持默认的严格版本顺序。
+
 - `SPRING_FLYWAY_OUT_OF_ORDER` 默认 `false`。仅当现有数据库已经应用 V18–V22、确认 V15–V17 缺失且其他历史校验和匹配时，在备份与副本验证后为首次升级设置 `SPRING_FLYWAY_OUT_OF_ORDER=true`。升级后删除临时设置，再按默认值部署。保留已应用迁移的内容及校验和，不手工修改迁移历史。详见 [后端迁移说明](../docs/backend.md)。
 
 生产配置生效后，从开发机执行 `sh deploy/deploy-api.sh` 更新后端。脚本沿用运行中 API 容器记录的生产 Compose 文件，并追加 JAR 覆盖文件。首次配置时，先将生产参数和密钥挂载应用到现有 API 运行时镜像。

@@ -59,13 +59,14 @@ public class ShippingReportService {
       case REPORTED -> "REPORTED";
       case INAPPLICABLE -> "SKIPPED";
       case DISABLED -> "PENDING";
-      case NOT_OPEN, RETRYABLE -> "FAILED";
+      case NOT_OPEN, RETRYABLE, REVIEW_REQUIRED -> "FAILED";
     };
     OffsetDateTime next = null;
     if ("PENDING".equals(status)) {
       count = Math.max(0, count - 1);
       next = OffsetDateTime.now();
-    } else if ("FAILED".equals(status) && count < MAX_ATTEMPTS) {
+    } else if ("FAILED".equals(status) && result.outcome() != WechatShippingService.Outcome.REVIEW_REQUIRED
+        && count < MAX_ATTEMPTS) {
       long delay = BACKOFF_MINUTES[Math.min(count - 1, BACKOFF_MINUTES.length - 1)];
       if (result.outcome() == WechatShippingService.Outcome.NOT_OPEN) delay = Math.max(delay, 360);
       next = OffsetDateTime.now().plusMinutes(delay);
@@ -76,6 +77,19 @@ public class ShippingReportService {
           attempt_token=NULL,lease_until=NULL,updated_at=CURRENT_TIMESTAMP
         WHERE id=? AND attempt_token=? AND status<>'REPORTED' AND reported_at IS NULL
         """, status, count, result.errcode(), trim(result.error()), next, status, reportId, token);
+  }
+
+  // Caller holds the order lock. An outstanding claim may still be waiting for that lock.
+  void stageCorrection(String id, String company, String tracking) {
+    int reset = db.update("""
+        UPDATE shipping_report SET status='PENDING',attempts=0,next_retry_at=CURRENT_TIMESTAMP,
+          last_errcode=NULL,last_error='',attempt_token=NULL,lease_until=NULL,updated_at=CURRENT_TIMESTAMP,
+          correction_company=?,correction_tracking_no=?
+        WHERE id=? AND status<>'REPORTED' AND reported_at IS NULL
+          AND (lease_until IS NULL OR lease_until<=CURRENT_TIMESTAMP)
+        """, company, tracking, id);
+    if (reset == 0)
+      throw ApiException.conflict("SHIPPING_REPORT_BUSY", "上报已完成或正在执行，请刷新订单后重试");
   }
 
   /** 业务回滚不外呼；提交后的失败仅影响补报记录。 */
@@ -148,7 +162,7 @@ public class ShippingReportService {
         // 与业务端一致，先锁订单再锁报告；同步外呼期间退款不能越过资格检查。
         String table = "shop".equals(claim.source()) ? "shop_order" : "activity_order";
         var orders = db.queryForList("SELECT * FROM " + table + " WHERE id=? FOR UPDATE", claim.orderId());
-        var current = db.queryForList("SELECT id FROM shipping_report WHERE id=? AND attempt_token=? AND status<>'REPORTED' AND reported_at IS NULL FOR UPDATE",
+        var current = db.queryForList("SELECT correction_company, correction_tracking_no FROM shipping_report WHERE id=? AND attempt_token=? AND status<>'REPORTED' AND reported_at IS NULL FOR UPDATE",
             claim.id(), claim.token());
         if (current.isEmpty()) return;
         if (orders.isEmpty()) {
@@ -157,7 +171,19 @@ public class ShippingReportService {
         }
         var order = orders.getFirst();
         var blocked = ineligible(claim, order);
-        var result = blocked != null ? blocked : upload(claim, order);
+        var report = current.getFirst();
+        String company = (String) report.get("correction_company");
+        String tracking = (String) report.get("correction_tracking_no");
+        var result = blocked != null ? blocked : upload(claim, order, company, tracking);
+        if (company != null && result != null && result.outcome() == WechatShippingService.Outcome.REPORTED) {
+          db.update("""
+              UPDATE shop_order SET shipping_company=?,shipping_tracking_no=?,delivery_signed_at=NULL,
+                confirm_retry_at=CURRENT_TIMESTAMP,confirm_reminder_attempts=0,confirm_reminder_errcode=NULL,
+                version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?
+              """, company, tracking, claim.orderId());
+          db.update("UPDATE shipping_report SET correction_company=NULL,correction_tracking_no=NULL WHERE id=?",
+              claim.id());
+        }
         complete(claim.id(), claim.token(), result);
       });
     } catch (RuntimeException e) {
@@ -184,7 +210,7 @@ public class ShippingReportService {
     return null;
   }
 
-  private WechatShippingService.UploadResult upload(Claim claim, Map<String, Object> o) {
+  private WechatShippingService.UploadResult upload(Claim claim, Map<String, Object> o, String company, String tracking) {
     if ("shop".equals(claim.source())) {
       var items = db.queryForList("SELECT product_name,quantity FROM shop_order_item WHERE order_id=? ORDER BY id", claim.orderId())
           .stream().map(item -> new ShopModels.OrderItem("", "", (String) item.get("product_name"), "", 0,
@@ -192,7 +218,8 @@ public class ShippingReportService {
       if (items.isEmpty()) return WechatShippingService.UploadResult.failed(-1, "shipping_payload_unavailable");
       var order = new ShopModels.Order(claim.orderId(), (String) o.get("order_no"), (String) o.get("user_id"),
           ((Number) o.get("total_cents")).intValue(), (String) o.get("status"), "", (String) o.get("phone"), "",
-          (String) o.get("payment_transaction_id"), false, null, 0, null, null, null, false, items, 0, null, null, "", "");
+          (String) o.get("payment_transaction_id"), false, null, 0, null, null, null, false, items, 0, null, null, "", "", null, null, false, null, null, null);
+      if (company != null) return wechat.correctShopShipmentNow(order, company, tracking);
       return wechat.uploadShopShipmentNow(order, (String) o.get("shipping_company"), (String) o.get("shipping_tracking_no"));
     }
     var order = new ActivityOrderModels.Order(claim.orderId(), (String) o.get("order_no"), (String) o.get("activity_id"),
@@ -216,7 +243,7 @@ public class ShippingReportService {
     queryArgs.add(page * size);
     return new Models.Page<>(db.queryForList("""
         SELECT r.id,r.source,r.order_id,r.order_no,r.logistics_type,r.status,r.attempts,r.last_errcode,
-          r.last_error,r.next_retry_at,r.reported_at,r.created_at,r.updated_at
+          r.last_error,r.next_retry_at,r.reported_at,r.created_at,r.updated_at,r.correction_company,r.correction_tracking_no
         FROM shipping_report r""" + where + " ORDER BY r.updated_at DESC,r.id LIMIT ? OFFSET ?", queryArgs.toArray()),
         total, page, size, (long) (page + 1) * size < total);
   }
@@ -224,7 +251,7 @@ public class ShippingReportService {
   public Map<String, Object> get(String id) {
     var rows = db.queryForList("""
         SELECT id,source,order_id,order_no,logistics_type,status,attempts,last_errcode,last_error,
-          next_retry_at,reported_at,created_at,updated_at FROM shipping_report WHERE id=?
+          next_retry_at,reported_at,created_at,updated_at,correction_company,correction_tracking_no FROM shipping_report WHERE id=?
         """, id);
     if (rows.isEmpty()) throw ApiException.notFound();
     return rows.getFirst();

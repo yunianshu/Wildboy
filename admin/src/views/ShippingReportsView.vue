@@ -19,7 +19,19 @@ type ShippingReport = {
   next_retry_at: string | null;
   reported_at: string | null;
   updated_at: string;
+  correction_company?: string | null;
+  correction_tracking_no?: string | null;
 };
+function reportError(value: string) {
+  const labels: Record<string, string> = {
+    shipping_order_lookup_failed: "微信查单失败，等待重试",
+    shipping_order_lookup_invalid: "微信查单结果无法核对",
+    shipping_remote_mismatch: "微信已登记其他运单，请核对物流信息",
+    shipping_replacement_unavailable: "当前微信订单无法重新发货，请核对微信侧运单",
+    shipping_remote_refunded: "微信订单已退款",
+  };
+  return labels[value] ?? value;
+}
 const route = inject(routeLocationKey, null);
 const router = inject(routerKey, null);
 const wantedStatus = route?.query.status;
@@ -243,16 +255,17 @@ useForegroundRefresh(() => {
             <td role="cell" data-label="尝试次数">{{ r.attempts }}</td>
             <td role="cell" data-cell="wide">
               <template v-if="r.status === 'FAILED'">
-                <span>错误码 {{ r.last_errcode ?? "—" }}</span>
+                <span v-if="r.last_errcode !== 0">错误码 {{ r.last_errcode ?? "—" }}</span>
                 <details v-if="r.last_error">
                   <summary>查看原因</summary>
-                  <p>{{ r.last_error }}</p>
+                  <p>{{ reportError(r.last_error) }}</p>
                 </details>
               </template>
               <template v-else-if="r.status === 'SKIPPED'">{{
                 skipReason(r.last_error)
               }}</template>
-              <template v-else>—</template>
+              <template v-else-if="!r.correction_tracking_no">—</template>
+              <p v-if="r.correction_tracking_no">待确认运单 {{ r.correction_company }} {{ r.correction_tracking_no }}</p>
             </td>
             <td role="cell" data-label="上报时间">{{ time(r.reported_at) }}</td>
             <td role="cell" data-cell="actions" v-if="showActions">

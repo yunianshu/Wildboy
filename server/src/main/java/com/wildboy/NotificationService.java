@@ -22,17 +22,80 @@ public class NotificationService {
     if(!accepted)return;if(!gateway.ready())throw new ApiException(503,"NOTIFICATIONS_NOT_CONFIGURED","订阅消息尚未配置");
     db.update("INSERT INTO notification_permission(user_id,credits) VALUES(?,1) ON CONFLICT(user_id) DO UPDATE SET credits=LEAST(notification_permission.credits+1,3)",user);
   }
-  public void enqueue(String user,Activity a,String kind,String key,String detail,OffsetDateTime at){
-    // Retired waitlist kinds must never re-enter the outbox; only ordinary activity notices remain.
-    if(!Set.of("PRETRIP","ACTIVITY_CHANGED","ACTIVITY_CANCELLED").contains(kind))
-      throw new IllegalArgumentException("Retired notification kind: "+kind);
-    db.update("INSERT INTO notification_outbox(id,user_id,activity_id,kind,dedupe_key,title,detail,event_at,status) VALUES(?,?,?,?,?,?,?,?,'PENDING') ON CONFLICT(dedupe_key) DO NOTHING",UUID.randomUUID().toString(),user,a.id(),kind,key,a.title(),detail,at);
+  private static final int GENERAL_CHANGE = 1;
+  private static final int BOARDING_CHANGE = 2;
+
+  public void enqueue(String user, Activity activity, String kind, String key, String detail, OffsetDateTime at) {
+    if (!Set.of("PRETRIP", "ACTIVITY_CHANGED", "ACTIVITY_CANCELLED").contains(kind))
+      throw new IllegalArgumentException("Retired notification kind: " + kind);
+    boolean changed = kind.equals("ACTIVITY_CHANGED");
+    enqueue(user, activity, kind, key, detail, at, changed ? GENERAL_CHANGE : 0);
   }
-  public void activityNotice(Activity a,String kind,String detail){
-    String orderRecipients="status IN ('PAID','CONFIRMED_FREE','REFUND_PENDING')";
-    if("ACTIVITY_CANCELLED".equals(kind))orderRecipients+=" OR (organizer_cancelled=TRUE AND status IN ('CLOSED','REFUNDED'))";
-    for(String user:db.queryForList("SELECT user_id FROM registration WHERE activity_id=? AND status='CONFIRMED' UNION SELECT user_id FROM activity_order WHERE activity_id=? AND ("+orderRecipients+")",String.class,a.id(),a.id())) enqueue(user,a,kind,kind+":"+a.id()+":"+(kind.equals("PRETRIP")?a.startAt().toString():a.version())+":"+user,detail,a.startAt());
+
+  private void enqueue(String user, Activity activity, String kind, String key, String detail, OffsetDateTime at, int scope) {
+    db.update("""
+        INSERT INTO notification_outbox(id,user_id,activity_id,kind,dedupe_key,title,detail,event_at,status,change_version,change_scope)
+        VALUES(?,?,?,?,?,?,?,?,'PENDING',?,?) ON CONFLICT(dedupe_key) DO NOTHING
+        """, UUID.randomUUID().toString(), user, activity.id(), kind, key, activity.title(), detail, at,
+        scope == 0 ? null : activity.version(), scope);
   }
+
+  private List<String> recipients(Activity activity, boolean cancelled) {
+    return db.queryForList("""
+        SELECT user_id FROM registration WHERE activity_id=? AND status='CONFIRMED'
+        UNION SELECT user_id FROM activity_order WHERE activity_id=? AND
+          (status IN ('PAID','CONFIRMED_FREE','REFUND_PENDING')
+            OR (? AND organizer_cancelled AND status IN ('CLOSED','REFUNDED')))
+        """, String.class, activity.id(), activity.id(), cancelled);
+  }
+
+  public void activityNotice(Activity activity, String kind, String detail) {
+    for (String user : recipients(activity, "ACTIVITY_CANCELLED".equals(kind))) {
+      var version = kind.equals("PRETRIP") ? activity.startAt().toString() : activity.version();
+      enqueue(user, activity, kind, kind + ":" + activity.id() + ":" + version + ":" + user,
+          detail, activity.startAt());
+    }
+  }
+
+  void activityChanged(Activity activity, boolean general, List<String> changed) {
+    var recipients = new LinkedHashMap<String, Integer>();
+    if (general) for (String user : recipients(activity, false)) recipients.put(user, GENERAL_CHANGE);
+    if (!changed.isEmpty()) {
+      String[] labels = changed.toArray(String[]::new);
+      var boarding = db.queryForList("""
+          SELECT r.user_id FROM registration r JOIN registration_participant p ON p.registration_id=r.id
+          WHERE r.activity_id=? AND r.status='CONFIRMED' AND p.boarding_point=ANY(?)
+          UNION
+          SELECT o.user_id FROM activity_order o JOIN activity_order_participant p ON p.order_id=o.id
+          WHERE o.activity_id=? AND o.status IN ('PAID','CONFIRMED_FREE','REFUND_PENDING') AND p.boarding_point=ANY(?)
+          """, String.class, activity.id(), labels, activity.id(), labels);
+      for (String user : boarding) recipients.merge(user, BOARDING_CHANGE, (a, b) -> a | b);
+    }
+    if (recipients.isEmpty()) return;
+
+    // Activity edits hold the same activity row lock. A later version can replace an unsent
+    // notice because it carries all of its change categories and the latest departure time.
+    db.query("""
+        SELECT user_id, bit_or(change_scope::int) AS scope
+        FROM notification_outbox WHERE activity_id=? AND kind='ACTIVITY_CHANGED' AND retired_at IS NULL
+          AND status IN ('PENDING','SENDING','FAILED','NO_PERMISSION','UNCONFIGURED','UNKNOWN')
+        GROUP BY user_id
+        """, r -> {
+          int previous = r.getInt("scope");
+          recipients.computeIfPresent(r.getString("user_id"), (user, scope) -> scope | previous);
+        },
+        activity.id());
+    recipients.forEach((user, scope) -> {
+      String detail = switch (scope) {
+        case GENERAL_CHANGE -> "活动时间或地点已更新，请查看最新安排";
+        case BOARDING_CHANGE -> "您选的上车点已更新，请查看最新安排";
+        default -> "活动时间或地点及上车点均已更新";
+      };
+      enqueue(user, activity, "ACTIVITY_CHANGED", "ACTIVITY_CHANGED:" + activity.id() + ":" + activity.version() + ":" + user,
+          detail, activity.startAt(), scope);
+    });
+  }
+
   public Page<Notice> list(String user,int page,int size){
     return list(user, page, size, null);
   }
@@ -53,7 +116,22 @@ public class NotificationService {
   }
   boolean relevant(Map<String,Object> r){
     String kind=(String)r.get("kind"),activity=(String)r.get("activity_id"),user=(String)r.get("user_id");
-    if(kind.equals("PRETRIP")||kind.equals("ACTIVITY_CHANGED"))return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM activity a WHERE a.id=? AND a.status='PUBLISHED' AND a.start_at>CURRENT_TIMESTAMP AND a.start_at=? AND (EXISTS(SELECT 1 FROM registration r WHERE r.activity_id=a.id AND r.user_id=? AND r.status='CONFIRMED') OR EXISTS(SELECT 1 FROM activity_order o WHERE o.activity_id=a.id AND o.user_id=? AND o.status IN ('PAID','CONFIRMED_FREE','REFUND_PENDING'))))",Boolean.class,activity,r.get("event_at"),user,user)) && (!kind.equals("ACTIVITY_CHANGED")||!Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM notification_outbox WHERE activity_id=? AND user_id=? AND kind='ACTIVITY_CHANGED' AND created_at>?)",Boolean.class,activity,user,r.get("created_at"))));
+    if (kind.equals("PRETRIP") || kind.equals("ACTIVITY_CHANGED")) {
+      boolean enrolled = Boolean.TRUE.equals(db.queryForObject("""
+          SELECT EXISTS(SELECT 1 FROM activity a WHERE a.id=? AND a.status='PUBLISHED'
+            AND a.start_at>CURRENT_TIMESTAMP AND a.start_at=?
+            AND (EXISTS(SELECT 1 FROM registration r WHERE r.activity_id=a.id AND r.user_id=? AND r.status='CONFIRMED')
+              OR EXISTS(SELECT 1 FROM activity_order o WHERE o.activity_id=a.id AND o.user_id=?
+                        AND o.status IN ('PAID','CONFIRMED_FREE','REFUND_PENDING'))))
+          """, Boolean.class, activity, r.get("event_at"), user, user));
+      if (!enrolled || kind.equals("PRETRIP")) return enrolled;
+      long version = r.get("change_version") instanceof Number number ? number.longValue() : -1;
+      return !Boolean.TRUE.equals(db.queryForObject("""
+          SELECT EXISTS(SELECT 1 FROM notification_outbox WHERE activity_id=? AND user_id=?
+            AND kind='ACTIVITY_CHANGED' AND retired_at IS NULL
+            AND (COALESCE(change_version,-1)>? OR (COALESCE(change_version,-1)=? AND created_at>?)))
+          """, Boolean.class, activity, user, version, version, r.get("created_at")));
+    }
     if(kind.equals("ACTIVITY_CANCELLED"))return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM activity WHERE id=? AND status='CANCELLED')",Boolean.class,activity));
     return false;
   }

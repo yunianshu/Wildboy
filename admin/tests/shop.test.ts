@@ -349,6 +349,69 @@ describe("shop administration", () => {
     });
     wrapper.unmount();
   });
+  it("displays a correction that still needs reconciliation and a stopped receipt reminder", async () => {
+    const shipped = {
+      ...order, status: "SHIPPED", shippedAt: "2025-01-01T00:00:00Z",
+      shippingCompany: "顺丰", shippingTrackingNo: "old", shippingCorrectionAllowed: true,
+      confirmReminderStatus: "STOPPED", confirmReminderErrcode: 10060028,
+    };
+    const pending = { ...shipped, shippingCorrectionStatus: "REVIEW_REQUIRED" };
+    let saved = false;
+    const fetch = vi.fn(async (_: string, options?: RequestInit) => {
+      if (options?.method === "PUT") saved = true;
+      return { ok: true, status: 200, json: async () => options?.method === "PUT" ? pending : {
+        ...orderPage, items: [saved ? pending : shipped],
+      } };
+    });
+    vi.stubGlobal("fetch", fetch);
+    const wrapper = mount(ShopOrdersView, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    expect(wrapper.text()).toContain("收货提醒已停止（10060028）");
+    await click(wrapper, "更正物流");
+    await wrapper.get('[role="dialog"]').findAll("input")[1]!.setValue("new");
+    await click(wrapper, "保存并重新上报");
+    await flushPromises();
+    expect(wrapper.text()).toContain("请在发货上报核对运单更正");
+    expect(wrapper.text()).toContain("old");
+    expect(wrapper.text()).not.toContain("登记快递签收");
+  });
+
+  it("corrects an unreported waybill and records a carrier signature with the current version", async () => {
+    const shipped = { ...order, status: "SHIPPED", shippedAt: "2025-01-01T00:00:00Z",
+      shippingCompany: "旧公司", shippingTrackingNo: "old", shippingCorrectionAllowed: true };
+    const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+      if (options?.method === "PUT") {
+        const body = JSON.parse(String(options.body));
+        if (path.endsWith("/shipment")) Object.assign(shipped, {
+          shippingCompany: body.company, shippingTrackingNo: body.trackingNo, shippingCorrectionAllowed: false,
+        });
+        shipped.version++;
+      }
+      return { ok: true, status: 200, json: async () => ({ ...orderPage, items: [shipped] }) };
+    });
+    vi.stubGlobal("fetch", fetch);
+    const wrapper = mount(ShopOrdersView, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    await click(wrapper, "更正物流");
+    const fields = wrapper.get('[role="dialog"]').findAll("input");
+    expect(fields[1]!.element.value).toBe("old");
+    await fields[0]!.setValue("顺丰速运");
+    await fields[1]!.setValue("new");
+    await click(wrapper, "保存并重新上报");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("更正物流");
+    await click(wrapper, "登记快递签收");
+    await wrapper.get('input[type="datetime-local"]').setValue("2025-01-03T10:15");
+    await click(wrapper, "保存签收时间");
+    await flushPromises();
+    const writes = fetch.mock.calls.filter(([, opts]) => opts?.method === "PUT")
+      .map(([path, opts]) => [path, JSON.parse(String(opts?.body))]);
+    expect(writes).toEqual([
+      ["/api/v1/admin/orders/order-1/shipment", { version: 1, company: "顺丰速运", trackingNo: "new" }],
+      ["/api/v1/admin/orders/order-1/delivery-signature", { version: 2, signedAt: "2025-01-03T10:15:00+08:00" }],
+    ]);
+  });
+
   it("shows the refund conflict in the shipping dialog and prevents retrying the old version", async () => {
     let latest = { ...order };
     const fetch = vi.fn(async (_path: string, options?: RequestInit) => {
@@ -495,11 +558,17 @@ describe("shop administration", () => {
         fetchMock.mock.calls.some(([, options]) => options?.method === "PUT"),
       ).toBe(false);
       await wrapper.get('input[name="price"]').setValue("2.34");
+      const stock = wrapper.get('#shop-product-form input[type="number"]');
+      await stock.setValue("");
+      await click(wrapper, "保存商品");
+      await flushPromises();
+      expect(wrapper.get('#product-basic [role="alert"]').text()).toBe("请输入有效库存整数");
+      expect(fetchMock.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(false);
+      await stock.setValue("0");
       await wrapper.get("#shop-product-form").trigger("submit");
       await flushPromises();
-      expect(
-        fetchMock.mock.calls.some(([, options]) => options?.method === "PUT"),
-      ).toBe(true);
+      const write = fetchMock.mock.calls.find(([, options]) => options?.method === "PUT");
+      expect(JSON.parse(String(write?.[1]?.body)).stock).toBe(0);
     } finally {
       wrapper.unmount();
     }
@@ -546,6 +615,10 @@ describe("shop administration", () => {
       expect(
         wrapper.get<HTMLInputElement>("#shop-product-form input").element.value,
       ).toBe("保留的商品名称");
+      expect(wrapper.findAll("button").find((b) => b.text() === "读取最新商品信息")?.exists()).toBe(true);
+      await wrapper.get("#shop-product-form").trigger("submit");
+      await flushPromises();
+      expect(fetchMock.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
       const call = fetchMock.mock.calls.find(
         ([, options]) => options?.method === "PUT",
       )!;

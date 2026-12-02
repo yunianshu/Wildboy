@@ -271,12 +271,14 @@ Page({
           items: reset ? items : mergeUnique(this.data.items, items),
           page: p.page,
           hasMore: p.hasMore,
+          loading: false,
+          loadingMore: false,
         });
       }
     } catch (e) {
-      if (epoch.valid(n)) this.setData({ error: message(e) });
-    } finally {
-      if (epoch.valid(n)) this.setData({ loading: false, loadingMore: false });
+      if (epoch.valid(n)) {
+        this.setData({ error: message(e), loading: false, loadingMore: false });
+      }
     }
   },
   retry() {

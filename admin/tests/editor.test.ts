@@ -1076,6 +1076,44 @@ describe("editor workflow", () => {
     expect(fetch.mock.calls.some((c) => c[0].endsWith("/publish"))).toBe(false);
     wrapper.unmount();
   });
+  it("retains the price and early-bird form when a price write fails after saving activity info", async () => {
+    let attempts = 0;
+    let activity = { ...base, priceCents: 1000, registeredCount: 0, earlyBird: null };
+    const fetch = vi.fn(async (path: string, options: RequestInit = {}) => {
+      const body = options.body ? JSON.parse(String(options.body)) : null;
+      if (path.endsWith("/price")) {
+        if (++attempts === 1) {
+          return { ok: false, status: 400, json: async () => ({ message: "请核对报名价格" }) };
+        }
+        activity = { ...activity, priceCents: body.priceCents, earlyBird: body.earlyBird, version: 4 };
+      } else if (options.method === "PUT") {
+        activity = { ...activity, title: body.title, version: 3 };
+      }
+      return { ok: true, status: 200, json: async () => activity };
+    });
+    vi.stubGlobal("fetch", fetch);
+    const { wrapper } = await render("/activities/activity-1/edit");
+    await wrapper.get('input[placeholder="活动名称"]').setValue("保留的活动标题");
+    await wrapper.get('[aria-label="活动报名原价"]').setValue("14.50");
+    await wrapper.get('[aria-label="启用前N名早鸟优惠"]').setValue(true);
+    await wrapper.get('[aria-label="早鸟优惠名额"]').setValue(2);
+    await wrapper.get('[aria-label="早鸟优惠数值"]').setValue("5.50");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toContain("活动资料已保存，报名价格和优惠仍待保存");
+    expect(wrapper.get<HTMLInputElement>('[aria-label="活动报名原价"]').element.value).toBe("14.50");
+    expect(Number(wrapper.get<HTMLInputElement>('[aria-label="早鸟优惠数值"]').element.value)).toBe(5.5);
+    expect(wrapper.get('[aria-current="location"]').text()).toContain("报名与优惠");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    const priceRequests = fetch.mock.calls.filter(([path]) => path.endsWith("/price"));
+    expect(priceRequests).toHaveLength(2);
+    expect(JSON.parse(String(priceRequests[1][1]?.body))).toEqual(
+      JSON.parse(String(priceRequests[0][1]?.body)),
+    );
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+    wrapper.unmount();
+  });
   it("version conflict requires reload and disables overwrite retry", async () => {
     const fetch = vi
       .fn()

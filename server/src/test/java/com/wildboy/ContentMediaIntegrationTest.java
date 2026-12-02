@@ -164,10 +164,61 @@ class ContentMediaIntegrationTest {
       .andExpect(status().isConflict())
       .andExpect(jsonPath("$.code").value("MEDIA_IN_USE"));
 
+  db.update("UPDATE product SET image_url='/assets/equipment.jpg', gallery_urls=ARRAY[?,?] WHERE id=?",
+      "/assets/other.jpg", assetUrl, id);
+  mvc.perform(get("/api/v1/admin/media/" + assetId + "/references").header("Authorization", admin))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.references[0].type").value("PRODUCT"));
+  mvc.perform(delete("/api/v1/admin/media/" + assetId).header("Authorization", admin))
+      .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MEDIA_IN_USE"));
+  assertThat(media.resolve(assetId + ".png")).exists();
+
   // Remove reference -> delete succeeds and removes the file from disk.
-  db.update("UPDATE product SET image_url = '/assets/equipment.jpg' WHERE id = ?", id);
+  db.update("UPDATE product SET gallery_urls = '{}' WHERE id = ?", id);
   mvc.perform(delete("/api/v1/admin/media/" + assetId).header("Authorization", admin))
       .andExpect(status().isNoContent());
   assertThat(Files.exists(media.resolve(assetId + ".png"))).isFalse();
  }
+ @Test void anOrderSnapshotRetainsItsImageAfterTheProductCoverChanges() throws Exception {
+  var owner = auth.user("order-media:" + UUID.randomUUID(),"Buyer","USER");
+  var image = uploadedLibraryImage();
+  String assetId = image.get("id").asText();
+  String url = image.get("url").asText();
+  String order = UUID.randomUUID().toString();
+  db.update("""
+      INSERT INTO shop_order(id,order_no,user_id,total_cents,original_total_cents,status,recipient_name,phone,address)
+      VALUES(?,?,?,100,100,'SHIPPED','测试','13912345678','测试地址')
+      """,order,order.replace("-",""),owner.id());
+  db.update("""
+      INSERT INTO shop_order_item(id,order_id,product_id,product_name,image_url,price_cents,quantity,original_price_cents)
+      VALUES(?,?,?,'测试装备',?,100,1,100)
+      """,UUID.randomUUID().toString(),order,id,url);
+  mvc.perform(get("/api/v1/admin/media/" + assetId + "/references").header("Authorization",admin))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.references[0].type").value("SHOP_ORDER"));
+  mvc.perform(delete("/api/v1/admin/media/" + assetId).header("Authorization",admin))
+      .andExpect(status().isConflict());
+  mvc.perform(get(url)).andExpect(status().isOk());
+ }
+
+ @Test void aStaleProductFormCannotSaveADeletedLibraryImage() throws Exception {
+  var image = uploadedLibraryImage();
+  mvc.perform(delete("/api/v1/admin/media/" + image.get("id").asText()).header("Authorization",admin))
+      .andExpect(status().isNoContent());
+  var product = Map.of("name","测试装备","description","测试说明","imageUrl","/assets/equipment.jpg","status","ON_SALE",
+      "priceCents",100,"stock",3,"version",0,"galleryUrls",List.of(image.get("url").asText()));
+  mvc.perform(put("/api/v1/admin/shop/products/" + id).header("Authorization",admin)
+      .contentType("application/json").content(json.writeValueAsBytes(product)))
+      .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MEDIA_ASSET_MISSING"));
+  assertThat(db.queryForObject("SELECT cardinality(gallery_urls) FROM product WHERE id=?",Integer.class,id)).isZero();
+ }
+
+ private com.fasterxml.jackson.databind.JsonNode uploadedLibraryImage() throws Exception {
+  var out = new ByteArrayOutputStream();
+  ImageIO.write(new BufferedImage(12,8,BufferedImage.TYPE_INT_RGB),"png",out);
+  var response = mvc.perform(post("/api/v1/admin/media").header("Authorization",admin)
+      .contentType("application/json").content(json.writeValueAsBytes(Map.of(
+          "dataBase64",Base64.getEncoder().encodeToString(out.toByteArray()),"category","SHOP","name","测试图片"))))
+      .andExpect(status().isCreated()).andReturn();
+  return json.readTree(response.getResponse().getContentAsByteArray());
+ }
+
 }

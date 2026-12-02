@@ -23,11 +23,21 @@ function response(body: unknown, status = 200) {
 }
 async function openPage(rows: BoardingPointLocation[] = [original], key = "synthetic-test-key") {
   vi.stubEnv("VITE_TENCENT_MAP_PICKER_KEY", key);
+  let settings = { primaryField: "REMARK" };
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_path, options) =>
-      response(options?.body ? JSON.parse(String(options.body)) : rows),
-    ),
+    vi.fn(async (path, options) => {
+      const body = options?.body && JSON.parse(String(options.body));
+      if (String(path).endsWith("/activity-boarding-point-display")) {
+        if (body) settings = body;
+        return response(settings);
+      }
+      if (String(path).includes("/remark?")) {
+        const name = new URL(String(path), "http://localhost").searchParams.get("name");
+        return response({ ...rows.find((row) => row.name === name), ...body });
+      }
+      return response(body || rows);
+    }),
   );
   wrapper = mount(BoardingPointSettingsView, { attachTo: document.body });
   await flushPromises();
@@ -85,6 +95,7 @@ describe("上车点一步选址保存", () => {
     expect(posts()).toHaveLength(0);
     expect(wrapper.get(".picker-selection").text()).toContain(selection.poiname);
     expect(wrapper.get(".picker-selection").text()).toContain(selection.poiaddress);
+    await wrapper.get("input").setValue(" 提前十分钟到 ");
     expect(button("保存").attributes("disabled")).toBeUndefined();
     await button("保存").trigger("click");
     await flushPromises();
@@ -95,11 +106,13 @@ describe("上车点一步选址保存", () => {
       address: selection.poiaddress,
       latitude: selection.latlng.lat,
       longitude: selection.latlng.lng,
+      remark: "提前十分钟到",
     });
     expect(wrapper.find("[role=dialog]").exists()).toBe(false);
     const row = wrapper.findAll(".stop-list li").find((item) => item.text().includes(selection.poiname))!;
     expect(row.get(".stop-name").text()).toBe(selection.poiname);
     expect(row.get(".stop-detail").text()).toBe(selection.poiaddress);
+    expect(row.text()).toContain("提前十分钟到");
     expect(wrapper.get("[role=status]").text()).toBe("上车点已保存");
   });
 
@@ -120,6 +133,39 @@ describe("上车点一步选址保存", () => {
     expect(wrapper.get(".stop-list").text()).not.toContain(original.address);
   });
 
+  it("clears a saved remark without requesting a new map selection", async () => {
+    await openPage([{ ...original, remark: "旧备注" }], "");
+    await button("编辑").trigger("click");
+    expect(wrapper.get("input").element.value).toBe("旧备注");
+    expect(wrapper.find("iframe").exists()).toBe(false);
+    await wrapper.get("input").setValue("  ");
+    await button("保存").trigger("click");
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/admin/activity-boarding-point-locations/remark?name=" + encodeURIComponent(original.name),
+      expect.objectContaining({ method: "PUT", body: JSON.stringify({ remark: "" }) }),
+    );
+    expect(wrapper.get(".stop-name").text()).toBe(original.address);
+    expect(wrapper.get(".stop-list").text()).not.toContain("旧备注");
+  });
+
+  it("loads and explicitly saves the global display order", async () => {
+    await openPage();
+    const select = wrapper.get("select");
+    expect(select.element.value).toBe("REMARK");
+    expect(button("保存显示顺序").attributes("disabled")).toBeDefined();
+    await select.setValue("ADDRESS");
+    expect(button("保存显示顺序").attributes("disabled")).toBeUndefined();
+    await wrapper.get(".display-form").trigger("submit");
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/admin/activity-boarding-point-display",
+      expect.objectContaining({ method: "PUT", body: JSON.stringify({ primaryField: "ADDRESS" }) }),
+    );
+    expect(wrapper.get(".display-settings [role=status]").text()).toBe("小程序显示顺序已保存");
+    expect(button("保存显示顺序").attributes("disabled")).toBeDefined();
+  });
+
   it("shows stored title and address after reload; legacy and unnamed points do not duplicate the address", async () => {
     await openPage([{ ...original, displayName: selection.poiname, address: selection.poiaddress },
       { ...original, name: "legacy" }]);
@@ -136,6 +182,21 @@ describe("上车点一步选址保存", () => {
     expect(JSON.parse(String(posts()[0][1]?.body))).toMatchObject({ displayName: "", address: "另一处详细地址" });
     const unnamed = wrapper.findAll(".stop-list li").find((item) => item.text().includes("另一处详细地址"))!;
     expect(unnamed.find(".stop-detail").exists()).toBe(false);
+  });
+
+  it("leaves the detailed address empty when the map only supplies a place name", async () => {
+    await openPage([]);
+    await button("新增上车点").trigger("click");
+    sendSelection(frame().contentWindow, { data: { ...selection, poiaddress: "" } });
+    await flushPromises();
+    expect(wrapper.get(".picker-selection").text()).toBe(selection.poiname);
+    await button("保存").trigger("click");
+    await flushPromises();
+    expect(JSON.parse(String(posts()[0][1]?.body))).toMatchObject({
+      name: selection.poiname,
+      displayName: selection.poiname,
+      address: "",
+    });
   });
 
   it("discards the old map check on cancellation and only accepts a fresh map selection", async () => {

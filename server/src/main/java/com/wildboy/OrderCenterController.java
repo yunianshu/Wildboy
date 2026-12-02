@@ -58,7 +58,7 @@ public class OrderCenterController {
   public record ConfirmReceiptOutput(String orderId, boolean receiptConfirmed) {}
 
   /**
-   * 确认收货：仅已发货的微信支付装备订单；服务端以微信 get_order 复核 order_state≥3
+   * 确认收货：仅已发货的微信支付装备订单；服务端以微信 get_order 复核 order_state 为 3 或 4
    * 后写入 receipt_confirmed_at。复核未外呼或未通过一律拒绝，不放行本地确认。
    *
    * <p>复核与落库在同一事务内持有订单行锁：复核期间退款/取消无法插队改写状态；
@@ -82,27 +82,15 @@ public class OrderCenterController {
         // A skipped verification is never proof of receipt for a real WeChat transaction.
         throw ApiException.conflict("WECHAT_ORDER_VERIFY_FAILED",
             "微信订单状态暂无法核对，请稍后重试");
-      if (verify.attempted() && verify.errcode() == 0) {
-        int state = WechatOrderCenterService.orderState(verify);
-        if (state < WechatOrderCenterService.ORDER_STATE_CONFIRMED)
-          throw ApiException.conflict(state < 0 ? "WECHAT_ORDER_VERIFY_FAILED" : "RECEIPT_NOT_CONFIRMED_WECHAT",
-              state < 0
-                  ? "微信订单状态核对未通过（无法解析订单状态），请稍后重试"
-                  : "微信订单状态尚未确认收货，请稍后重试");
-      } else if (verify.attempted()) {
+      if (verify.errcode() != 0)
         throw ApiException.conflict("WECHAT_ORDER_VERIFY_FAILED",
             "微信订单状态核对未通过（errcode=" + verify.errcode() + "），请稍后重试");
-      }
-      int updated =
-          db.update(
-              "UPDATE shop_order SET receipt_confirmed_at=CURRENT_TIMESTAMP,"
-                  + "version=version+1,updated_at=CURRENT_TIMESTAMP"
-                  + " WHERE id=? AND status='SHIPPED' AND receipt_confirmed_at IS NULL",
-              id);
-      // 行锁已排除常规竞态；再读一次状态防御触发器等非常规改写，异常时整体回滚。
-      if (updated == 0 || !"SHIPPED".equals(
-          db.queryForObject("SELECT status FROM shop_order WHERE id=?", String.class, id)))
-        throw ApiException.conflict("ORDER_NOT_SHIPPED", "只有已发货订单可以确认收货");
+      int state = WechatOrderCenterService.orderState(verify);
+      if (state < 0)
+        throw ApiException.conflict("WECHAT_ORDER_VERIFY_FAILED", "微信订单状态核对未通过（无法解析订单状态），请稍后重试");
+      if (!WechatOrderCenterService.isReceiptConfirmed(state))
+        throw ApiException.conflict("RECEIPT_NOT_CONFIRMED_WECHAT", "微信订单状态尚未确认收货，请稍后重试");
+      shop.recordVerifiedReceipt(order.id());
       return new ConfirmReceiptOutput(order.id(), true);
     });
   }

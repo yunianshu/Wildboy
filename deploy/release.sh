@@ -55,7 +55,7 @@ if [ "$DRY_RUN" = "1" ]; then
   echo "           scp deploy/deploy-steps.sh -> /root/deploy-steps.sh"
   echo "==> 5/6 [dry-run] 上传 JAR、重建 API 容器并检查健康"
   echo "           服务器 nohup sh /root/deploy-steps.sh，轮询日志至 deploy complete"
-  echo "==> 6/6 [dry-run] 公网烟雾检查 www.wildboy.com.cn + api.wildboy.com.cn"
+  echo "==> 6/6 [dry-run] 公网烟雾检查 www.wildboy.com.cn + api.wildboy.com.cn，含 7 MiB 视频入口"
   exit 0
 fi
 
@@ -117,5 +117,7 @@ admin_code=$(curl -s -o /dev/null -w '%{http_code}' https://www.wildboy.com.cn/)
 [ "$admin_code" = "200" ] && echo "    www.wildboy.com.cn: 200" || { echo "ERROR: www.wildboy.com.cn -> $admin_code" >&2; exit 1; }
 api_code=$(curl -s -o /dev/null -w '%{http_code}' "https://api.wildboy.com.cn/api/v1/activities?page=0&size=1")
 [ "$api_code" = "200" ] && echo "    api.wildboy.com.cn 公开接口: 200" || { echo "ERROR: api.wildboy.com.cn -> $api_code" >&2; exit 1; }
+
+sh deploy/verify-video-ingress.sh https://www.wildboy.com.cn https://api.wildboy.com.cn
 
 echo "发布完成：$head_short 已上线。回退方法见 deploy/RELEASE.md。"
