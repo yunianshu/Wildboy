@@ -34,11 +34,12 @@ function bar() {
   source('custom-tab-bar/index.ts');
   const definition = componentDefinition;
   const component = { ...definition.methods, data: structuredClone(definition.data), setData(update) {
+    this.updates.push(update);
     Object.assign(this.data, update);
-  } };
+  }, updates: [] };
   component.attached = () => definition.lifetimes.attached.call(component);
   component.show = () => definition.pageLifetimes.show.call(component);
-  component.hide = () => definition.pageLifetimes.hide.call(component);
+  component.hide = () => definition.pageLifetimes.hide?.call(component);
   return component;
 }
 function page(route, component = bar()) {
@@ -130,7 +131,7 @@ test('each independent component initializes and resynchronizes from the actual 
   assert.equal(calls.length, 0);
 });
 
-test('cached tabs re-enter the selected state when shown again without starting a new navigation', () => {
+test('cached tabs retain selection during handoff and only replay once on return', () => {
   const home = page('pages/home/index'), shop = page('pages/shop/index');
   activate(home);
   home.component.attached();
@@ -140,7 +141,8 @@ test('cached tabs re-enter the selected state when shown again without starting 
   assert.equal(home.component.data.replayAlt, firstHomeCycle);
   assert.equal(home.component.data.selected, home.route);
   home.component.hide();
-  assert.equal(home.component.data.selected, '');
+  assert.equal(home.component.data.selected, home.route);
+  assert.equal(home.component.updates.length, 1);
   activate(shop);
   shop.component.attached();
   assert.equal(shop.component.data.selected, shop.route);
@@ -152,7 +154,8 @@ test('cached tabs re-enter the selected state when shown again without starting 
   assert.notEqual(home.component.data.replayAlt, firstHomeCycle);
   home.component.show();
   assert.notEqual(home.component.data.replayAlt, firstHomeCycle);
-  assert.equal(shop.component.data.selected, '');
+  assert.equal(shop.component.data.selected, shop.route);
+  assert.equal(home.component.updates.length, 2);
   assert.deepEqual(calls.map(call => call.url), ['/pages/shop/index', '/pages/home/index']);
 });
 
@@ -255,54 +258,40 @@ test('component attachment recovers selection before getTabBar is available; non
   assert.equal(calls.length, 0);
 });
 
-test('tap arrivals animate from the correct side, independently of the native callback order', () => {
+test('native Tab switches, revisits and failed switches never fade the whole page', () => {
   const { enterPage } = source('utils/page-motion.ts');
-  const home = page('pages/home/index'), activities = page('pages/activities/index');
-  activate(home);
-  enterPage(home);
-  assert.equal(home.data.pageMotionClass, 'motion-enter-a');
-
+  const tabs = source('utils/tab-bar.ts').TAB_ITEMS.map(item => page(item.pagePath));
+  for (const tab of tabs) {
+    activate(tab); enterPage(tab); enterPage(tab);
+    assert.equal(tab.data.pageMotionClass, undefined);
+  }
+  const [home, activities] = tabs;
+  activate(home); home.component.selectTab(event(activities.route)); calls[0].fail();
+  enterPage(home); assert.equal(home.data.pageMotionClass, undefined);
   home.component.selectTab(event(activities.route));
-  calls[0].success();
-  activate(activities);
-  activities.component.show();
-  enterPage(activities);
-  const firstArrival = activities.data.pageMotionClass;
-  assert.match(firstArrival, /motion-tab-from-right/);
-
-  activities.component.selectTab(event(home.route));
-  activate(home);
-  home.component.show();
-  enterPage(home);
-  calls[1].success();
-  assert.match(home.data.pageMotionClass, /motion-tab-from-left/);
-
-  home.component.selectTab(event(activities.route));
-  activate(activities);
-  enterPage(activities);
-  assert.match(activities.data.pageMotionClass, /motion-tab-from-right/);
-  assert.notEqual(activities.data.pageMotionClass, firstArrival);
-  enterPage(activities);
-  assert.match(activities.data.pageMotionClass, /^motion-enter-/);
+  activate(activities); enterPage(activities); calls[1].success();
+  assert.equal(activities.data.pageMotionClass, undefined);
+  const detail = page('pages/detail/index');
+  enterPage(detail); assert.equal(detail.data.pageMotionClass, 'motion-enter-a');
+  enterPage(detail); assert.equal(detail.data.pageMotionClass, 'motion-enter-b');
 });
 
-test('a failed or interrupted native switch cannot animate a later unrelated arrival', () => {
-  const { enterPage } = source('utils/page-motion.ts');
-  const home = page('pages/home/index'), activities = page('pages/activities/index');
-  activate(home); home.component.selectTab(event(activities.route)); calls[0].fail();
-  activate(activities); enterPage(activities);
-  assert.match(activities.data.pageMotionClass, /^motion-enter-/);
-  activate(home); home.component.selectTab(event(activities.route));
-  enterPage(page('pages/detail/index'));
-  activate(activities); enterPage(activities);
-  assert.match(activities.data.pageMotionClass, /^motion-enter-/);
+test('the Tab surface and native fallback share the opaque page background', () => {
+  const root = path.resolve(__dirname, '../src');
+  const app = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'));
+  const css = fs.readFileSync(path.join(root, 'styles/motion.wxss'), 'utf8');
+  const bar = fs.readFileSync(path.join(root, 'custom-tab-bar/index.wxss'), 'utf8');
+  assert.equal(app.tabBar.backgroundColor, app.window.backgroundColor);
+  assert.match(css, /\.tab-page-viewport\s*\{[^}]*background:\s*#F6F8F3/);
+  assert.match(bar, /\.tab-bar\s*\{[^}]*background:\s*#F6F8F3/);
+  assert.doesNotMatch(css, /motion-tab-|wildboy-tab-enter/);
 });
 
 const point = (clientX, clientY, identifier = 1) => ({ identifier, clientX, clientY });
 const touch = (p, type, touches, changedTouches = touches) =>
   p[type]({ touches, changedTouches });
 
-test('page swipes enter the adjacent Tab in either direction and stop at the ends', () => {
+test('page swipes switch adjacent Tabs without a whole-page fade and stop at the ends', () => {
   const { enterPage } = source('utils/page-motion.ts');
   const { tabSwipeHandlers } = source('utils/tab-swipe.ts');
   const tabs = source('utils/tab-bar.ts').TAB_ITEMS.map(item =>
@@ -318,7 +307,7 @@ test('page swipes enter the adjacent Tab in either direction and stop at the end
   swipe(home, 250, 100);
   assert.equal(calls[0].url, '/pages/activities/index');
   activate(activities); enterPage(activities); activities.component.show();
-  assert.match(activities.data.pageMotionClass, /motion-tab-from-right/);
+  assert.equal(activities.data.pageMotionClass, undefined);
   swipe(activities, 245, 110);
   assert.equal(calls[1].url, '/pages/shop/index');
   activate(shop); enterPage(shop); shop.component.show();
@@ -330,7 +319,7 @@ test('page swipes enter the adjacent Tab in either direction and stop at the end
   swipe(mine, 80, 240);
   assert.equal(calls[3].url, '/pages/shop/index');
   activate(shop); enterPage(shop);
-  assert.match(shop.data.pageMotionClass, /motion-tab-from-left/);
+  assert.equal(shop.data.pageMotionClass, undefined);
 });
 
 test('vertical, diagonal, short, interrupted and control gestures leave the active page in place', () => {

@@ -1,4 +1,4 @@
-import { takeTabDirection } from "./tab-bar";
+import { isTabRoute } from "./tab-bar";
 
 type MotionPage = {
   route?: string;
@@ -7,20 +7,14 @@ type MotionPage = {
 
 const entrances = new WeakMap<MotionPage, boolean>();
 
-/** One visible-state arrival for push, back and repeated native Tab changes. */
+/** Animate detail pages only; native Tabs already own the page transition. */
 export function enterPage(page: MotionPage): void {
+  if (isTabRoute(page.route)) return;
   const alternate = !entrances.get(page);
   entrances.set(page, alternate);
   const cycle = alternate ? "a" : "b";
-  const direction = takeTabDirection(page.route);
   try {
-    // Distinct animation names restart on every show without a hidden frame,
-    // layout reflow, timers, navigation wrappers or delayed business handlers.
-    page.setData({
-      pageMotionClass: direction
-        ? `motion-tab-from-${direction} motion-tab-${cycle}`
-        : `motion-enter-${cycle}`,
-    });
+    page.setData({ pageMotionClass: "motion-enter-" + cycle });
   } catch (_) {
     // Motion is optional: the default WXSS keeps the page fully visible.
   }

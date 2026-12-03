@@ -12,8 +12,7 @@ Component({
   },
   pageLifetimes: {
     show() { this.syncSelection(); },
-    // Each tab retains its own bar. Clear the hidden state so the next selection animates.
-    hide() { this.setData({ selected: "" }); },
+    // Cached native bars keep their selection during the handoff. Replay is keyed by visit.
   },
   methods: {
     syncSelection() {
