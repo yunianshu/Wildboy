@@ -6,13 +6,12 @@
     <block wx:for="{{modules}}" wx:for-item="mod" wx:key="id">
       <view wx:if="{{mod.enabled && mod.id === 'HERO'}}" class="hero" bindtap="tapHero">
         <image class="hero-image" src="{{hero.imageUrl}}" mode="aspectFill" />
-        <view class="hero-shade" />
-        <view class="hero-copy">
+        <view wx:if="{{hero.kicker || hero.title || hero.subtitle}}" class="hero-copy">
           <text wx:if="{{hero.kicker}}" class="hero-kicker">{{hero.kicker}}</text>
           <view wx:if="{{hero.title}}" class="hero-title">{{hero.title}}</view>
           <view wx:if="{{hero.subtitle}}" class="hero-sub">{{hero.subtitle}}</view>
         </view>
-        <view class="brand" style="top:{{topInset}}px">
+        <view wx:if="{{hero.brandName || hero.brandCaption}}" class="brand" style="top:{{topInset}}px">
           <text wx:if="{{hero.brandName}}" class="brand-name">{{hero.brandName}}</text>
           <text wx:if="{{hero.brandCaption}}" class="brand-caption">{{hero.brandCaption}}</text>
         </view>
@@ -131,15 +130,14 @@
             <swiper-item wx:for="{{galleryConfig.slides}}" wx:key="id">
               <view class="scenery-slide" data-slide-index="{{index}}" bindtap="openGalleryItem">
                 <image wx:if="{{item.imageUrl}}" class="scenery-image" src="{{item.imageUrl}}" mode="aspectFill" lazy-load />
-                <view class="scenery-shade" />
                 <view wx:if="{{item.mediaType === 'VIDEO'}}" class="scenery-badge scenery-badge-video">短视频</view>
                 <view wx:elif="{{item.mediaType === 'ARTICLE'}}" class="scenery-badge scenery-badge-article">文章</view>
                 <view wx:if="{{item.mediaType === 'VIDEO'}}" class="scenery-play" aria-hidden="{{true}}">
                   <view class="scenery-play-triangle" />
                 </view>
-                <view class="scenery-copy">
-                  <view class="scenery-title">{{item.title}}</view>
-                  <view class="scenery-sub">{{item.subtitle}}</view>
+                <view wx:if="{{item.title || item.subtitle}}" class="scenery-copy">
+                  <view wx:if="{{item.title}}" class="scenery-title">{{item.title}}</view>
+                  <view wx:if="{{item.subtitle}}" class="scenery-sub">{{item.subtitle}}</view>
                 </view>
               </view>
             </swiper-item>
@@ -148,10 +146,9 @@
             <swiper-item wx:for="{{articles.length ? articles : banners}}" wx:key="id">
               <view class="scenery-slide" data-id="{{articles.length ? item.id : item.activityId}}" data-article="{{articles.length > 0}}" bindtap="openGalleryItem">
                 <image class="scenery-image" src="{{articles.length ? item.coverUrl : item.imageUrl}}" mode="aspectFill" lazy-load />
-                <view class="scenery-shade" />
-                <view class="scenery-copy">
-                  <view class="scenery-title">{{item.title}}</view>
-                  <view class="scenery-sub">{{articles.length ? item.summary : item.subtitle}}</view>
+                <view wx:if="{{item.title || (articles.length ? item.summary : item.subtitle)}}" class="scenery-copy">
+                  <view wx:if="{{item.title}}" class="scenery-title">{{item.title}}</view>
+                  <view wx:if="{{articles.length ? item.summary : item.subtitle}}" class="scenery-sub">{{articles.length ? item.summary : item.subtitle}}</view>
                 </view>
               </view>
             </swiper-item>

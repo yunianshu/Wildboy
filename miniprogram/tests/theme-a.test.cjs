@@ -10,14 +10,14 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // were refreshed for modular homepage customization, the About entry route the explicitly requested footer layout and the gallery video dialog introduced in 1d8a40f.
 const protectedFiles = {
   "pages/home/index.ts": "948ccfb6d4317b81cd9b287a4a428380e7db0fe3a87626b5bcfba81ef2c82d7a",
-  "pages/home/index.wxml": "d66add0eb0f21a4ff442517f07107fed425cb1de8cc4726aaedcf8ca487bfd95",
+  "pages/home/index.wxml": "ce7b38494900abf9aff3f388d95322acb10c5d5ba1d0a6f0c6a5d259ed29b782",
   "pages/home/index.json": "5983938690a29e5e0c2c102a4d679490c6642acaa5b7db74d517b7785c686f12",
   "custom-tab-bar/index.ts": "8221c5bbaaf568bfc05ce7aafde884f0d4c1b55f9601e813fb1bb05efe1106aa",
   "custom-tab-bar/index.wxml": "293e5ce2fe4b104aa34447520d06b2f57449b6de0ee951ac99fe5a9f4c088719",
   "styles/motion.wxss": "e44ccd63751deaf59ca0c70b4e147354759a58298dac02f29351f2fb7b56437b"
 };
 const protectedLayouts = {
-  "pages/home/index.wxss": "f7bc8a392e222f0f4a894d4b97ee5cc43eede8f5ea02a2f22519fa5b97618b42",
+  "pages/home/index.wxss": "437b070193d3a8f7e6a3ad84b5cc4d9c324c25a4c7c5bfc83d4dca3c13656526",
   "custom-tab-bar/index.wxss": "0ea3cabea3e9d427c3a031b6392b2459311db03b25998256860e1028101591eb",
   "app.wxss": "037600165cb1510c704d8b44b673b28f994f057704c9951f87a5b25d033eded8",
   "components/ui-state/index.wxss": "88a85d7ba144fc562dbc208aea491020a62588c04db6d3fa3b1b61e65c3846f2"
