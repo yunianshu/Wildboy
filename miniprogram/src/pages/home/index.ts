@@ -56,6 +56,7 @@ Page({
     devMode: false,
     topInset: 48,
     modules: defaultHomeModules,
+    layoutState: "loading" as "loading" | "configured" | "fallback",
     hero: defaultHeroView,
     heroIndex: 0,
     heroHeightRpx: DEFAULT_HERO_HEIGHT_RPX,
@@ -106,7 +107,6 @@ Page({
     this._shown = true;
   },
   _shown: false,
-  _layoutManaged: false,
   _popupSizeRequest: 0,
   _popupDisposed: false,
   onHide() {
@@ -143,7 +143,7 @@ Page({
     const n = layoutEpoch.next();
     await this.loadLayout(n);
     if (!layoutEpoch.valid(n)) return;
-    if (this._layoutManaged) {
+    if (this.data.layoutState === "configured") {
       if (this.data.galleryConfig.mode === "AUTO_ARTICLES") {
         await this.loadEquipment(true);
       }
@@ -175,19 +175,21 @@ Page({
           }))
         : [];
       const heroUrls = normalized.hero.imageUrls;
-      const previousHeroUrl = this.data.hero.imageUrls[this.data.heroIndex];
-      const heroIndex = Math.max(0, heroUrls.indexOf(previousHeroUrl));
+      // Preserve the selected slide on refresh. Only a published layout has a selected slide.
+      const heroIndex = this.data.layoutState === "configured"
+        ? Math.max(0, heroUrls.indexOf(this.data.hero.imageUrls[this.data.heroIndex]))
+        : 0;
       if (this._heroHeights) {
         for (const url of this._heroHeights.keys()) {
           if (!heroUrls.includes(url)) this._heroHeights.delete(url);
         }
       }
-      this._layoutManaged = true;
       epoch.invalidate();
       equipmentEpoch.invalidate();
       shortcutEpoch.invalidate();
       tapEpoch.invalidate();
       this.setData({
+        layoutState: "configured",
         modules: normalized.modules,
         hero: normalized.hero,
         heroIndex,
@@ -213,6 +215,10 @@ Page({
       });
     } catch {
       // Keep the last valid layout, or use the legacy sections on a first load.
+    } finally {
+      if (layoutEpoch.valid(n) && this.data.layoutState === "loading") {
+        this.setData({ layoutState: "fallback" });
+      }
     }
   },
   async loadActivities() {
@@ -267,7 +273,7 @@ Page({
     }
   },
   retryEquipment() {
-    return this._layoutManaged ? this.loadHomeSections() : this.loadEquipment();
+    return this.data.layoutState === "configured" ? this.loadHomeSections() : this.loadEquipment();
   },
   async loadArticles() {
     const n = articleEpoch.next();
@@ -325,15 +331,25 @@ Page({
   },
   onHeroImageLoad(event: WechatMiniprogram.CustomEvent<{ width: number; height: number }>) {
     const url = event.currentTarget.dataset.url;
-    if (typeof url !== "string" || !this.data.hero.imageUrls.includes(url)) return;
+    if (
+      this.data.layoutState === "loading" ||
+      typeof url !== "string" ||
+      !this.data.hero.imageUrls.includes(url)
+    ) return;
     const { width, height } = event.detail;
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
     const rpx = Math.max(1, Math.round(750 * height / width));
     if (!Number.isSafeInteger(rpx)) return;
     const heights = this._heroHeights || (this._heroHeights = new Map());
     heights.set(url, rpx);
-    if (this.data.hero.imageUrls[this.data.heroIndex] === url && this.data.heroHeightRpx !== rpx)
+    // A legacy fallback stays compact. Keep its ratio in case a later layout selects the same URL.
+    if (
+      this.data.layoutState === "configured" &&
+      this.data.hero.imageUrls[this.data.heroIndex] === url &&
+      this.data.heroHeightRpx !== rpx
+    ) {
       this.setData({ heroHeightRpx: rpx });
+    }
   },
   onHeroSlideChange(event: WechatMiniprogram.CustomEvent<{ current: number }>) {
     const heroIndex = event.detail.current;
@@ -342,12 +358,12 @@ Page({
     this.setData({ heroIndex, heroHeightRpx: this._heroHeights?.get(url) || DEFAULT_HERO_HEIGHT_RPX });
   },
   tapHero() {
-    if (this.data.hero.action && this.data.hero.action.type !== "NONE") {
+    if (this.data.layoutState !== "loading" && this.data.hero.action && this.data.hero.action.type !== "NONE") {
       void this.dispatchAction(this.data.hero.action);
     }
   },
   retry() {
-    return this._layoutManaged ? this.loadHomeSections() : this.loadActivities();
+    return this.data.layoutState === "configured" ? this.loadHomeSections() : this.loadActivities();
   },
   openActivity(e: WechatMiniprogram.TouchEvent) {
     const id = safeId(e.currentTarget.dataset.id);
@@ -374,7 +390,7 @@ Page({
     }
   },
   retryShortcuts() {
-    return this._layoutManaged ? this.loadHomeSections() : this.loadShortcuts();
+    return this.data.layoutState === "configured" ? this.loadHomeSections() : this.loadShortcuts();
   },
   showPopupDialog(title: string, text: string, images: HomeQrImage[]) {
     const firstUrl = images[0]?.url || "";
