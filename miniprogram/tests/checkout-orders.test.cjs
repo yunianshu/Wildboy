@@ -749,8 +749,9 @@ test("product gallery preview, required choices and checkout preserve size/color
   assert.equal(shop.pendingCheckoutRequestId("user-1", "product-1", 1), existing);
 });
 
-test("changing checkout quantity only refreshes the relevant quote, preserving the address and agreement state", async () => {
+test("changing quantity before a first quote loads only the relevant quote", async () => {
   const p = checkout();
+  p.setData({ quote: null, quoteSession: -1 });
   const unchanged = { address: p.data.address, legalUpdateRequired: p.data.legalUpdateRequired, product: p.data.product, selectedAddressId: p.data.selectedAddressId };
   const updates = [];
   p.setData = (data) => { updates.push(Object.keys(data)); Object.assign(p.data, data); };
@@ -776,8 +777,9 @@ test("changing checkout quantity only refreshes the relevant quote, preserving t
   assert.equal(updates.flat().some(k => ["address","selectedAddressId","addressLoading","legalUpdateRequired","product","loading","recoveringOrder"].includes(k)), false);
 });
 
-test("rapid quantity changes ignore late quotes and retry only the latest failed quote", async () => {
+test("rapid quantity changes without a valid unit quote ignore late replies and allow retry", async () => {
   const p = checkout(), pending = [];
+  p.setData({ quote: null, quoteSession: -1 });
   api.request = path => new Promise((resolve,reject) => pending.push({path,resolve,reject}));
   const step = delta => p.changeQuantity({ currentTarget: { dataset: { delta } } });
   step(1); step(1); step(1); // stock boundary prevents a fourth unit
@@ -802,4 +804,38 @@ test("one checkout action routes only to submit or continue pending payment", ()
   p.setData({ order: baseOrder }); p.checkoutPrimaryAction();
   p.setData({ order: { ...baseOrder, status: "PAID" } }); p.checkoutPrimaryAction();
   assert.deepEqual(actions, ["submit", "continue"]);
+});
+
+test("a valid unit quote updates quantity and discounted total together without a request or disabled interval", async () => {
+  const p = checkout(), changes = [];
+  p.setData({ quote: { ...standardQuote, totalCents: 799, pricing: { ...standardQuote.pricing, priceCents: 799, tierName: "银卡" } } });
+  p.setData = patch => { changes.push(patch); Object.assign(p.data,patch); };
+  const step = delta => p.changeQuantity({currentTarget:{dataset:{delta}}});
+  step(1); step(1); step(-1);
+  assert.deepEqual(changes.map(u=>[u.quantity,u.totalText,u.originalTotalText]), [[2,"¥15.98","¥24.00"],[3,"¥23.97","¥36.00"],[2,"¥15.98","¥24.00"]]);
+  assert.ok(changes.every(u=>u.quote && !u.quoteLoading));
+  assert.equal(p.data.quoteLoading,false); assert.deepEqual(requests,[]);
+  assert.equal(p.data.selectedAddressId,savedAddress.id);
+  const normal=api.request;
+  api.request=async(path,method,data)=>{
+    if(path==="/orders"&&method==="POST"){
+      requests.push({path,method,data});
+      throw new api.ApiError("价格变了",409,"PRICE_CHANGED");
+    }
+    if(path==="/shop/products/product-1/quote?quantity=2") return { ...standardQuote,quantity:2,originalTotalCents:2400,totalCents:1800,pricing:{...standardQuote.pricing,priceCents:900} };
+    return normal(path,method,data);
+  };
+  await p.submit();
+  const sent=requests.find(x=>x.path==="/orders");
+  assert.equal(sent.data.expectedTotalCents,1598); assert.equal(sent.data.items[0].quantity,2);
+  assert.equal(p.data.totalText,"¥18.00"); assert.match(p.data.error,/再次提交/);
+  assert.equal(p.data.order,null); assert.ok(!requests.some(x=>x.path.endsWith("/pay")));
+});
+
+test("local quantity math preserves free prices and rejects totals beyond the order cap", () => {
+  const p=checkout(), step=()=>p.changeQuantity({currentTarget:{dataset:{delta:1}}});
+  p.setData({quote:{...standardQuote,totalCents:0,pricing:{...standardQuote.pricing,priceCents:0}}});
+  step(); assert.equal(p.data.totalText,"¥0.00"); assert.equal(p.data.quote.quantity,2);
+  p.setData({quantity:1,quote:{...standardQuote,totalCents:60000000,originalTotalCents:60000000,pricing:{...standardQuote.pricing,priceCents:60000000,originalPriceCents:60000000}}});
+  step(); assert.equal(p.data.quantity,1); assert.match(p.data.error,/超出范围/); assert.deepEqual(requests,[]);
 });

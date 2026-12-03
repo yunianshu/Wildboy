@@ -160,6 +160,7 @@ test("checkout uses a compact quantity stepper and a reserved safe-area payment 
   assert.match(action, /bindtap="checkoutPrimaryAction"/);
   assert.match(action, /hover-class="none"/);
   assert.doesNotMatch(action, /loading=/);
+  assert.doesNotMatch(markup, /核[价算]中/);
   assert.equal((markup.match(/class="checkout-bottom"/g) || []).length, 1);
   assert.doesNotMatch(markup, /bindtap="payExisting"/, "no replacement payment button");
   assert.match(styles, /\.checkout-page\.page-motion\s*\{\s*animation:\s*none/);

@@ -193,7 +193,25 @@ Page({
     if (!product || ![1, -1].includes(delta) || busy || recoveringOrder || recoveryError || order || this._loading) return;
     const next = Math.min(99, product.stock, Math.max(1, quantity + delta));
     if (next < 1 || next === quantity) return;
-    // Quantity only invalidates its quote. Leave the address, consent and order recovery alone.
+    const { quote, id, quoteSession, quoteLoading } = this.data;
+    if (quote && !quoteLoading && hasSession() && isSessionCurrent(quoteSession)
+        && validShopQuote(quote, id, quantity)) {
+      // The shop API prices per unit. Reuse the current account's validated unit
+      // prices here; order creation still compares the full displayed total.
+      const totalCents = quote.pricing.priceCents * next;
+      const originalTotalCents = quote.pricing.originalPriceCents * next;
+      if (originalTotalCents > 100_000_000 || totalCents > 100_000_000) {
+        this.setData({ error: "订单金额超出范围，请减少购买数量" });
+        return;
+      }
+      this.setData({
+        quantity: next,
+        quote: { ...quote, quantity: next, totalCents, originalTotalCents },
+        totalText: money(totalCents), originalTotalText: money(originalTotalCents), error: "",
+      });
+      return;
+    }
+    // No valid quote yet (first visit, retry, or account change): fetch one.
     void this.refreshQuote(next);
   },
   async resumeCheckout() {

@@ -73,7 +73,7 @@
   <view wx:if="{{!loading && (order ? order.status === 'PENDING_PAYMENT' : product)}}" class="checkout-bottom">
     <view class="checkout-total" aria-role="status" aria-busy="{{quoteLoading}}">
       <text class="checkout-total-label">应付金额</text>
-      <text class="checkout-total-value">{{order ? orderTotalText : (quoteLoading ? '核价中…' : (quote ? totalText : '—'))}}</text>
+      <text class="checkout-total-value">{{order ? orderTotalText : (quote ? totalText : '—')}}</text>
       <text class="checkout-discount">{{order ? (order.originalTotalCents > order.totalCents ? '优惠前 ' + orderOriginalTotalText : '') : (quote && quote.originalTotalCents > quote.totalCents ? '优惠前 ' + originalTotalText : '')}}</text>
     </view>
     <button class="primary checkout-submit" hover-class="none" aria-busy="{{busy}}" disabled="{{busy || (!order && (recoveringOrder || !!recoveryError || !quote || quoteLoading || legalUpdateRequired || addressLoading || addressError))}}" bindtap="checkoutPrimaryAction">{{order ? (busy ? '支付处理中…' : '继续支付') : (busy ? '提交中…' : (quote && quote.totalCents === 0 ? '提交订单' : '提交并支付'))}}</button>
