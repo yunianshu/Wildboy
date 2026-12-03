@@ -145,12 +145,16 @@ test("the product cover has one accessible native share icon beside the image pr
   assert.match(styles, /@import "\.\.\/\.\.\/styles\/cover-share\.wxss"/);
 });
 
-test("checkout quantity controls have a compact three-column layout", () => {
+test("checkout uses a compact quantity stepper and a reserved safe-area payment bar", () => {
   const styles = fs.readFileSync(path.join(root, "pages/checkout/index.wxss"), "utf8");
-  assert.match(styles, /\.order-product-info \.action-row\s*\{[^}]*display:\s*grid/);
-  assert.match(styles, /\.order-product-info \.action-row\s*\{[^}]*grid-template-columns:\s*44px minmax\(0,1fr\) 44px/);
-  assert.match(styles, /\.order-product-info \.action-row \.secondary\s*\{[^}]*min-height:\s*44px/);
-  assert.match(styles, /\.order-product-info \.action-row text\s*\{[^}]*white-space:\s*nowrap/);
+  const markup = fs.readFileSync(path.join(root, "pages/checkout/index.wxml"), "utf8");
+  assert.match(styles, /\.checkout-stepper\s*\{[^}]*grid-template-columns:\s*44px 32px 44px/);
+  assert.match(styles, /button\.checkout-step\s*\{[^}]*min-height:\s*44px/);
+  assert.match(styles, /\.checkout-bottom\s*\{[^}]*position: fixed;[^}]*env\(safe-area-inset-bottom\)/);
+  assert.match(styles, /\.checkout-content\s*\{[^}]*padding-bottom:[^;]*env\(safe-area-inset-bottom\)/);
+  assert.doesNotMatch(markup, /<view class="title">确认订单<\/view>/);
+  assert.match(markup, /class="shipping-card"[\s\S]*class="checkout-stepper"[\s\S]*class="checkout-bottom"/);
+  assert.match(markup, /bindtap="retryQuote"/);
 });
 
 test("shared controls keep block actions and quiet text actions distinct", () => {

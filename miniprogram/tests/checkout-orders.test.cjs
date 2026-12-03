@@ -754,3 +754,48 @@ test("product gallery preview, required choices and checkout preserve size/color
   assert.deepEqual(sent.data.items, [{ productId: "product-1", quantity: 1, size: "XL", color: "沙色 & 蓝" }]);
   assert.equal(shop.pendingCheckoutRequestId("user-1", "product-1", 1), existing);
 });
+
+test("changing checkout quantity only refreshes the relevant quote, preserving address and consent", async () => {
+  const p = checkout();
+  const unchanged = { address: p.data.address, legal: p.data.legal, product: p.data.product, selectedAddressId: p.data.selectedAddressId };
+  const updates = [];
+  p.setData = (data) => { updates.push(Object.keys(data)); Object.assign(p.data, data); };
+  let finish;
+  api.getCurrentUser = async () => { throw new Error("must not enter order recovery"); };
+  api.request = (path) => { requests.push(path); return new Promise(resolve => { finish = resolve; }); };
+  p.changeQuantity({ currentTarget: { dataset: { delta: 1 } } });
+  assert.deepEqual(requests, ["/shop/products/product-1/quote?quantity=2"]);
+  assert.equal(p.data.quantity, 2);
+  assert.equal(p.data.quote, null);
+  assert.equal(p.data.quoteLoading, true);
+  assert.equal(p.data.loading, false);
+  assert.equal(p.data.addressLoading, false);
+  assert.equal(p.data.recoveringOrder, false);
+  await p.submit();
+  assert.equal(requests.length, 1, "quote in flight cannot be used to submit");
+  finish({ ...standardQuote, quantity: 2, originalTotalCents: 2400, totalCents: 2400 });
+  await flush();
+  assert.equal(p.data.totalText, shop.money(2400));
+  assert.equal(p.data.quoteLoading, false);
+  assert.equal(p.data.consent, true);
+  for (const [k,v] of Object.entries(unchanged)) assert.equal(p.data[k], v,k);
+  assert.equal(updates.flat().some(k => ["address","selectedAddressId","addressLoading","legal","consent","product","loading","recoveringOrder"].includes(k)), false);
+});
+
+test("rapid quantity changes ignore late quotes and retry only the latest failed quote", async () => {
+  const p = checkout(), pending = [];
+  api.request = path => new Promise((resolve,reject) => pending.push({path,resolve,reject}));
+  const step = delta => p.changeQuantity({ currentTarget: { dataset: { delta } } });
+  step(1); step(1); step(1); // stock boundary prevents a fourth unit
+  assert.deepEqual(pending.map(x=>x.path), ["/shop/products/product-1/quote?quantity=2","/shop/products/product-1/quote?quantity=3"]);
+  pending[1].reject(new Error("报价暂不可用")); await flush();
+  pending[0].resolve({ ...standardQuote, quantity:2, originalTotalCents:2400,totalCents:2400 }); await flush();
+  assert.equal(p.data.quantity, 3); assert.equal(p.data.quote, null);
+  assert.match(p.data.quoteError, /报价暂不可用/);
+  p.retryQuote();
+  assert.equal(pending[2].path, "/shop/products/product-1/quote?quantity=3");
+  pending[2].resolve({ ...standardQuote, quantity:3, originalTotalCents:3600,totalCents:3600 }); await flush();
+  assert.equal(p.data.quote.quantity, 3); assert.equal(p.data.quoteError, "");
+  p.setData({ recoveryError: "原订单待核对" }); step(-1);
+  assert.equal(pending.length, 3, "do not bypass unresolved order recovery");
+});

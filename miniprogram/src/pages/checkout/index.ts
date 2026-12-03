@@ -207,12 +207,11 @@ Page({
   changeQuantity(event: WechatMiniprogram.TouchEvent) {
     const { product, quantity, busy, recoveringOrder, recoveryError, order } = this.data;
     const delta = Number(event.currentTarget.dataset.delta);
-    if (!product || ![1, -1].includes(delta) || busy || recoveringOrder || recoveryError || order) return;
+    if (!product || ![1, -1].includes(delta) || busy || recoveringOrder || recoveryError || order || this._loading) return;
     const next = Math.min(99, product.stock, Math.max(1, quantity + delta));
     if (next < 1 || next === quantity) return;
-    epoch.invalidate();
-    this.setData({ quantity: next, error: "", quote: null, quoteSession: -1, totalText: "" });
-    void this.resumeCheckout();
+    // Quantity only invalidates its quote. Leave the address, consent and order recovery alone.
+    void this.refreshQuote(next);
   },
   async resumeCheckout() {
     if (!this.data.id || this.data.order || this.data.busy || this._loading || this.data.recoveringOrder) return;
@@ -232,26 +231,34 @@ Page({
       if (epoch.valid(n)) this.setData({ recoveringOrder: false });
     }
   },
-  async refreshQuote() {
+  retryQuote() {
+    if (!this.data.busy && !this.data.recoveringOrder && !this.data.recoveryError && !this.data.order) void this.refreshQuote();
+  },
+  async refreshQuote(nextQuantity?: number) {
     const n = quoteEpoch.next(), session = sessionVersion();
-    const { id, quantity, product } = this.data;
-    this.setData({ quote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "", quoteLoading: false, quoteError: "", quoteLoginRequired: false });
-    if (!id || !product || this.data.order) return;
-    if (!hasSession()) { this.setData({ quoteLoginRequired: true }); return; }
-    if (quantity > product.stock) {
-      this.setData({ quoteError: "购买数量超过当前库存，请返回商品详情调整数量" });
-      return;
-    }
+    const { id, product, order } = this.data;
+    const quantity = nextQuantity ?? this.data.quantity;
+    const ready = !!id && !!product && !order;
+    const authenticated = ready && hasSession();
+    const aboveStock = !!product && quantity > product.stock;
+    const fetching = authenticated && !aboveStock;
+    this.setData({
+      ...(nextQuantity === undefined ? {} : { quantity, error: "" }),
+      quote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "",
+      quoteLoading: fetching, quoteError: authenticated && aboveStock ? "购买数量超过当前库存，请调整数量" : "",
+      quoteLoginRequired: ready && !authenticated,
+    });
+    if (!fetching) return;
     const current = () => quoteEpoch.valid(n) && isSessionCurrent(session) &&
       id === this.data.id && quantity === this.data.quantity && !this.data.order;
-    this.setData({quoteLoading:true});
     try {
-      const quote = await request<ShopQuote>(`/shop/products/${id}/quote?quantity=${quantity}`);
+      const quote = await request<ShopQuote>("/shop/products/" + id + "/quote?quantity=" + quantity);
       if (!current()) return;
       if (!validShopQuote(quote, id, quantity)) throw new Error("报价异常，请重新获取");
-      this.setData({ quote, quoteSession: session, totalText: money(quote.totalCents), originalTotalText: money(quote.originalTotalCents), tierName: quote.pricing.tierName || "" });
-    } catch(error) { if (current()) this.setData({ quoteError: message(error) }); }
-    finally { if(quoteEpoch.valid(n)) this.setData({quoteLoading:false}); }
+      this.setData({ quote, quoteSession: session, totalText: money(quote.totalCents), originalTotalText: money(quote.originalTotalCents), tierName: quote.pricing.tierName || "", quoteLoading: false });
+    } catch(error) {
+      if (current()) this.setData({ quoteError: message(error), quoteLoading: false });
+    }
   },
   login() { wx.navigateTo({url:"/pages/login/index"}); },
   retry() {
