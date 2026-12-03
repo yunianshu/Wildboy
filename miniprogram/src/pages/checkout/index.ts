@@ -19,13 +19,7 @@ import {
   finishCheckoutIntent,
   pendingCheckoutRequestId,
 } from "../../utils/shop";
-import {
-  currentLegal,
-  legalLink,
-  versionsOf,
-  sameVersions,
-  LegalCurrent,
-} from "../../utils/legal";
+import { acceptedCheckoutVersions } from "../../utils/legal";
 
 import { checkoutProductKey, parseProductChoice, selectionError } from "../../utils/product-options";
 import { ShopQuote, validShopQuote } from "../../utils/membership";
@@ -59,10 +53,7 @@ Page({
     recipientName: "",
     phone: "",
     address: "",
-    legal: null as LegalCurrent | null,
-    privacyRead: false,
-    termsRead: false,
-    consent: false,
+    legalUpdateRequired: false,
     order: null as Order | null,
     orderTotalText: "",
     orderOriginalTotalText: "",
@@ -115,13 +106,12 @@ Page({
         recoveringOrder: false,
         recoveryError: "",
         awaitingConfirmation: false,
-        consent: false,
-        privacyRead: false,
-        termsRead: false,
+        legalUpdateRequired: false,
         busy: false,
         error: "账号已改变，请重新确认收货信息",
       });
     }
+    if (this.data.legalUpdateRequired) this.setData({ legalUpdateRequired: false, error: "" });
     if (this.data.id && (this.data.loading || changed || (!this.data.product && !this.data.order))) await this.load();
     else if (!this.data.order) await this.resumeCheckout();
     if (visit === this._showGeneration && isSessionCurrent(session)) await this.reconcilePayment();
@@ -144,15 +134,12 @@ Page({
     if (this._loading || this.data.recoveringOrder || this.data.busy) return;
     this._loading = true;
     const current = epoch.next();
-    this.setData({ loading: true, error: "", recoveryError: "" });
+    this.setData({ loading: true, error: "", recoveryError: "", legalUpdateRequired: false });
     const session = sessionVersion();
     const valid = () => epoch.valid(current) && isSessionCurrent(session);
     try {
       if (await this.recoverIntent(valid) || !valid()) return;
-      const [product, legal] = await Promise.all([
-        request<Product>(`/shop/products/${this.data.id}`),
-        currentLegal(),
-      ]);
+      const product = await request<Product>(`/shop/products/${this.data.id}`);
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
       const invalid = selectionError(product, this.data.size, this.data.color);
       if (invalid) { this.setData({ product: null, error: invalid + "，请返回商品详情重新选择" }); return; }
@@ -164,10 +151,6 @@ Page({
       this.setData({
         product: { ...product, imageUrl: mediaUrl(product.imageUrl) },
 
-        legal,
-        consent: false,
-        privacyRead: false,
-        termsRead: false,
       });
       void this.refreshQuote();
       void this.refreshAddress();
@@ -330,42 +313,8 @@ Page({
   retryAddress() {
     void this.refreshAddress();
   },
-  consentChange(event: WechatMiniprogram.CheckboxGroupChange) {
-    if (this.data.busy) return;
-    const consent = event.detail.value.includes("yes");
-    this.setData({ consent, error: "" });
-  },
-  privacy() {
-    this.openDocument("PRIVACY");
-  },
-  terms() {
-    this.openDocument("TERMS");
-  },
-  openDocument(kind: "PRIVACY" | "TERMS") {
-    if (!this.data.legal) return;
-    const expected =
-      kind === "PRIVACY"
-        ? this.data.legal.privacy?.version
-        : this.data.legal.terms?.version;
-    wx.navigateTo({
-      url: legalLink(kind, this.data.legal),
-      events: {
-        legalDocumentLoaded: (document: { kind: string; version: number }) => {
-          const current =
-            kind === "PRIVACY"
-              ? this.data.legal?.privacy?.version
-              : this.data.legal?.terms?.version;
-          if (
-            document.kind === kind &&
-            document.version === expected &&
-            current === expected
-          )
-            this.setData({
-              [kind === "PRIVACY" ? "privacyRead" : "termsRead"]: true,
-            });
-        },
-      },
-    });
+  updateLegal() {
+    if (!this.data.busy && this.data.legalUpdateRequired) wx.navigateTo({ url: "/pages/login/index?mode=consent" });
   },
   validate(): string {
     if (this.data.addressLoading) return "正在加载收货地址，请稍候";
@@ -381,8 +330,6 @@ Page({
       this.data.address.trim().length > 300
     )
       return "请填写完整收货地址";
-    if (!this.data.consent)
-      return "请阅读并同意当前隐私政策和用户协议";
     return "";
   },
   checkoutPrimaryAction() {
@@ -399,7 +346,7 @@ Page({
       return;
     }
     const invalid = this.validate();
-    if (invalid || !this.data.product || !this.data.legal) {
+    if (invalid || !this.data.product || this.data.legalUpdateRequired) {
       this.setData({ error: invalid || "订单信息尚未准备完成" });
       return;
     }
@@ -418,18 +365,8 @@ Page({
     try {
       await requireSession();
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
-      const versions = versionsOf(this.data.legal);
-      const latest = await currentLegal();
+      const versions = await acceptedCheckoutVersions();
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
-      if (!sameVersions(versions, versionsOf(latest))) {
-        this.setData({
-          legal: latest,
-          consent: false,
-          privacyRead: false,
-          termsRead: false,
-        });
-        throw new Error("协议版本已更新，请重新阅读并确认");
-      }
       const user = await getCurrentUser();
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
       const requestId = checkoutRequestId(
@@ -516,24 +453,10 @@ Page({
           this.setData({error:"价格已变化，请核对最新价格后再次提交",awaitingConfirmation:false});
           return;
         }
-        if (
-          error instanceof ApiError &&
-          ["LEGAL_VERSION_CHANGED", "LEGAL_NOT_READY"].includes(error.code)
-        ) {
-          this.setData({
-            legal: null,
-            consent: false,
-            privacyRead: false,
-            termsRead: false,
-          });
-          try {
-            const legal = await currentLegal();
-            if (!epoch.valid(current) || !isSessionCurrent(session)) return;
-            this.setData({ legal });
-          } catch (_) {
-            // Keep an explicit retry available if the current documents cannot load.
-          }
-          if (!epoch.valid(current) || !isSessionCurrent(session)) return;
+        if (error instanceof ApiError &&
+            ["LEGAL_VERSION_CHANGED", "LEGAL_CONSENT_REQUIRED"].includes(error.code)) {
+          this.setData({ legalUpdateRequired: true, error: "", awaitingConfirmation: false });
+          return;
         }
         this.setData({
           error:

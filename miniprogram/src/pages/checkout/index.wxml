@@ -1,5 +1,5 @@
 <view class="page checkout-page page-motion {{pageMotionClass}}">
-  <ui-state wx:if="{{loading}}" kind="loading">正在核对商品与协议…</ui-state>
+  <ui-state wx:if="{{loading}}" kind="loading">正在加载商品…</ui-state>
   <block wx:elif="{{order}}">
     <view wx:if="{{recoveredOrder}}" class="notice">已找回原订单，未重复下单。付款前请核对收货信息。</view>
     <view class="result-card {{(order.status === 'PAID' || order.status === 'SHIPPED' || order.status === 'CONFIRMED_FREE') ? 'paid' : ''}}">
@@ -58,15 +58,7 @@
           </view>
         </view>
       </view>
-      <checkbox-group wx:if="{{legal}}" bindchange="consentChange">
-        <view class="consent">
-          <checkbox id="legal-consent" value="yes" checked="{{consent}}" color="#247A52" disabled="{{busy}}" aria-label="同意当前协议及订单信息使用" />
-          <view class="checkout-consent-copy">
-            <label for="legal-consent">我已阅读并同意当前版本</label><text class="legal-link" catchtap="privacy" aria-role="link" aria-label="隐私政策，版本 {{legal.privacy.version}}">《隐私政策》</text><text class="legal-link" catchtap="terms" aria-role="link" aria-label="用户协议，版本 {{legal.terms.version}}">《用户协议》</text>，同意为订单履约处理收货与支付信息。
-          </view>
-        </view>
-      </checkbox-group>
-      <view class="checkout-help">价格与库存以下单确认为准。未完成支付可在「我的订单」继续。</view>
+      <view class="checkout-help">价格与库存以下单确认为准。未完成支付可在「我的订单」继续。为订单履约处理收货与支付信息。</view>
       <view wx:if="{{error}}" class="error form-error" aria-role="status">{{error}}</view>
       <view wx:if="{{quoteLoginRequired}}" class="checkout-status" aria-role="status"><text>登录后确认订单金额</text><button class="text-button" bindtap="login">微信登录</button></view>
       <view wx:elif="{{quoteError}}" class="checkout-status is-error" aria-role="status"><text>{{quoteError}}</text><button class="text-button" bindtap="retryQuote" disabled="{{busy || recoveringOrder}}">重试报价</button></view>
@@ -74,7 +66,7 @@
         <text>{{recoveringOrder ? '正在核对原订单…' : recoveryError}}</text>
         <button class="text-button" bindtap="resumeCheckout" disabled="{{busy || recoveringOrder}}">核对原订单</button>
       </view>
-      <button wx:if="{{!legal}}" class="secondary" loading="{{busy}}" disabled="{{busy}}" bindtap="retry">重试读取协议</button>
+      <view wx:if="{{legalUpdateRequired}}" class="checkout-status" aria-role="status"><text>请先确认最新协议</text><button class="text-button" bindtap="updateLegal" disabled="{{busy}}">去确认</button></view>
     </view>
 
   </block>
@@ -84,7 +76,7 @@
       <text class="checkout-total-value">{{order ? orderTotalText : (quoteLoading ? '核价中…' : (quote ? totalText : '—'))}}</text>
       <text class="checkout-discount">{{order ? (order.originalTotalCents > order.totalCents ? '优惠前 ' + orderOriginalTotalText : '') : (quote && quote.originalTotalCents > quote.totalCents ? '优惠前 ' + originalTotalText : '')}}</text>
     </view>
-    <button class="primary checkout-submit" hover-class="none" aria-busy="{{busy}}" disabled="{{busy || (!order && (recoveringOrder || !!recoveryError || !quote || quoteLoading || !legal || addressLoading || addressError))}}" bindtap="checkoutPrimaryAction">{{order ? (busy ? '支付处理中…' : '继续支付') : (busy ? '提交中…' : (quote && quote.totalCents === 0 ? '提交订单' : '提交并支付'))}}</button>
+    <button class="primary checkout-submit" hover-class="none" aria-busy="{{busy}}" disabled="{{busy || (!order && (recoveringOrder || !!recoveryError || !quote || quoteLoading || legalUpdateRequired || addressLoading || addressError))}}" bindtap="checkoutPrimaryAction">{{order ? (busy ? '支付处理中…' : '继续支付') : (busy ? '提交中…' : (quote && quote.totalCents === 0 ? '提交订单' : '提交并支付'))}}</button>
   </view>
   <ui-state wx:if="{{error && !product && !order}}" kind="error">{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
 </view>

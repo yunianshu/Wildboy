@@ -24,9 +24,6 @@ button.checkout-step { display: flex; align-items: center; justify-content: cent
 .checkout-step-icon { width: 16px; height: 16px; }
 button.checkout-step[disabled] { background: transparent; color: var(--rf-muted); opacity: .5; }
 .checkout-count { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.consent { display: flex; align-items: flex-start; color: var(--rf-muted); font-size: 13px; line-height: 1.55; }
-.consent checkbox { flex: 0 0 34px; padding-top: 1px; }
-.checkout-consent-copy { flex: 1; min-width: 0; }
 .checkout-help { color: var(--rf-muted); font-size: 12px; line-height: 1.5; }
 .form-error { color: var(--rf-danger); font-size: 14px; overflow-wrap: anywhere; }
 .checkout-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--rf-muted); font-size: 13px; }

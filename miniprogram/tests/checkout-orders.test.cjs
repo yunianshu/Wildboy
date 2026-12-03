@@ -8,11 +8,8 @@ let definition, storage, requests, session, navigation;
 global.Page = (value) => {
   definition = value;
 };
-const legalCurrent = {
-  ready: true,
-  privacy: { version: 1, kind: "PRIVACY", content: "privacy" },
-  terms: { version: 1, kind: "TERMS", content: "terms" },
-};
+const acceptedVersions = { privacyVersion: 1, termsVersion: 1 };
+const realAcceptedCheckoutVersions = legal.acceptedCheckoutVersions;
 const baseOrder = {
   id: "order-1",
   orderNo: "2026-1",
@@ -48,14 +45,10 @@ function checkout() {
     quote: structuredClone(standardQuote),
     quoteSession: session,
     product: { id: "product-1", stock: 3 },
-    legal: legalCurrent,
     selectedAddressId: "address-1",
     recipientName: "收货人",
     phone: "13800000000",
     address: "厦门市测试地址",
-    consent: true,
-    privacyRead: true,
-    termsRead: true,
     loading: false,
     session,
   });
@@ -90,7 +83,7 @@ beforeEach(() => {
   api.getCurrentUser = async () => ({ id: "user-1", role: "USER" });
   api.sessionVersion = () => session;
   api.isSessionCurrent = (v) => v === session;
-  legal.currentLegal = async () => legalCurrent;
+  legal.acceptedCheckoutVersions = async () => acceptedVersions;
   api.request = async (path, method = "GET", data) => {
     requests.push({ path, method, data });
     if (path === "/me/addresses") return { items: [savedAddress] };
@@ -258,11 +251,11 @@ test("late create response after hide keeps persisted identity and never trigger
 test("account switch during legal fetch cannot create order for another identity", async () => {
   const p = checkout();
   let release;
-  legal.currentLegal = () => new Promise((resolve) => (release = resolve));
+  legal.acceptedCheckoutVersions = () => new Promise((resolve) => (release = resolve));
   const pending = p.submit();
   await flush();
   session++;
-  release(legalCurrent);
+  release(acceptedVersions);
   await pending;
   assert.equal(requests.length, 0);
   p.onShow();
@@ -550,68 +543,70 @@ test("refund actions cannot invalidate an in-flight order page and leave loading
   assert.equal(requests.length, 1);
 });
 
-test("server legal conflict loads current documents and requires fresh consent before retrying the order", async () => {
-  const p=checkout();let legalReads=0,creates=0;
-  const latest={...legalCurrent,privacy:{...legalCurrent.privacy,version:2}};
-  legal.currentLegal=async()=>++legalReads===1?legalCurrent:latest;
-  const normalRequest=api.request;
-  api.request=async(path,method,data)=>{
-    if(path==='/orders'&&method==='POST') {
-      creates++;
-      if(creates===1) throw new api.ApiError('协议已更新，请重新阅读并确认',409,'LEGAL_VERSION_CHANGED');
-      assert.equal(data.privacyVersion,2);
+test("existing account acceptance is used without a second checkout checkbox", async () => {
+  const p = checkout(), normal = api.request;
+  legal.acceptedCheckoutVersions = realAcceptedCheckoutVersions;
+  api.request = async (path, method = "GET", data) => {
+    if (path === "/me/consents") {
+      requests.push({path,method});
+      return {ready:true, current:acceptedVersions, accepted:acceptedVersions, requiresConsent:false};
     }
-    return normalRequest(path,method,data);
+    return normal(path, method, data);
   };
   await p.submit();
-  assert.equal(p.data.legal.privacy.version,2);
-  assert.equal(p.data.consent,false);assert.equal(p.data.privacyRead,false);assert.equal(p.data.termsRead,false);
-  assert.equal(p.data.busy,false);assert.equal(p.data.order,null);
-  p.privacy();assert.match(navigation.at(-1),/kind=PRIVACY&version=2/);
-  await p.submit();assert.equal(creates,1);
-  p.consentChange({detail:{value:['yes']}});await p.submit();
-  assert.equal(creates,2);assert.equal(p.data.order.id,baseOrder.id);
-});
-
-test("failed legal recovery offers a retry that restores checkout without losing the address", async () => {
-  const p=checkout();let legalReads=0;
-  legal.currentLegal=async()=>{if(++legalReads>1)throw Error('暂时离线');return legalCurrent;};
-  const normalRequest=api.request;
-  api.request=async(path,method,data)=>{
-    if(path==='/orders'&&method==='POST')throw new api.ApiError('协议尚未就绪',503,'LEGAL_NOT_READY');
-    if(path==='/shop/products/product-1')return {id:'product-1',stock:3,imageUrl:'',priceCents:1200};
-    return normalRequest(path,method,data);
-  };
-  await p.submit();assert.equal(p.data.legal,null);assert.equal(p.data.busy,false);
-  const wxml=fs.readFileSync('src/pages/checkout/index.wxml','utf8');
-  assert.match(wxml,/<button wx:if="\{\{!legal\}\}"[^>]*bindtap="retry"/);
-  legal.currentLegal=async()=>legalCurrent;
-  p.retry();await flush();
-  assert.equal(p.data.legal.privacy.version,1);assert.equal(p.data.selectedAddressId,savedAddress.id);
-  assert.equal(p.data.recipientName,savedAddress.recipientName);assert.equal(p.data.consent,false);
-});
-
-test("legal recovery after leaving checkout cannot write documents or restart an order", async () => {
-  const p=checkout();let reads=0,release;
-  legal.currentLegal=()=>++reads===1?Promise.resolve(legalCurrent):new Promise(resolve=>release=resolve);
-  const normalRequest=api.request;
-  api.request=async(path,method,data)=>{
-    if(path==='/orders'&&method==='POST')throw new api.ApiError('协议已更新',409,'LEGAL_VERSION_CHANGED');
-    return normalRequest(path,method,data);
-  };
-  const pending=p.submit();await flush();p.onHide();release(legalCurrent);await pending;
-  assert.equal(p.data.legal,null);assert.equal(p.data.order,null);assert.equal(p.data.busy,false);
-});
-
-test("checkout accepts explicit agreement without requiring document-reader visits", async () => {
-  const p=checkout();p.setData({consent:false,privacyRead:false,termsRead:false});
-  await p.submit();assert.equal(requests.length,0);assert.match(p.data.error,/同意/);
-  p.consentChange({detail:{value:['yes']}});await p.submit();
   assert.equal(p.data.order.id,baseOrder.id);
-  assert.equal(requests.filter(request=>request.path==='/orders').length,1);
+  assert.deepEqual(requests.filter(x=>x.path==="/me/consents"),[{path:"/me/consents",method:"GET"}]);
+  const posted = requests.find(x=>x.path==="/orders").data;
+  assert.equal(posted.privacyVersion,1); assert.equal(posted.termsVersion,1);
 });
 
+test("missing or stale consent never creates an order or records acceptance automatically", async () => {
+  for (const accepted of [null,{privacyVersion:1,termsVersion:1}]) {
+    const p = checkout(); requests.length=0; legal.acceptedCheckoutVersions = realAcceptedCheckoutVersions;
+    api.request = async (path, method = "GET") => {
+      requests.push({ path, method });
+      return {ready:true,current:{privacyVersion:2,termsVersion:1},accepted,requiresConsent:true};
+    };
+    await p.submit();
+    assert.equal(p.data.legalUpdateRequired,true); assert.equal(p.data.busy,false);
+    assert.equal(p.data.selectedAddressId,savedAddress.id);
+    p.updateLegal(); assert.equal(navigation.at(-1),"/pages/login/index?mode=consent");
+    assert.deepEqual(requests,[{path:"/me/consents",method:"GET"}]);
+  }
+});
 
+test("server version conflict prompts a separate confirmation and never auto-submits", async () => {
+  const p=checkout(), normal=api.request; let posted=0;
+  api.request=async(path,method,data)=>{
+    if(path==="/orders"&&method==="POST"){
+      posted++; if(posted===1) throw new api.ApiError("updated",409,"LEGAL_VERSION_CHANGED");
+      assert.equal(data.privacyVersion,2);
+    }
+    if(path.includes("/quote?")) return standardQuote;
+    return normal(path,method,data);
+  };
+  await p.submit(); assert.equal(p.data.legalUpdateRequired,true); assert.equal(p.data.order,null);
+  await p.submit(); assert.equal(posted,1);
+  legal.acceptedCheckoutVersions=async()=>({privacyVersion:2,termsVersion:1});
+  await p.onShow(); assert.equal(p.data.legalUpdateRequired,false); assert.equal(posted,1);
+  await p.submit(); assert.equal(posted,2); assert.equal(p.data.order.id,baseOrder.id);
+});
+
+test("unavailable consent state is retryable without discarding the address or inventing acceptance", async () => {
+  const p=checkout(); legal.acceptedCheckoutVersions=async()=>{throw Error("暂时离线");};
+  await p.submit(); assert.match(p.data.error,/暂时离线/); assert.equal(p.data.busy,false);
+  assert.equal(p.data.selectedAddressId,savedAddress.id); assert.equal(p.data.order,null);
+  assert.deepEqual(requests,[]);
+  legal.acceptedCheckoutVersions=async()=>acceptedVersions;
+  await p.submit(); assert.equal(p.data.order.id,baseOrder.id);
+});
+
+test("a hidden checkout cannot submit using a late consent reply", async () => {
+  const p=checkout(); let release;
+  legal.acceptedCheckoutVersions=()=>new Promise(resolve=>release=resolve);
+  const pending=p.submit(); await flush(); p.onHide(); release(acceptedVersions); await pending;
+  assert.equal(p.data.order,null); assert.equal(p.data.busy,false); assert.deepEqual(requests,[]);
+});
 test('checkout always sends the displayed price and free orders never call payment', async () => {
   const p = checkout();
   p.data.quote.totalCents = 0;
@@ -661,7 +656,7 @@ test('quote failure and switched account quote fail closed before creating an or
   assert.equal(p.data.quote,null);
   assert.equal(p.data.totalText,'');
 });
-test('hidden quote cannot repopulate, returning refreshes without erasing legal consent', async () => {
+test('hidden quote cannot repopulate or reveal an unrelated agreement prompt', async () => {
   const p=checkout();
   let release;
   api.request=()=>new Promise(resolve=>release=resolve);
@@ -670,8 +665,7 @@ test('hidden quote cannot repopulate, returning refreshes without erasing legal 
   release({productId:'product-1',quantity:1,originalTotalCents:1200,totalCents:600,pricing:{originalPriceCents:1200,priceCents:600,tierName:'金卡'}});
   await pending;
   assert.equal(p.data.quote,null);
-  assert.equal(p.data.consent,true);
-  assert.equal(p.data.privacyRead,true);
+  assert.equal(p.data.legalUpdateRequired,false);
 });
 test('malformed quote total never becomes payable', async () => {
   const p=checkout();
@@ -755,9 +749,9 @@ test("product gallery preview, required choices and checkout preserve size/color
   assert.equal(shop.pendingCheckoutRequestId("user-1", "product-1", 1), existing);
 });
 
-test("changing checkout quantity only refreshes the relevant quote, preserving address and consent", async () => {
+test("changing checkout quantity only refreshes the relevant quote, preserving the address and agreement state", async () => {
   const p = checkout();
-  const unchanged = { address: p.data.address, legal: p.data.legal, product: p.data.product, selectedAddressId: p.data.selectedAddressId };
+  const unchanged = { address: p.data.address, legalUpdateRequired: p.data.legalUpdateRequired, product: p.data.product, selectedAddressId: p.data.selectedAddressId };
   const updates = [];
   p.setData = (data) => { updates.push(Object.keys(data)); Object.assign(p.data, data); };
   let finish;
@@ -777,9 +771,9 @@ test("changing checkout quantity only refreshes the relevant quote, preserving a
   await flush();
   assert.equal(p.data.totalText, shop.money(2400));
   assert.equal(p.data.quoteLoading, false);
-  assert.equal(p.data.consent, true);
+  assert.equal(p.data.legalUpdateRequired, false);
   for (const [k,v] of Object.entries(unchanged)) assert.equal(p.data[k], v,k);
-  assert.equal(updates.flat().some(k => ["address","selectedAddressId","addressLoading","legal","consent","product","loading","recoveringOrder"].includes(k)), false);
+  assert.equal(updates.flat().some(k => ["address","selectedAddressId","addressLoading","legalUpdateRequired","product","loading","recoveringOrder"].includes(k)), false);
 });
 
 test("rapid quantity changes ignore late quotes and retry only the latest failed quote", async () => {

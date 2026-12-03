@@ -5,7 +5,7 @@ const path = require("node:path");
 const page = (name) => fs.readFileSync(path.join(__dirname, "../dist/pages", name, "index.wxml"), "utf8");
 
 test("consent links stay inline and outside native labels to avoid checkbox activation", () => {
-  for (const name of ["login", "register", "checkout"]) {
+  for (const name of ["login", "register"]) {
     const markup = page(name);
     const group = markup.match(/<checkbox-group\b[^>]*>([\s\S]*?)<\/checkbox-group>/)?.[1];
     assert.ok(group, name);
@@ -40,4 +40,9 @@ test("concise forms retain personal-data purposes and financial uncertainty warn
   assert.doesNotMatch(page("detail"), /线路与流程|出发时间|结束时间|活动地点|集合地点|天气、路况可能变化/);
   assert.match(page("detail"), /class="article-meta">\{\{activity\.categoryName\}\}<text wx:if="\{\{departureTime\}\}"> · \{\{departureTime\}\} 出发<\/text>/);
   assert.match(page("privacy"), /document.content/);
+});
+
+test("checkout has no duplicate consent checkbox and keeps the separate update entry", () => {
+  assert.doesNotMatch(page("checkout"), /<checkbox|bindchange="consentChange"/);
+  assert.match(page("checkout"), /wx:if="{{legalUpdateRequired}}"[\s\S]*?bindtap="updateLegal"/);
 });
