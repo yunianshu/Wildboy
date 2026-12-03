@@ -395,7 +395,8 @@ test("native home keeps its hero, shortcuts, activity cards, full-width equipmen
     'src="{{footer.brandImageUrl}}"',
   ].map((x) => markup.indexOf(x));
   assert.ok(positions.every((x, i) => x >= 0 && (!i || x > positions[i - 1])));
-  assert.equal((markup.match(/<swiper\s/g) || []).length, 1);
+  assert.equal((markup.match(/<swiper\b[^>]*class="scenery-swiper"/g) || []).length, 1);
+  assert.equal((markup.match(/class="hero-swiper"/g) || []).length, 1);
   assert.doesNotMatch(markup, /class="equipment-strip"/);
   assert.match(markup, /wx:key="slotKey"/);
   assert.match(markup, /autoplay="{{true}}"/);

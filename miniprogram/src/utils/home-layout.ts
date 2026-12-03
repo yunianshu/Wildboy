@@ -50,6 +50,7 @@ export interface HomeShortcutView {
 
 export interface HomeHeroView {
   imageUrl: string;
+  imageUrls: string[];
   brandName: string;
   brandCaption: string;
   kicker: string;
@@ -230,6 +231,7 @@ export const emptyHomeAction: HomeActionLink = {
 
 export const defaultHeroView: HomeHeroView = {
   imageUrl: "/assets/hero-hiking.jpg",
+  imageUrls: ["/assets/hero-hiking.jpg"],
   brandName: "野小子",
   brandCaption: "野一点，自由一点",
   kicker: "WILDBOY / OUTDOOR CLUB",
@@ -546,8 +548,14 @@ export function normalizePublicHomeLayout(payload: PublicHomeLayoutPayload) {
   const heroImg =
     (raw.hero?.imageUrl && safeShortcutImage(raw.hero.imageUrl)) ||
     defaultHeroView.imageUrl;
+  const configuredHeroImages = raw.hero?.imageUrls;
+  const heroImages = Array.isArray(configuredHeroImages)
+    ? [...new Set(configuredHeroImages.map((url) => typeof url === "string" ? safeShortcutImage(url) : "").filter(Boolean))].slice(0, 8)
+    : [];
+  if (!heroImages.length) heroImages.push(heroImg);
   const hero: HomeHeroView = {
-    imageUrl: heroImg,
+    imageUrl: heroImages[0],
+    imageUrls: heroImages,
     brandName:
       typeof raw.hero?.brandName === "string"
         ? raw.hero.brandName

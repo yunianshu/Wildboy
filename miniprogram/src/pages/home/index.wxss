@@ -4,6 +4,7 @@
   position: relative;
   background: #20372C;
 }
+.hero-swiper { width: 100%; height: 100%; }
 .hero-image {
   width: 100%;
   height: 100%;
@@ -34,6 +35,7 @@
   left: var(--page-gutter, 16px);
   right: var(--page-gutter, 16px);
   color: #fff;
+  pointer-events: none;
 }
 /* Keep the photo unfiltered; contrast applies only to configured labels. */
 .brand-name, .brand-caption, .hero-kicker, .hero-title, .hero-sub {

@@ -27,7 +27,8 @@ public final class HomeLayoutModels {
       String kicker,
       String title,
       String subtitle,
-      ActionLink action) {}
+      ActionLink action,
+      List<String> imageUrls) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record ShortcutItem(

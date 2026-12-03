@@ -882,4 +882,31 @@ class HomeLayoutAndActivityUpgradeTest {
     assertThat(pub.layout().gallery().slides()).hasSize(3);
     assertThat(pub.layout().gallery().slides().get(1).videoUrl()).isEqualTo(videoUrl);
   }
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void heroImagesKeepOrderAndTheLegacyCoverAndRejectInvalidPhotos() {
+    var current = homeLayout.get(true);
+    String legacy = current.hero().imageUrl();
+    var oldHero = new HeroConfig(legacy, "野小子", "", "", "", "", current.hero().action(), null);
+    var old = homeLayout.save(withHero(current, oldHero), actorId);
+    assertThat(old.hero().imageUrls()).containsExactly(legacy);
+    var images = List.of("/assets/hero-b.jpg", "/assets/hero-a.jpg", "/assets/hero-b.jpg");
+    var hero = new HeroConfig(legacy, "野小子", "", "", "", "", current.hero().action(), images);
+    var saved = homeLayout.save(withHero(old, hero), actorId);
+    assertThat(saved.hero().imageUrl()).isEqualTo(images.get(0));
+    assertThat(homeLayout.publicHome().layout().hero().imageUrls())
+        .containsExactly(images.get(0), images.get(1));
+    for (var invalid : List.of(List.of("/assets/hero-b.jpg", "javascript:alert(1)"),
+        Collections.nCopies(9, "/assets/hero-b.jpg"))) {
+      var invalidHero = new HeroConfig(legacy, "", "", "", "", "", null, invalid);
+      assertThatExceptionOfType(ApiException.class)
+          .isThrownBy(() -> homeLayout.save(withHero(saved, invalidHero), actorId));
+    }
+    assertThat(homeLayout.get(true).version()).isEqualTo(saved.version());
+  }
+
+  private static LayoutConfig withHero(LayoutConfig base, HeroConfig hero) {
+    return new LayoutConfig(base.version(), base.modules(), hero, base.shortcuts(),
+        base.activities(), base.shop(), base.gallery(), base.footer());
+  }
 }

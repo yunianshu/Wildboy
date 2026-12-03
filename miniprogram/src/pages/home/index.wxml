@@ -5,7 +5,12 @@
     <view wx:if="{{devMode}}" class="home-body"><view class="notice">开发演示账号 · 非真实用户</view></view>
     <block wx:for="{{modules}}" wx:for-item="mod" wx:key="id">
       <view wx:if="{{mod.enabled && mod.id === 'HERO'}}" class="hero" bindtap="tapHero">
-        <image class="hero-image" src="{{hero.imageUrl}}" mode="aspectFill" />
+        <swiper wx:if="{{hero.imageUrls.length > 1}}" class="hero-swiper" mark:tabSwipeIgnore="{{true}}" autoplay circular interval="5000" duration="450" indicator-dots indicator-color="rgba(255,255,255,.45)" indicator-active-color="#fff">
+          <swiper-item wx:for="{{hero.imageUrls}}" wx:key="*this">
+            <image class="hero-image" src="{{item}}" mode="aspectFill" />
+          </swiper-item>
+        </swiper>
+        <image wx:else class="hero-image" src="{{hero.imageUrl}}" mode="aspectFill" />
         <view wx:if="{{hero.kicker || hero.title || hero.subtitle}}" class="hero-copy">
           <text wx:if="{{hero.kicker}}" class="hero-kicker">{{hero.kicker}}</text>
           <view wx:if="{{hero.title}}" class="hero-title">{{hero.title}}</view>

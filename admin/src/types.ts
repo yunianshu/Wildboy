@@ -288,6 +288,7 @@ export interface HomeActionLink {
 }
 export interface HomeHeroConfig {
   imageUrl: string;
+  imageUrls?: string[];
   brandName: string;
   brandCaption: string;
   kicker: string;

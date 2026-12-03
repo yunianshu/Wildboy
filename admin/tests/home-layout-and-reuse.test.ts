@@ -721,6 +721,12 @@ it("appends batches to the selected homepage QR list and carousel in selection o
   await flushPromises();
   const module = (label: string) => w.findAll(".module-select")
     .find((item) => item.text().includes(label))!;
+  await module("顶部主视觉").trigger("click");
+  expect(w.findAll(".hero-photo-thumb img").map((img) => img.attributes("src"))).toEqual(["/assets/hero-hiking.jpg"]);
+  await choose('.hero-media-upload input[type="file"]', ["hero-a.png", "hero-b.png"]);
+  await w.get('button[aria-label="前移第2张主图"]').trigger("click");
+  await w.get('button[aria-label="移除第2张主图"]').trigger("click");
+  expect(w.findAll(".hero-photo-thumb img").map((img) => img.attributes("src"))).toEqual(["/assets/hero-a.png", "/assets/hero-b.png"]);
   await module("快捷入口区").trigger("click");
   await w.findAll(".shortcut-chip")[1]!.trigger("click");
   await choose('.qr-section-head input[type="file"]', ["qr-a.png", "qr-b.png"]);
@@ -734,6 +740,8 @@ it("appends batches to the selected homepage QR list and carousel in selection o
   await choose('.batch-test-target input[type="file"]', ["slide-a.png", "slide-b.png"]);
   await w.findAll("button").find((item) => item.text() === "保存首页配置")!.trigger("click");
   await flushPromises();
+  expect(writes[0]?.hero.imageUrl).toBe("/assets/hero-a.png");
+  expect((writes[0]?.hero as (ReturnType<typeof sampleLayout>["hero"] & { imageUrls?: string[] }) | undefined)?.imageUrls).toEqual(["/assets/hero-a.png", "/assets/hero-b.png"]);
   expect(writes[0]?.gallery.slides.slice(-2).map((slide: { imageUrl: string }) => slide.imageUrl)).toEqual([
     "/assets/slide-a.png", "/assets/slide-b.png",
   ]);

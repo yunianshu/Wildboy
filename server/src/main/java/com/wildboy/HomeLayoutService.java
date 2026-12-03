@@ -216,7 +216,8 @@ public class HomeLayoutService {
                 cfg.hero().kicker(),
                 cfg.hero().title(),
                 cfg.hero().subtitle(),
-                sanitizePublicAction(cfg.hero().action()));
+                sanitizePublicAction(cfg.hero().action()),
+                cfg.hero().imageUrls());
     ShortcutsConfig shortcuts =
         cfg.shortcuts() == null
             ? null
@@ -373,7 +374,22 @@ public class HomeLayoutService {
     if (in == null) bad("请提供顶部主视觉配置");
     String imageUrl = clean(in.imageUrl());
     if (imageUrl.isEmpty()) imageUrl = "/assets/hero-hiking.jpg";
-    if (!ContentService.safeImage(imageUrl)) bad("顶部大图须为上传图片或有效 HTTPS 地址");
+    List<String> inputs = in.imageUrls() == null ? List.of() : in.imageUrls();
+    if (inputs.size() > 8) bad("顶部主图最多可配置 8 张");
+    List<String> images = new ArrayList<>();
+    for (String input : inputs) {
+      String photo = clean(input);
+      if (photo.isEmpty() || !ContentService.safeImage(photo)) {
+        bad("顶部主图须为上传图片或有效 HTTPS 地址");
+      }
+      if (!images.contains(photo)) images.add(photo);
+    }
+    if (images.isEmpty()) {
+      if (!ContentService.safeImage(imageUrl)) bad("顶部主图须为上传图片或有效 HTTPS 地址");
+      images.add(imageUrl);
+    }
+    // Retain the first photo in the legacy single-image field for older mini-programs.
+    imageUrl = images.get(0);
     String brandName = clean(in.brandName());
     String brandCaption = clean(in.brandCaption());
     String kicker = clean(in.kicker());
@@ -384,7 +400,7 @@ public class HomeLayoutService {
       bad("顶部主视觉文案超出字数限制");
     }
     return new HeroConfig(
-        imageUrl, brandName, brandCaption, kicker, title, subtitle, validateAction(in.action(), true));
+        imageUrl, brandName, brandCaption, kicker, title, subtitle, validateAction(in.action(), true), List.copyOf(images));
   }
 
   private ShortcutsConfig validateShortcuts(ShortcutsConfig in) {

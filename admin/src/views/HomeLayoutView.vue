@@ -560,9 +560,41 @@ watch(activeModule, () => {
 const activeShortcutIdx = ref(0);
 const loading = ref(false);
 const saving = ref(false);
+const HERO_IMAGE_LIMIT = 8;
+const DEFAULT_HERO_IMAGE = '/assets/hero-hiking.jpg';
+const heroImageUploading = ref(false);
 const galleryImageUploading = ref(false);
 const shortcutImageUploading = ref(false);
-const batchImageUploading = computed(() => galleryImageUploading.value || shortcutImageUploading.value);
+const batchImageUploading = computed(() => heroImageUploading.value || galleryImageUploading.value || shortcutImageUploading.value);
+const heroImages = computed(() => layout.value?.hero.imageUrls ?? []);
+const heroPreviewIndex = ref(0);
+const heroPreviewUrl = computed(() => heroImages.value[heroPreviewIndex.value] || layout.value?.hero.imageUrl || DEFAULT_HERO_IMAGE);
+function setHeroImages(urls: string[], preview = 0) {
+  if (!layout.value) return;
+  const next = [...new Set(urls.filter(Boolean))].slice(0, HERO_IMAGE_LIMIT);
+  if (!next.length) next.push(DEFAULT_HERO_IMAGE);
+  layout.value.hero.imageUrls = next;
+  layout.value.hero.imageUrl = next[0];
+  heroPreviewIndex.value = Math.max(0, Math.min(preview, next.length - 1));
+}
+function appendHeroImage(url: string) {
+  if (!url || heroImages.value.length >= HERO_IMAGE_LIMIT || heroImages.value.includes(url)) return;
+  setHeroImages([...heroImages.value, url], heroImages.value.length);
+}
+function moveHeroImage(i: number, offset: number) {
+  if (heroImageUploading.value || saving.value) return;
+  const next = [...heroImages.value], j = i + offset;
+  if (j < 0 || j >= next.length || !next[i]) return;
+  [next[i], next[j]] = [next[j], next[i]];
+  setHeroImages(next, j);
+}
+function removeHeroImage(i: number) {
+  if (heroImageUploading.value || saving.value || heroImages.value.length <= 1) return;
+  setHeroImages(heroImages.value.filter((_, index) => index !== i), i);
+}
+function resetHeroImages() {
+  if (!heroImageUploading.value && !saving.value) setHeroImages([DEFAULT_HERO_IMAGE]);
+}
 const importingBrand = ref(false);
 const brandImportError = ref("");
 async function importDefaultBrand(block: HomeFooterBlock) {
@@ -633,6 +665,9 @@ function emptyAction(type: HomeActionLink["type"] = "NONE"): HomeActionLink {
 
 function normalizeLoaded(raw: HomeLayoutConfig): HomeLayoutConfig {
   const copy = JSON.parse(JSON.stringify(raw)) as HomeLayoutConfig;
+  const photos = Array.isArray(copy.hero.imageUrls) ? copy.hero.imageUrls.filter(Boolean) : [];
+  copy.hero.imageUrls = [...new Set(photos.length ? photos : [copy.hero.imageUrl || DEFAULT_HERO_IMAGE])].slice(0, HERO_IMAGE_LIMIT);
+  copy.hero.imageUrl = copy.hero.imageUrls[0];
   copy.hero.action = copy.hero.action || emptyAction("NONE");
   copy.hero.action.popupImages = copy.hero.action.popupImages || [];
   copy.shortcuts.columns = copy.shortcuts.columns || 4;
@@ -1353,14 +1388,14 @@ onUnmounted(() => {
           <section class="sub-box hero-media-card">
             <div class="hero-media-head">
               <div class="hero-media-title">
-                <h3>主视觉头图</h3>
-                <span class="hero-media-hint">建议横向高清图，支持拖拽或素材库替换</span>
+                <h3>顶部主图（{{ heroImages.length }}/{{ HERO_IMAGE_LIMIT }}）</h3>
+                <span class="hero-media-hint">可批量上传横图，按列表顺序轮播；第一张用于旧版小程序</span>
               </div>
               <button
-                v-if="layout.hero.imageUrl !== '/assets/hero-hiking.jpg'"
+                v-if="heroImages.length > 1 || heroImages[0] !== DEFAULT_HERO_IMAGE"
                 type="button"
                 class="text-button hero-reset-btn"
-                @click="layout.hero.imageUrl = '/assets/hero-hiking.jpg'"
+                :disabled="heroImageUploading || saving" @click="resetHeroImages"
               >
                 恢复默认山野主图
               </button>
@@ -1368,7 +1403,7 @@ onUnmounted(() => {
             <div class="hero-media-body">
               <div class="hero-media-preview">
                 <img
-                  :src="layout.hero.imageUrl"
+                  :src="heroPreviewUrl"
                   alt="顶部主视觉预览"
                   class="hero-media-img"
                 />
@@ -1399,10 +1434,26 @@ onUnmounted(() => {
               </div>
               <div class="hero-media-upload">
                 <ImageUpload
+                  v-if="heroImages.length < HERO_IMAGE_LIMIT || heroImageUploading"
                   category="HOME"
-                  label="上传替换顶部主图"
-                  @uploaded="layout.hero.imageUrl = $event"
+                  label="批量上传顶部主图"
+                  :max-files="Math.max(1, HERO_IMAGE_LIMIT - heroImages.length)"
+                  :disabled="saving"
+                  @busy="heroImageUploading = $event"
+                  @uploaded="appendHeroImage"
                 />
+                <ol class="hero-photo-list">
+                  <li v-for="(url, index) in heroImages" :key="url">
+                    <button type="button" class="hero-photo-thumb" :aria-label="'预览第' + (index + 1) + '张主图'" :aria-pressed="url === heroPreviewUrl" @click="heroPreviewIndex = index">
+                      <img :src="url" alt="" /><span>{{ index + 1 }}</span>
+                    </button>
+                    <div class="hero-photo-actions">
+                      <button type="button" :disabled="index === 0 || heroImageUploading || saving" :aria-label="'前移第' + (index + 1) + '张主图'" @click="moveHeroImage(index, -1)">前移</button>
+                      <button type="button" :disabled="index === heroImages.length - 1 || heroImageUploading || saving" :aria-label="'后移第' + (index + 1) + '张主图'" @click="moveHeroImage(index, 1)">后移</button>
+                      <button type="button" :disabled="heroImages.length <= 1 || heroImageUploading || saving" :aria-label="'移除第' + (index + 1) + '张主图'" @click="removeHeroImage(index)">移除</button>
+                    </div>
+                  </li>
+                </ol>
               </div>
             </div>
           </section>
@@ -3411,7 +3462,7 @@ onUnmounted(() => {
                 @keydown.enter.prevent="activeModule = 'HERO'"
                 @keydown.space.prevent="activeModule = 'HERO'"
               >
-                <img :src="layout.hero.imageUrl" alt="" />
+                <img :src="heroPreviewUrl" alt="" />
                 <div class="pv-hero-shade">
                   <small>{{ layout.hero.brandName }}</small>
                   <strong>{{ layout.hero.title }}</strong>
@@ -4246,12 +4297,7 @@ onUnmounted(() => {
   position: absolute;
   inset: 0;
   padding: 12px 14px;
-  background: linear-gradient(
-    180deg,
-    rgba(13, 30, 21, 0.48) 0%,
-    rgba(13, 30, 21, 0.08) 46%,
-    rgba(13, 30, 21, 0.72) 100%
-  );
+  text-shadow: 0 1px 3px #14231c, 0 0 5px #14231c;
   color: #fff;
   display: flex;
   flex-direction: column;
@@ -4308,7 +4354,15 @@ onUnmounted(() => {
 .hero-media-upload {
   min-width: 0;
   display: flex;
+  flex-direction: column;
 }
+.hero-photo-list { display: grid; list-style: none; padding: 0; margin: 10px 0 0; gap: 6px; }
+.hero-photo-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hero-photo-thumb { display: flex; align-items: center; gap: 6px; padding: 2px; border: none; background: transparent; cursor: pointer; }
+.hero-photo-thumb[aria-pressed='true'] { color: var(--rf-primary); font-weight: 700; }
+.hero-photo-thumb img { width: 53px; height: 31px; object-fit: cover; border-radius: 4px; }
+.hero-photo-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.hero-photo-actions button { font: inherit; font-size: 12px; padding: 4px 6px; }
 .hero-media-upload :deep(.image-upload) {
   display: flex;
   flex-direction: column;
@@ -5060,7 +5114,7 @@ onUnmounted(() => {
   position: absolute;
   inset: 0;
   padding: 8px;
-  background: linear-gradient(transparent, rgba(20, 35, 28, 0.78));
+  text-shadow: 0 1px 3px #14231c, 0 0 5px #14231c;
   color: #fff;
   display: flex;
   flex-direction: column;
