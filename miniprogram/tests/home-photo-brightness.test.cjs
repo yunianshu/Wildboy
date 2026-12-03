@@ -8,7 +8,7 @@ test("built home keeps hero and both gallery photo paths free of full-image dimm
   const wxml = read("wxml");
   const wxss = read("wxss");
   assert.doesNotMatch(wxml + wxss, /(?:hero|scenery)-shade/);
-  assert.match(wxml, /class="hero-image" src="{{hero.imageUrl}}" mode="aspectFill"/);
+  assert.match(wxml, /class="hero-image hero-image-single" src="{{hero.imageUrl}}" mode="widthFix"/);
   assert.equal((wxml.match(/class="scenery-image"/g) || []).length, 2);
   assert.equal((wxml.match(/wx:if="{{item.title \|\|[^"]*}}" class="scenery-copy"/g) || []).length, 2);
   assert.match(wxml, /wx:if="{{hero.kicker \|\| hero.title \|\| hero.subtitle}}" class="hero-copy"/);

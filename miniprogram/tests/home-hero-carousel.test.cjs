@@ -32,15 +32,35 @@ test("native home renders an independent autoplay swiper only for multiple hero 
   const walk = (node) => node && typeof node === "object"
     ? [node, ...(node.children || []).flatMap(walk)] : [];
   const renderHero = (images) => {
-    context.serialized = JSON.stringify({ modules: [{ id: "HERO", enabled: true }], hero: hero(images) });
+    context.serialized = JSON.stringify({ modules: [{ id: "HERO", enabled: true }], hero: hero(images), heroIndex: 1, heroHeightRpx: 563 });
     return walk(render(vm.runInNewContext("JSON.parse(serialized)", context)));
   };
   const single = renderHero(undefined);
   assert.ok(!single.some(node => node.tag === "wx-swiper"));
-  assert.deepEqual(Array.from(single.filter(node => node.tag === "wx-image"), node => node.attr.src), [legacy]);
+  assert.deepEqual(Array.from(single.filter(node => node.tag === "wx-image"), node => [node.attr.src,node.attr.mode]), [[legacy,"widthFix"]]);
   const multiple = renderHero([first, second]);
   const swiper = multiple.find(node => node.tag === "wx-swiper");
   assert.ok(swiper);
   assert.ok(Object.hasOwn(swiper.attr, "autoplay"));
+  assert.equal(swiper.attr.current,1);
+  assert.equal(swiper.attr.style,"height:563rpx");
+  assert.ok(multiple.filter(node=>node.tag==="wx-image").every(node=>node.attr.mode==="aspectFit"));
   assert.deepEqual(Array.from(multiple.filter(node => node.tag === "wx-image"), node => node.attr.src), [first, second]);
+});
+
+test("the active home image controls height and late inactive image events cannot change it", () => {
+  let definition;
+  global.Page = d => {definition=d;};
+  require("../dist/pages/home/index.js");
+  const p = { ...definition, data: {...structuredClone(definition.data), hero:hero([first,second])}, setData(patch){Object.assign(this.data,patch);} };
+  const loaded=(url,width,height)=>p.onHeroImageLoad({ currentTarget:{dataset:{url}},detail:{width,height} });
+  const swipe=current=>p.onHeroSlideChange({detail:{current}});
+  loaded(first,967,470); assert.equal(p.data.heroHeightRpx,365);
+  loaded(second,800,1200); assert.equal(p.data.heroHeightRpx,365);
+  swipe(1); assert.equal(p.data.heroHeightRpx,1125);
+  loaded(first,1000,500); assert.equal(p.data.heroHeightRpx,1125);
+  loaded("/assets/old-saved-cover.jpg",400,800);
+  loaded(second,0,100); assert.equal(p.data.heroHeightRpx,1125);
+  swipe(7); assert.equal(p.data.heroIndex,1);
+  swipe(0); assert.equal(p.data.heroHeightRpx,375);
 });

@@ -46,7 +46,10 @@ const epoch = new RequestEpoch();
 const equipmentEpoch = new RequestEpoch();
 const articleEpoch = new RequestEpoch();
 
+const DEFAULT_HERO_HEIGHT_RPX = 366;
+
 Page({
+  _heroHeights: undefined as Map<string, number> | undefined,
   ...tabSwipeHandlers,
   data: {
     pageMotionClass: "",
@@ -54,6 +57,8 @@ Page({
     topInset: 48,
     modules: defaultHomeModules,
     hero: defaultHeroView,
+    heroIndex: 0,
+    heroHeightRpx: DEFAULT_HERO_HEIGHT_RPX,
     shortcutColumns: 4,
     activitiesHeader: defaultActivitiesHeader,
     shopConfig: defaultShopView,
@@ -169,6 +174,14 @@ Page({
             imageUrl: mediaUrl(item.imageUrl),
           }))
         : [];
+      const heroUrls = normalized.hero.imageUrls;
+      const previousHeroUrl = this.data.hero.imageUrls[this.data.heroIndex];
+      const heroIndex = Math.max(0, heroUrls.indexOf(previousHeroUrl));
+      if (this._heroHeights) {
+        for (const url of this._heroHeights.keys()) {
+          if (!heroUrls.includes(url)) this._heroHeights.delete(url);
+        }
+      }
       this._layoutManaged = true;
       epoch.invalidate();
       equipmentEpoch.invalidate();
@@ -177,6 +190,8 @@ Page({
       this.setData({
         modules: normalized.modules,
         hero: normalized.hero,
+        heroIndex,
+        heroHeightRpx: this._heroHeights?.get(heroUrls[heroIndex]) || DEFAULT_HERO_HEIGHT_RPX,
         shortcutColumns: normalized.shortcutColumns,
         categories: normalized.shortcuts,
         shortcutLoading: false,
@@ -307,6 +322,24 @@ Page({
         void this.dispatchAction(slide.action);
       }
     });
+  },
+  onHeroImageLoad(event: WechatMiniprogram.CustomEvent<{ width: number; height: number }>) {
+    const url = event.currentTarget.dataset.url;
+    if (typeof url !== "string" || !this.data.hero.imageUrls.includes(url)) return;
+    const { width, height } = event.detail;
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+    const rpx = Math.max(1, Math.round(750 * height / width));
+    if (!Number.isSafeInteger(rpx)) return;
+    const heights = this._heroHeights || (this._heroHeights = new Map());
+    heights.set(url, rpx);
+    if (this.data.hero.imageUrls[this.data.heroIndex] === url && this.data.heroHeightRpx !== rpx)
+      this.setData({ heroHeightRpx: rpx });
+  },
+  onHeroSlideChange(event: WechatMiniprogram.CustomEvent<{ current: number }>) {
+    const heroIndex = event.detail.current;
+    const url = this.data.hero.imageUrls[heroIndex];
+    if (!Number.isInteger(heroIndex) || !url || heroIndex === this.data.heroIndex) return;
+    this.setData({ heroIndex, heroHeightRpx: this._heroHeights?.get(url) || DEFAULT_HERO_HEIGHT_RPX });
   },
   tapHero() {
     if (this.data.hero.action && this.data.hero.action.type !== "NONE") {
