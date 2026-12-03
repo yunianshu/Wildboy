@@ -155,6 +155,15 @@ test("checkout uses a compact quantity stepper and a reserved safe-area payment 
   assert.doesNotMatch(markup, /<view class="title">确认订单<\/view>/);
   assert.match(markup, /class="shipping-card"[\s\S]*class="checkout-stepper"[\s\S]*class="checkout-bottom"/);
   assert.match(markup, /bindtap="retryQuote"/);
+  const footer = markup.slice(markup.indexOf('class="checkout-bottom"'));
+  const action = footer.match(/<button[^>]*class="primary checkout-submit"[^>]*>/)?.[0] || "";
+  assert.match(action, /bindtap="checkoutPrimaryAction"/);
+  assert.match(action, /hover-class="none"/);
+  assert.doesNotMatch(action, /loading=/);
+  assert.equal((markup.match(/class="checkout-bottom"/g) || []).length, 1);
+  assert.doesNotMatch(markup, /bindtap="payExisting"/, "no replacement payment button");
+  assert.match(styles, /\.checkout-page\.page-motion\s*\{\s*animation:\s*none/);
+  assert.match(styles, /button\.checkout-submit\s*\{[^}]*height:\s*48px;[^}]*max-height:\s*48px/);
 });
 
 test("shared controls keep block actions and quiet text actions distinct", () => {

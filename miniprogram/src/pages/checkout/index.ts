@@ -385,6 +385,13 @@ Page({
       return "请阅读并同意当前隐私政策和用户协议";
     return "";
   },
+  checkoutPrimaryAction() {
+    if (this.data.order) {
+      if (this.data.order.status === "PENDING_PAYMENT") void this.payExisting();
+      return;
+    }
+    void this.submit();
+  },
   async submit() {
     if (this.data.busy || this.data.recoveringOrder || this.data.recoveryError) return;
     if (this.data.order) {

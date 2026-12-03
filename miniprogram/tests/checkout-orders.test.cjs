@@ -799,3 +799,13 @@ test("rapid quantity changes ignore late quotes and retry only the latest failed
   p.setData({ recoveryError: "原订单待核对" }); step(-1);
   assert.equal(pending.length, 3, "do not bypass unresolved order recovery");
 });
+
+test("one checkout action routes only to submit or continue pending payment", () => {
+  const p = checkout(), actions = [];
+  p.submit = async () => actions.push("submit");
+  p.payExisting = async () => actions.push("continue");
+  p.checkoutPrimaryAction();
+  p.setData({ order: baseOrder }); p.checkoutPrimaryAction();
+  p.setData({ order: { ...baseOrder, status: "PAID" } }); p.checkoutPrimaryAction();
+  assert.deepEqual(actions, ["submit", "continue"]);
+});
