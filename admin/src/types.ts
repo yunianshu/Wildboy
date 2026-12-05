@@ -144,6 +144,7 @@ export type AdminAccountSource = "WECHAT" | "PASSWORD" | "DEMO" | "OTHER";
 export interface AdminUser {
   id: string;
   nickname: string;
+  avatarUrl: string | null;
   realName: string | null;
   phone: string | null;
   profileCompleted: boolean;

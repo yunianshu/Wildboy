@@ -27,9 +27,11 @@ import {
   registrationTone,
   roleTone,
 } from "../statusTone";
+import AppIcon from "../components/AppIcon.vue";
 import UiState from "../components/UiState.vue";
 import FormModal from "../components/FormModal.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
+import UserAvatar from "../components/UserAvatar.vue";
 import RosterView from "./RosterView.vue";
 const rosterScope = ref<{ id: string; title: string } | null>(null);
 
@@ -120,6 +122,33 @@ const hasFilters = computed(() =>
     sourceDraft.value,
   ),
 );
+// 概览只在列表就是全量时统计；带筛选或翻页时这些数字不代表整体，不展示。
+// 用户总数由下方分页条显示，这里不重复。
+const overview = computed(() => {
+  if (
+    query.value ||
+    profile.value ||
+    role.value ||
+    accountSource.value ||
+    items.value.length !== total.value
+  )
+    return null;
+  const now = Date.now();
+  return {
+    completed: items.value.filter((user) => user.profileCompleted).length,
+    admins: items.value.filter((user) => user.role === "ADMIN").length,
+    recent: items.value.filter(
+      (user) => now - (Date.parse(user.createdAt) || 0) < 7 * 86400000,
+    ).length,
+  };
+});
+function regPercent(user: AdminUser) {
+  return user.registrationCount
+    ? Math.round(
+        (user.confirmedRegistrationCount / user.registrationCount) * 100,
+      )
+    : 0;
+}
 const roleDescription = computed(() => {
   const pending = pendingRole.value;
   if (!pending) return "";
@@ -488,9 +517,17 @@ useForegroundRefresh(() => {
         清除筛选
       </button>
     </form>
-    <p class="privacy-note">
-      用户资料默认脱敏。完整联系方式请到对应活动名单核验。
-    </p>
+    <div v-if="items.length" class="users-summary">
+      <p v-if="overview" class="users-summary-stats">
+        <span>资料已完善 <b>{{ overview.completed }}</b></span>
+        <span>管理员 <b>{{ overview.admins }}</b></span>
+        <span>近 7 天新增 <b>{{ overview.recent }}</b></span>
+      </p>
+      <p class="users-privacy">
+        <AppIcon name="lock" :size="14" />
+        用户资料默认脱敏。完整联系方式请到对应活动名单核验。
+      </p>
+    </div>
     <p v-if="notice && !detailId" class="success-box" role="status">
       {{ notice }}
     </p>
@@ -535,12 +572,28 @@ useForegroundRefresh(() => {
           </tr>
         </thead>
         <tbody role="rowgroup">
-          <tr role="row" v-for="user in items" :key="user.id">
+          <tr
+            role="row"
+            v-for="user in items"
+            :key="user.id"
+            :class="{ 'is-open': detailId === user.id }"
+          >
             <td role="cell" data-cell="title">
-              <strong>{{ user.nickname || "未设置昵称" }}</strong
-              ><br /><span class="record-id" :title="user.id">{{
-                user.id
-              }}</span>
+              <div class="user-identity">
+                <UserAvatar
+                  :name="user.nickname"
+                  :src="user.avatarUrl"
+                  :icon="
+                    user.accountSource === 'PASSWORD' ? 'shield' : 'user'
+                  "
+                />
+                <div class="user-identity-copy">
+                  <strong>{{ user.nickname || "未设置昵称" }}</strong>
+                  <span class="record-id" :title="user.id">{{
+                    user.id
+                  }}</span>
+                </div>
+              </div>
             </td>
             <td role="cell" data-label="资料">
               {{ user.realName || "姓名未填写" }} ·
@@ -558,11 +611,21 @@ useForegroundRefresh(() => {
               >
             </td>
             <td role="cell" data-label="报名">
-              有效 {{ user.confirmedRegistrationCount }} / 全部
-              {{ user.registrationCount }}
-              <template v-if="user.pendingRegistrationCount != null">
-                · 待支付 {{ user.pendingRegistrationCount }}
-              </template>
+              <div class="user-reg">
+                <span class="user-reg-bar" aria-hidden="true"
+                  ><i :style="{ width: regPercent(user) + '%' }"></i
+                ></span>
+                <span>
+                  有效 {{ user.confirmedRegistrationCount }} / 全部
+                  {{ user.registrationCount }}
+                </span>
+                <span
+                  v-if="user.pendingRegistrationCount"
+                  class="user-reg-pending"
+                >
+                  · 待支付 {{ user.pendingRegistrationCount }}
+                </span>
+              </div>
             </td>
             <td role="cell" data-label="注册时间">
               {{ dateTime(user.createdAt) }}
@@ -592,41 +655,54 @@ useForegroundRefresh(() => {
 
     <FormModal
       v-if="detailId"
-      size="lg"
+      size="sm"
+      placement="right"
       class="user-detail-dialog"
       @close="closeUser"
       ><template #title><h2>用户详情</h2></template>
       <div aria-label="用户详情">
-        <p class="record-id">
-          {{ detail?.user.nickname || "正在读取用户" }} · 用户编号：{{
-            detailId
-          }}
-        </p>
-        <RouterLink
-          v-if="detail"
-          class="text-button"
-          :to="{ path: '/memberships', query: { userId: detailId } }"
-          >管理会员身份</RouterLink
-        >
-        <nav class="user-detail-tabs" aria-label="用户详情视图">
-          <button
-            :class="{ primary: detailTab === 'profile' }"
-            :aria-pressed="detailTab === 'profile'"
-            :disabled="interactionLocked"
-            @click="detailTab = 'profile'"
-          >
-            资料与权限</button
-          ><button
-            :class="{ primary: detailTab === 'history' }"
-            :aria-pressed="detailTab === 'history'"
-            :disabled="interactionLocked"
-            @click="detailTab = 'history'"
-          >
-            报名历史<template v-if="detail">
-              · {{ detail.user.registrationCount }}</template
+        <div class="user-detail-heading">
+          <UserAvatar
+            v-if="detail"
+            :name="detail.user.nickname"
+            :src="detail.user.avatarUrl"
+          :size="48"
+          :icon="
+            detail.user.accountSource === 'PASSWORD' ? 'shield' : 'user'
+          "
+        />
+        <div class="user-identity-copy">
+          <strong>{{ detail?.user.nickname || "正在读取用户" }}</strong>
+          <span class="record-id">用户编号：{{ detailId }}</span>
+        </div>
+        </div>
+        <div class="user-detail-tabs-row">
+          <nav class="user-detail-tabs" aria-label="用户详情视图">
+            <button
+              :class="{ primary: detailTab === 'profile' }"
+              :aria-pressed="detailTab === 'profile'"
+              :disabled="interactionLocked"
+              @click="detailTab = 'profile'"
             >
-          </button>
-        </nav>
+              资料与权限</button
+            ><button
+              :class="{ primary: detailTab === 'history' }"
+              :aria-pressed="detailTab === 'history'"
+              :disabled="interactionLocked"
+              @click="detailTab = 'history'"
+            >
+              报名历史<template v-if="detail">
+                · {{ detail.user.registrationCount }}</template
+              >
+            </button>
+          </nav>
+          <RouterLink
+            v-if="detail"
+            class="text-button"
+            :to="{ path: '/memberships', query: { userId: detailId } }"
+            >管理会员身份</RouterLink
+          >
+        </div>
         <UiState v-if="detailLoading && !detail" kind="loading" compact
           >正在读取用户详情…</UiState
         >

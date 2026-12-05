@@ -186,6 +186,7 @@ onUnmounted(() => {
 .form-modal-backdrop.form-modal-right-backdrop {
   padding: 0;
   justify-content: flex-end;
+  background: var(--rf-overlay-soft);
 }
 .form-modal.form-modal-right {
   width: min(100%, 880px);

@@ -34,6 +34,8 @@
   --rf-primary-text: #126743;
   --rf-primary-hover: #105f40;
   --rf-overlay: rgb(19 39 31 / 30%);
+  /* 右侧抽屉保留身后的列表供对照，遮罩只作提示，不把页面压暗。 */
+  --rf-overlay-soft: rgb(19 39 31 / 16%);
   --rf-floating-shadow-color: #0b1f18b3;
   --rf-modal-radius: 16px;
   --rf-mini-control-height: 48px;

@@ -8,6 +8,7 @@ import type { AdminUser, AdminUserDetail } from "../src/types";
 const user: AdminUser = {
   id: "wechat-user-1",
   nickname: "同行人小林",
+  avatarUrl: null,
   realName: "林*",
   phone: "138****8000",
   role: "USER",
@@ -102,6 +103,10 @@ async function render(fetcher: ReturnType<typeof vi.fn>) {
         component: { template: "<p>活动订单</p>" },
       },
       {
+        path: "/memberships",
+        component: { template: "<p>会员管理</p>" },
+      },
+      {
         path: "/activities/:id/registrations",
         component: { template: "<p>活动名单</p>" },
       },
@@ -164,6 +169,126 @@ describe("user management and WeChat admin roles", () => {
       ),
     ).toBe("8");
     expect(roleWrites(fetcher)).toHaveLength(0);
+  });
+  it("shows an uploaded avatar in the list and detail, and a nickname initial without one", async () => {
+    const photographed = { ...user, avatarUrl: "/assets/uploads/avatar-1.png" };
+    const anonymous = {
+      ...user,
+      id: "second-user",
+      nickname: "wx_test1111",
+      avatarUrl: null,
+    };
+    const fetcher = vi.fn(async (path: string) =>
+      response(
+        path.includes(`/users/${user.id}?`)
+          ? detail(photographed)
+          : list([photographed, anonymous]),
+      ),
+    );
+    const wrapper = await render(fetcher);
+    const cells = wrapper.findAll("tbody tr td[data-cell='title']");
+    expect(cells[0]!.get("img").attributes("src")).toBe(
+      photographed.avatarUrl,
+    );
+    expect(cells[0]!.text()).toContain(photographed.nickname);
+    expect(cells[1]!.find("img").exists()).toBe(false);
+    expect(cells[1]!.get(".user-avatar").text()).toBe("W");
+    await openDetail(wrapper);
+    expect(
+      wrapper.get('[aria-label="用户详情"]').get("img").attributes("src"),
+    ).toBe(photographed.avatarUrl);
+  });
+  it("falls back to the nickname initial when an avatar fails to load", async () => {
+    const fetcher = vi.fn(async () =>
+      response(
+        list([{ ...user, avatarUrl: "/assets/uploads/avatar-missing.png" }]),
+      ),
+    );
+    const wrapper = await render(fetcher);
+    await wrapper.get("tbody img").trigger("error");
+    expect(wrapper.find("tbody img").exists()).toBe(false);
+    expect(wrapper.get("tbody .user-avatar").text()).toBe("同");
+  });
+  it("summarises an unfiltered list and hides the overview once a filter or paging narrows it", async () => {
+    const admin = {
+      ...user,
+      id: "admin-user",
+      nickname: "后台管理员",
+      accountSource: "PASSWORD" as const,
+      role: "ADMIN" as const,
+      wechatVerified: false,
+      canChangeRole: false,
+      profileCompleted: false,
+      createdAt: new Date(Date.now() - 86400000).toISOString(),
+    };
+    const older = { ...user, createdAt: "2026-01-01T00:00:00Z" };
+    const fetcher = vi.fn(async (path: string) =>
+      response(
+        new URL(path, "http://local").searchParams.get("role")
+          ? list([admin])
+          : list([older, admin]),
+      ),
+    );
+    const wrapper = await render(fetcher);
+    const summary = () => wrapper.get(".users-summary").text();
+    // 用户总数只在分页条里出现一次。
+    expect(summary()).not.toContain("位用户");
+    expect(summary()).toMatch(/资料已完善\s*1/);
+    expect(summary()).toMatch(/管理员\s*1/);
+    expect(summary()).toMatch(/近 7 天新增\s*1/);
+    expect(wrapper.get(".users-privacy").text()).toContain(
+      "用户资料默认脱敏",
+    );
+    expect(wrapper.get(".pagination-count").text()).toBe("共 2 条");
+    await wrapper.get('select[name="role"]').setValue("ADMIN");
+    await flushPromises();
+    expect(wrapper.find(".users-summary-stats").exists()).toBe(false);
+    expect(summary()).toContain("用户资料默认脱敏");
+    expect(wrapper.get(".pagination-count").text()).toBe("共 1 条");
+    const paged = await render(
+      vi.fn(async () => response(list([older], 0, 16))),
+    );
+    expect(paged.find(".users-summary-stats").exists()).toBe(false);
+    expect(paged.get(".pagination").text()).toContain("共 16 条");
+  });
+  it("draws registration progress from confirmed share and only mentions pending payments when there are any", async () => {
+    const waiting = {
+      ...user,
+      id: "second-user",
+      nickname: "另一位用户",
+      registrationCount: 4,
+      confirmedRegistrationCount: 1,
+      pendingRegistrationCount: 0,
+    };
+    const wrapper = await render(
+      vi.fn(async () => response(list([user, waiting]))),
+    );
+    const bars = wrapper.findAll(".user-reg-bar");
+    expect(bars).toHaveLength(2);
+    expect(bars[0]!.attributes("aria-hidden")).toBe("true");
+    expect(bars[0]!.get("i").attributes("style")).toContain("width: 60%");
+    expect(bars[1]!.get("i").attributes("style")).toContain("width: 25%");
+    expect(wrapper.get("tbody").text()).toContain("有效 1 / 全部 4");
+    expect(wrapper.findAll(".user-reg-pending")).toHaveLength(0);
+  });
+  it("keeps the open row marked and shows the detail as a right-hand drawer", async () => {
+    const wrapper = await render(standardFetch());
+    expect(wrapper.find("tbody tr.is-open").exists()).toBe(false);
+    await openDetail(wrapper);
+    expect(wrapper.findAll("tbody tr.is-open")).toHaveLength(1);
+    expect(wrapper.get("tbody tr.is-open").text()).toContain(user.nickname);
+    expect(wrapper.get(".user-detail-dialog .form-modal").classes()).toEqual(
+      expect.arrayContaining(["sm", "form-modal-right"]),
+    );
+    expect(wrapper.get(".user-detail-heading").text()).toContain(
+      `用户编号：${user.id}`,
+    );
+    expect(wrapper.get(".user-detail-tabs-row a").attributes("href")).toBe(
+      `/memberships?userId=${user.id}`,
+    );
+    await button(wrapper, "关闭").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("tbody tr.is-open").exists()).toBe(false);
   });
   it("applies encoded search/profile/role/source filters and keeps them on pagination", async () => {
     const fetcher = vi.fn(async (_path: string) =>

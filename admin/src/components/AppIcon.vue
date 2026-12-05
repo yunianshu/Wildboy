@@ -4,6 +4,7 @@ const paths: Record<string, string[]> = {
   order: ["M5 3h14v18l-3-2-4 2-4-2-3 2V3ZM8 8h8M8 12h8"],
   user: ["M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z"],
   shield: ["M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z", "m8 12 3 3 5-5"],
+  lock: ["M7 11V8a5 5 0 0 1 10 0v3", "M5 11h14v10H5zM12 15v3"],
   dashboard: ["M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
   template: ["M8 3H4v17h13v-4M8 3h9l4 4v9H8zM17 3v5h4"],
   refund: ["M3 10h11a6 6 0 0 1 0 12M3 10l5-5M3 10l5 5"],
