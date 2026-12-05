@@ -28,6 +28,9 @@
     "navigationBarTextStyle": "black",
     "backgroundColor": "#F6F8F3"
   },
+  "singlePage": {
+    "navigationBarFit": "squeezed"
+  },
   "permission": {
     "scope.userLocation": {
       "desc": "用于在地图上选择位置并填写收货地址"

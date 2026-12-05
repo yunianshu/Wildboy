@@ -9,8 +9,9 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // A-theme baseline protects home/tab behavior and layout. Home hashes
 // were refreshed for modular homepage customization, the About entry route the explicitly requested footer layout and the gallery video dialog introduced in 1d8a40f.
 // The home layout hash was refreshed again to hide the page scrollbar on the explore page (a ::-webkit-scrollbar rule, no layout change).
+// The home script hash was refreshed to turn on the system share menu (转发 / 分享到朋友圈) and adapt the Moments single-page mode.
 const protectedFiles = {
-  "pages/home/index.ts": "cfaffd92296943b99bd8fd4e53a2ce2cce4e3d2c7abb85460d90dea6887b667c",
+  "pages/home/index.ts": "818c3a9873b02d087966a81318125866dc2db1fc776abd31d98392a85c97b398",
   "pages/home/index.wxml": "38536b89182b23b6731ebaebe54c0894804e17e6485c8d8e38f6674df511364f",
   "pages/home/index.json": "5983938690a29e5e0c2c102a4d679490c6642acaa5b7db74d517b7785c686f12",
   "custom-tab-bar/index.ts": "49c31bba30887b7738d581e0855b4a0385b363c8d2a120845381ce777414f544",

@@ -26,6 +26,7 @@ import {
   defaultShopView,
   HomeActionLink,
   HomeGallerySlideView,
+  HomeHeroView,
   HomeQrImage,
   HomeShortcutView,
   isPublicHomeLayout,
@@ -48,9 +49,25 @@ const articleEpoch = new RequestEpoch();
 
 const DEFAULT_HERO_HEIGHT_RPX = 366;
 
+// 分享卡片：标题取主图上的品牌语，兜底文案与活动详情页一致。
+const HOME_PATH = "/pages/home/index";
+// 从朋友圈打开时进入「单页模式」，以场景值识别；app.json 的 singlePage 让页面排在系统导航栏下方。
+const SINGLE_PAGE_SCENE = 1154;
+
+function homeShareTitle(hero: HomeHeroView): string {
+  return hero.brandName && hero.brandCaption
+    ? `${hero.brandName} · ${hero.brandCaption}`
+    : "Wildboy · 一起去山野";
+}
+
 Page({
   _heroHeights: undefined as Map<string, number> | undefined,
   ...tabSwipeHandlers,
+  _singlePage: false,
+  // 朋友圈「单页模式」不能切换标签页：横向滑动不触发跳转，否则会提示「页面切换失败」。
+  endTabSwipe(event: WechatMiniprogram.TouchEvent) {
+    if (!this._singlePage) tabSwipeHandlers.endTabSwipe.call(this, event);
+  },
   data: {
     pageMotionClass: "",
     devMode: false,
@@ -90,11 +107,13 @@ Page({
     error: "",
   },
   onLoad() {
+    // 朋友圈「单页模式」下页面已排在系统导航栏下方，品牌名不必再避开状态栏。
+    this._singlePage = wx.getLaunchOptionsSync().scene === SINGLE_PAGE_SCENE;
     this.setData({
       devMode:
         config.devLogin &&
         wx.getAccountInfoSync().miniProgram.envVersion === "develop",
-      topInset: wx.getWindowInfo().statusBarHeight + 12,
+      topInset: this._singlePage ? 12 : wx.getWindowInfo().statusBarHeight + 12,
     });
     void this.load();
   },
@@ -135,6 +154,15 @@ Page({
   },
   onPullDownRefresh() {
     void this.load().finally(() => wx.stopPullDownRefresh());
+  },
+  // 系统菜单只有在页面定义了这两个函数时才显示「转发」和「分享到朋友圈」。
+  // 都不指定图片：代码包已接近 2MB 上限，交给微信用默认截图和 Logo。
+  onShareAppMessage() {
+    return { title: homeShareTitle(this.data.hero), path: HOME_PATH };
+  },
+  // 朋友圈分享只能打开当前页面。
+  onShareTimeline() {
+    return { title: homeShareTitle(this.data.hero) };
   },
   async load() {
     await Promise.all([this.loadHomeSections(), this.loadArticles()]);
