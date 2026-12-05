@@ -454,3 +454,10 @@ button.shortcut-close {
   line-height: 1.4;
   color: var(--color-ink, #20372c);
 }
+/* 探索页靠页面本身滚动；安卓与开发者工具会在右侧露出系统滚动条，这里不显示。 */
+::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+  color: transparent;
+}
