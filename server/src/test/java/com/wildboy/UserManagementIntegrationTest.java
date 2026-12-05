@@ -152,14 +152,17 @@ class UserManagementIntegrationTest {
     role(admin, owner.user(), "ADMIN", 0).andExpect(status().isOk());
     auth.user("dev:viewer", "Demo", "USER"); auth.user("smoke:viewer", "Smoke", "USER");
     auth.user("legacy:viewer", "Legacy", "USER");
+    db.update("UPDATE app_user SET avatar_url='/assets/uploads/avatar-fixture.png' WHERE id=?", owner.user().id());
     mvc.perform(get("/api/v1/admin/users?role=ADMIN&accountSource=WECHAT&profile=COMPLETE&size=1")
         .header("Authorization", bearer(admin))).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
         .andExpect(jsonPath("$.items[0].id").value(owner.user().id())).andExpect(jsonPath("$.items[0].role").value("ADMIN"))
+        .andExpect(jsonPath("$.items[0].avatarUrl").value("/assets/uploads/avatar-fixture.png"))
         .andExpect(jsonPath("$.items[0].realName").value("张***")).andExpect(jsonPath("$.items[0].phone").value("138****0000"))
         .andExpect(jsonPath("$.items[0].version").value(1)).andExpect(jsonPath("$.items[0].canChangeRole").value(true))
         .andExpect(jsonPath("$.items[0].externalId").doesNotExist()).andExpect(jsonPath("$.items[0].openid").doesNotExist());
     mvc.perform(get("/api/v1/admin/users?accountSource=DEMO").header("Authorization", bearer(admin)))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2));
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+        .andExpect(jsonPath("$.items[0].avatarUrl").value(org.hamcrest.Matchers.nullValue()));
     mvc.perform(get("/api/v1/admin/users?query=张三").header("Authorization", bearer(admin)))
         .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
     mvc.perform(get("/api/v1/admin/users").header("Authorization", bearer(admin)))
@@ -169,8 +172,10 @@ class UserManagementIntegrationTest {
   @Test void adminDetailMasksParticipantNamesPhonesAndIdentitiesAndIncludesPromotedUsers() throws Exception {
     var owner = verified(); complete(owner.user()); var a = activity(true);
     activities.register(a.id(), owner.user().id(), input(true)); role(admin, owner.user(), "ADMIN", 0).andExpect(status().isOk());
+    db.update("UPDATE app_user SET avatar_url='/assets/uploads/avatar-fixture.png' WHERE id=?", owner.user().id());
     mvc.perform(get("/api/v1/admin/users/" + owner.user().id()).header("Authorization", bearer(admin)))
         .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value("ADMIN"))
+        .andExpect(jsonPath("$.user.avatarUrl").value("/assets/uploads/avatar-fixture.png"))
         .andExpect(jsonPath("$.user.realName").value("张***"))
         .andExpect(jsonPath("$.registrations.items[0].participants[0].participantName").value("李***"))
         .andExpect(jsonPath("$.registrations.items[0].participants[0].phone").value("139****0000"))

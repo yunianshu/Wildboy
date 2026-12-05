@@ -60,6 +60,7 @@ public class UserService {
       return new AdminUser(
               r.getString("id"),
               r.getString("nickname"),
+              r.getString("avatar_url"),
               maskName(r.getString("real_name")),
               maskPhone(r.getString("phone")),
               r.getObject("profile_completed_at", OffsetDateTime.class) != null,

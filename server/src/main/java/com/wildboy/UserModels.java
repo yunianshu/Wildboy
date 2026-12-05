@@ -35,6 +35,7 @@ public final class UserModels {
   public record AdminUser(
       String id,
       String nickname,
+      String avatarUrl,
       String realName,
       String phone,
       boolean profileCompleted,
