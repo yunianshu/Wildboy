@@ -2,7 +2,7 @@
   <ui-state wx:if="{{loading}}" kind="loading">正在读取资料</ui-state>
 
   <view wx:elif="{{user}}" class="profile-content">
-    <view class="profile-intro">头像和昵称均为选填，不影响登录与报名。</view>
+    <view class="profile-intro">{{onboarding ? '请先上传头像并填写昵称，完成后即可完成登录。' : '修改后的头像和昵称将用于个人主页与活动展示。'}}</view>
 
     <view class="uf-card profile-fields">
       <button
@@ -18,7 +18,7 @@
           <image wx:else class="avatar-placeholder" src="/assets/icons-slate/user.svg" mode="aspectFit" />
         </view>
         <view class="avatar-copy">
-          <view class="profile-label">头像</view>
+          <view class="profile-label">头像<text wx:if="{{onboarding}}" class="required-mark">*</text></view>
           <view class="avatar-action">{{avatarPreview ? '更换头像' : '选择头像'}}</view>
         </view>
         <image class="avatar-chevron" src="/assets/icons-slate/chevron-right.svg" mode="aspectFit" />
@@ -26,7 +26,7 @@
       <view class="uf-caption avatar-hint">JPG 或 PNG，最大 2 MB，尺寸不超过 1024 × 1024</view>
 
       <view class="nickname-field">
-        <label class="profile-label" for="display-nickname">昵称</label>
+        <label class="profile-label" for="display-nickname">昵称<text wx:if="{{onboarding}}" class="required-mark">*</text></label>
         <input
           wx:for="{{inputKeys}}"
           wx:key="*this"
@@ -45,17 +45,17 @@
       </view>
     </view>
 
-    <view wx:if="{{!canChooseAvatar || !canReviewNickname}}" class="uf-note">当前微信版本不支持完整的头像和昵称设置，请升级微信或暂时跳过。</view>
+    <view wx:if="{{!canChooseAvatar || !canReviewNickname}}" class="uf-note">{{onboarding ? '当前微信版本不支持完整的头像和昵称设置，请升级微信后再登录。' : '当前微信版本不支持完整的头像和昵称设置，请升级微信或暂不修改。'}}</view>
     <view wx:if="{{reviewing}}" class="uf-note">
-      <view>正在等待微信审核昵称。未响应时可重新输入或跳过。</view>
+      <view>{{onboarding ? '正在等待微信审核昵称，未响应时可重新输入。' : '正在等待微信审核昵称。未响应时可重新输入或跳过。'}}</view>
       <button class="text-button" bindtap="resetNicknameReview" disabled="{{saving}}">重新输入昵称</button>
     </view>
     <view wx:if="{{error}}" class="error" role="alert">{{error}}</view>
 
     <view class="profile-save">
-      <view class="uf-caption profile-save-note">未填写的项目会保留原资料。可在「报名联系人」中修改本人姓名和手机号。</view>
-      <button class="primary ui-button ui-button-block" bindtap="save" loading="{{saving}}" disabled="{{saving}}">{{saving ? '正在保存' : '保存资料'}}</button>
-      <button class="text-button profile-skip" bindtap="skip" disabled="{{saving}}">{{onboarding ? '暂时跳过' : '暂不修改'}}</button>
+      <view class="uf-caption profile-save-note">{{onboarding ? '头像和昵称为登录必填项。可在「报名联系人」中修改本人姓名和手机号。' : '未填写的项目会保留原资料。可在「报名联系人」中修改本人姓名和手机号。'}}</view>
+      <button class="primary ui-button ui-button-block" bindtap="save" loading="{{saving}}" disabled="{{saving}}">{{saving ? '正在保存' : (onboarding ? '保存并登录' : '保存资料')}}</button>
+      <button class="text-button profile-skip" bindtap="skip" disabled="{{saving}}">{{onboarding ? '取消登录' : '暂不修改'}}</button>
     </view>
   </view>
 

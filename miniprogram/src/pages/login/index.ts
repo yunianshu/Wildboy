@@ -3,6 +3,7 @@ import {
   login,
   request,
   hasSession,
+  clearPendingSession,
   sessionVersion,
   isSessionCurrent,
   ApiError,
@@ -143,9 +144,16 @@ Page({
         if (n !== this._epoch) return;
         if (shouldOfferDisplayProfile(result.user)) {
           this.setData({ success: true });
-          wx.redirectTo({ url: "/pages/display-profile/index?from=login", fail: () => wx.navigateBack({
-            delta: 1, fail: () => wx.switchTab({ url: "/pages/mine/index" }),
-          }) });
+          wx.redirectTo({
+            url: "/pages/display-profile/index?from=login",
+            fail: () => {
+              clearPendingSession();
+              this.setData({
+                success: false,
+                error: "无法打开头像与昵称设置页，请重试",
+              });
+            },
+          });
           return;
         }
       }

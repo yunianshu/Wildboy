@@ -63,7 +63,7 @@ beforeEach(() => {
   api.login = async (v, current) => {
     if (!current()) throw new Error("取消");
     logins.push(v);
-    return {token:"session",user:{id:"u",role:"USER",accountSource:"WECHAT",wechatVerified:true,displayProfileCompleted:true}};
+    return {token:"session",user:{id:"u",role:"USER",accountSource:"WECHAT",wechatVerified:true,nickname:"测试用户",avatarUrl:"/assets/uploads/avatar-1.png",displayProfileCompleted:true}};
   };
 });
 function agree(p) {
@@ -116,6 +116,30 @@ test("fresh versions are sent to explicit login once without forced reader navig
   assert.equal(back, 1);
   await p.submit();
   assert.equal(logins.length, 1);
+});
+test("WeChat login missing avatar or custom nickname redirects to mandatory display-profile onboarding", async () => {
+  const redirected = [];
+  let cleared = 0;
+  wx.redirectTo = (o) => redirected.push(o.url);
+  api.clearPendingSession = () => { cleared++; };
+  api.login = async () => ({
+    token: "pending",
+    user: { id: "u-new", role: "USER", accountSource: "WECHAT", wechatVerified: true, nickname: "微信用户", avatarUrl: null, displayProfileCompleted: false },
+  });
+  const p = page("login");
+  agree(p);
+  await p.submit();
+  assert.deepEqual(redirected, ["/pages/display-profile/index?from=login"]);
+  assert.equal(back, 0);
+  assert.equal(cleared, 0);
+
+  wx.redirectTo = (o) => o.fail?.();
+  const p2 = page("login");
+  agree(p2);
+  await p2.submit();
+  assert.equal(cleared, 1);
+  assert.equal(p2.data.success, false);
+  assert.match(p2.data.error, /无法打开头像与昵称设置页/);
 });
 test("version changes reset viewed flags and consent without authenticating", async () => {
   const p = page("login");

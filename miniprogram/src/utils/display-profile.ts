@@ -4,9 +4,16 @@ const PROMPT_KEY = "wildboy-display-profile-seen:";
 export function displayAvatar(user: User | null): string {
   return user?.avatarUrl ? mediaUrl(user.avatarUrl) : "";
 }
+export function hasAvatar(user: User | null): boolean {
+  return !!displayAvatar(user);
+}
+export function hasCustomNickname(user: User | null): boolean {
+  const nickname = typeof user?.nickname === "string" ? user.nickname.trim() : "";
+  return !!nickname && nickname !== "微信用户";
+}
 export function shouldOfferDisplayProfile(user: User): boolean {
-  if (user.accountSource !== "WECHAT" || !user.wechatVerified || user.displayProfileCompleted !== false) return false;
-  try { return wx.getStorageSync(PROMPT_KEY + user.id) !== true; } catch { return true; }
+  if (user.accountSource !== "WECHAT" || !user.wechatVerified) return false;
+  return !hasAvatar(user) || !hasCustomNickname(user);
 }
 export function markDisplayProfileSeen(userId: string): void {
   try { wx.setStorageSync(PROMPT_KEY + userId, true); } catch { /* Optional preference must not block login. */ }

@@ -1,9 +1,16 @@
 import { config } from "../config";
 import { AuthResult, User } from "./models";
 const TOKEN_KEY = "wildboy-session";
+let pendingToken: string | undefined;
 let loginPromise: Promise<AuthResult> | undefined;
 let sessionEpoch = 0;
 let authenticationAttempt = 0;
+function requiresMandatoryDisplayProfile(user: User): boolean {
+  if (user.accountSource !== "WECHAT" || user.wechatVerified !== true) return false;
+  const nickname = typeof user.nickname === "string" ? user.nickname.trim() : "";
+  const hasAvatar = typeof user.avatarUrl === "string" && !!mediaUrl(user.avatarUrl);
+  return !hasAvatar || !nickname || nickname === "微信用户";
+}
 export function sessionVersion(): number {
   return sessionEpoch;
 }
@@ -27,16 +34,41 @@ function saveAuthentication(result: AuthResult, attempt: number): AuthResult {
       || !["USER", "ADMIN"].includes(result.user.role))
     throw new Error("登录响应异常");
   sessionEpoch++;
-  wx.setStorageSync(TOKEN_KEY, result.token);
+  if (requiresMandatoryDisplayProfile(result.user)) {
+    wx.removeStorageSync(TOKEN_KEY);
+    pendingToken = result.token;
+  } else {
+    pendingToken = undefined;
+    wx.setStorageSync(TOKEN_KEY, result.token);
+  }
   return result;
 }
 export function hasSession(): boolean {
   return !!wx.getStorageSync(TOKEN_KEY);
 }
+export function hasPendingSession(): boolean {
+  return !!pendingToken;
+}
+export function commitPendingSession(version?: number): boolean {
+  if (!pendingToken) return false;
+  if (typeof version === "number" && version !== sessionEpoch) return false;
+  wx.setStorageSync(TOKEN_KEY, pendingToken);
+  pendingToken = undefined;
+  return true;
+}
+export function clearPendingSession(version?: number): void {
+  if (!pendingToken) return;
+  if (typeof version === "number" && version !== sessionEpoch) return;
+  sessionEpoch++;
+  authenticationAttempt++;
+  loginPromise = undefined;
+  pendingToken = undefined;
+}
 export function logout() {
   sessionEpoch++;
   authenticationAttempt++;
   loginPromise = undefined;
+  pendingToken = undefined;
   wx.removeStorageSync(TOKEN_KEY);
 }
 export class ApiError extends Error {
@@ -76,7 +108,7 @@ export function request<T>(
     return Promise.reject(new Error("正式服务必须使用 HTTPS"));
   const token = path.startsWith("/auth/")
     ? undefined
-    : wx.getStorageSync(TOKEN_KEY);
+    : (wx.getStorageSync(TOKEN_KEY) || pendingToken);
   const version = sessionEpoch;
   return new Promise((resolve, reject) =>
     wx.request({
@@ -89,9 +121,10 @@ export function request<T>(
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       success(res) {
+        const activeToken = wx.getStorageSync(TOKEN_KEY) || pendingToken;
         if (
           token &&
-          (version !== sessionEpoch || token !== wx.getStorageSync(TOKEN_KEY))
+          (version !== sessionEpoch || token !== activeToken)
         ) {
           reject(
             new ApiError("账号已切换，请刷新页面", 409, "SESSION_CHANGED"),
@@ -108,7 +141,7 @@ export function request<T>(
         if (
           res.statusCode === 401 &&
           token &&
-          token === wx.getStorageSync(TOKEN_KEY)
+          token === activeToken
         )
           logout();
         reject(

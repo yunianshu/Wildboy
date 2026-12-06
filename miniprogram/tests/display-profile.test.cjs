@@ -2,7 +2,7 @@ const {test, beforeEach} = require("node:test");
 const assert = require("node:assert/strict");
 const api = require("../dist/utils/api.js");
 const helpers = require("../dist/utils/display-profile.js");
-let definition, current, calls, back, user, storage;
+let definition, current, calls, back, user, storage, pending, committed, cleared;
 global.Page = d => { definition = d; };
 global.wx = {
  navigateTo: ({url}) => calls.push(url),
@@ -18,9 +18,12 @@ function page() {
  return p;
 }
 beforeEach(() => {
- current=true;calls=[];back=0;storage={};
+ current=true;calls=[];back=0;storage={};pending=false;committed=0;cleared=0;
  user={id:"u",role:"USER",accountSource:"WECHAT",wechatVerified:true,nickname:"Existing",avatarUrl:"/assets/uploads/avatar-old.png",displayProfileCompleted:true};
- api.hasSession=()=>true; api.sessionVersion=()=>1; api.isSessionCurrent=()=>current;
+ api.hasSession=()=>!pending; api.hasPendingSession=()=>pending;
+ api.commitPendingSession=()=>{if(!pending)return false;pending=false;committed++;return true;};
+ api.clearPendingSession=()=>{if(pending){pending=false;cleared++;}};
+ api.sessionVersion=()=>1; api.isSessionCurrent=()=>current;
  api.getCurrentUser=async()=>({...user});
  api.request=async(path,method,data)=> {calls.push({path,method,data});return {...user,nickname:data.nickname||user.nickname,avatarUrl:data.avatarBase64?"/assets/uploads/avatar-new.png":user.avatarUrl,displayProfileCompleted:true};};
  helpers.readAvatarBase64=async()=>"aW1hZ2U=";
@@ -67,11 +70,46 @@ test("incomplete confirmed response is not treated as saved",async()=>{
  const p=page();await p.load();p.setData({avatarPath:"wxfile://avatar"});api.request=async()=>({...user,id:"different"});await p.save();
  assert.equal(p.data.saved,false);assert.ok(p.data.error);
 });
-test("optional prompting is scoped to real WeChat account and per-user skip",()=>{
- const fresh={...user,displayProfileCompleted:false};assert.equal(helpers.shouldOfferDisplayProfile(fresh),true);
- helpers.markDisplayProfileSeen("u");assert.equal(helpers.shouldOfferDisplayProfile(fresh),false);
- assert.equal(helpers.shouldOfferDisplayProfile({...fresh,id:"v"}),true);
- assert.equal(helpers.shouldOfferDisplayProfile({...fresh,id:"v",accountSource:"PASSWORD"}),false);
+test("mandatory display-profile applies to real WeChat accounts missing avatar or custom nickname",()=>{
+ const missingBoth={...user,nickname:"微信用户",avatarUrl:null,displayProfileCompleted:false};
+ assert.equal(helpers.shouldOfferDisplayProfile(missingBoth),true);
+ helpers.markDisplayProfileSeen("u");
+ assert.equal(helpers.shouldOfferDisplayProfile(missingBoth),true);
+ assert.equal(helpers.shouldOfferDisplayProfile({...user,avatarUrl:""}),true);
+ assert.equal(helpers.shouldOfferDisplayProfile({...user,nickname:"微信用户"}),true);
+ assert.equal(helpers.shouldOfferDisplayProfile(user),false);
+ assert.equal(helpers.shouldOfferDisplayProfile({...missingBoth,id:"v",accountSource:"PASSWORD"}),false);
+});
+
+test("login onboarding requires both avatar and custom nickname and commits pending session on save",async()=>{
+ pending=true;
+ user={id:"u",role:"USER",accountSource:"WECHAT",wechatVerified:true,nickname:"微信用户",avatarUrl:null,displayProfileCompleted:false};
+ const p=page();p.setData({onboarding:true});await p.load();
+ assert.equal(p.data.nickname,"");
+ await p.save();
+ assert.match(p.data.error,/请先上传一张头像/);assert.equal(calls.length,0);assert.equal(committed,0);
+ p.setData({avatarPath:"wxfile://avatar",avatarPreview:"wxfile://avatar"});
+ await p.save();
+ assert.match(p.data.error,/请先填写昵称/);assert.equal(calls.length,0);assert.equal(committed,0);
+ p.inputNickname({detail:{value:"山野小明"}});p.blurNickname({detail:{value:"山野小明"}});
+ p.reviewNickname({detail:{pass:true},currentTarget:{dataset:{reviewKey:p.inputGeneration}}});
+ p.visible=true;
+ await p.save();
+ assert.deepEqual(calls[0].data,{nickname:"山野小明",avatarBase64:"aW1hZ2U="});
+ assert.equal(p.data.saved,true);assert.equal(committed,1);assert.equal(back,1);
+});
+
+test("cancelling or unloading login onboarding clears pending session without logging in",async()=>{
+ pending=true;
+ user={id:"u",role:"USER",accountSource:"WECHAT",wechatVerified:true,nickname:"微信用户",avatarUrl:null,displayProfileCompleted:false};
+ const p=page();p.setData({onboarding:true});await p.load();
+ p.skip();
+ assert.equal(cleared,1);assert.equal(pending,false);assert.equal(back,1);
+
+ pending=true;
+ const p2=page();p2.setData({onboarding:true});await p2.load();
+ p2.onUnload();
+ assert.equal(cleared,2);assert.equal(pending,false);
 });
 
 test("nickname cannot save until current review passes",async()=>{

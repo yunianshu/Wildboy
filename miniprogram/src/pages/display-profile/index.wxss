@@ -63,6 +63,10 @@ button.avatar-picker-pressed {
   font-size: 15px;
   font-weight: 600;
 }
+.required-mark {
+  margin-left: 4px;
+  color: var(--rf-danger, #c83e37);
+}
 .avatar-action {
   margin-top: 2px;
   color: var(--rf-primary-text);

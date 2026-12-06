@@ -60,12 +60,56 @@ test("real login exchanges only one use wx code and persists server token", asyn
 test("verified WeChat administrators can log in again after a role grant", async () => {
   reply = o => o.success({ statusCode: 200, data: {
     token: "wechat-admin-session",
-    user: { id: "same-wechat-user", role: "ADMIN", accountSource: "WECHAT", wechatVerified: true },
+    user: { id: "same-wechat-user", role: "ADMIN", accountSource: "WECHAT", wechatVerified: true, nickname: "管理员", avatarUrl: "/assets/uploads/avatar-admin.png" },
   } });
   const result = await api.login(versions);
   assert.equal(result.user.id, "same-wechat-user");
   assert.equal(result.user.role, "ADMIN");
   assert.equal(store["wildboy-session"], "wechat-admin-session");
+});
+
+test("WeChat login without avatar or custom nickname stays pending until committed", async () => {
+  const authHeaders = [];
+  reply = (o) => {
+    if (o.url.endsWith("/auth/wechat")) {
+      o.success({
+        statusCode: 200,
+        data: {
+          token: "pending-wechat-token",
+          user: { id: "new-user", role: "USER", accountSource: "WECHAT", wechatVerified: true, nickname: "微信用户", avatarUrl: null },
+        },
+      });
+      return;
+    }
+    authHeaders.push(o.header.Authorization);
+    o.success({ statusCode: 200, data: { id: "new-user", role: "USER" } });
+  };
+  await api.login(versions);
+  assert.equal(api.hasSession(), false);
+  assert.equal(api.hasPendingSession(), true);
+  assert.equal(store["wildboy-session"], undefined);
+  await api.request("/me");
+  assert.deepEqual(authHeaders, ["Bearer pending-wechat-token"]);
+  assert.equal(api.commitPendingSession(), true);
+  assert.equal(api.hasSession(), true);
+  assert.equal(api.hasPendingSession(), false);
+  assert.equal(store["wildboy-session"], "pending-wechat-token");
+});
+
+test("clearing pending WeChat session discards uncompleted login", async () => {
+  reply = (o) => o.success({
+    statusCode: 200,
+    data: {
+      token: "pending-wechat-token",
+      user: { id: "new-user", role: "USER", accountSource: "WECHAT", wechatVerified: true, nickname: "已有昵称", avatarUrl: "" },
+    },
+  });
+  await api.login(versions);
+  assert.equal(api.hasPendingSession(), true);
+  api.clearPendingSession();
+  assert.equal(api.hasPendingSession(), false);
+  assert.equal(api.hasSession(), false);
+  assert.equal(store["wildboy-session"], undefined);
 });
 
 test("WeChat login still rejects password, demo and unverified administrator identities", async () => {
