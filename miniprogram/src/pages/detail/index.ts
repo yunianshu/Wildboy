@@ -64,6 +64,19 @@ type AttendeeChip = {
   partySize: number;
 };
 
+// 同行伙伴头像墙：每行个数由后台设置（服务端限定 4–12），收起时只显示前几行。
+const ATTENDEE_DEFAULT_PER_ROW = 8;
+const ATTENDEE_MIN_PER_ROW = 4;
+const ATTENDEE_MAX_PER_ROW = 12;
+const ATTENDEE_COLLAPSED_ROWS = 3;
+
+export function attendeePerRow(value: unknown): number {
+  const count = Number(value);
+  return Number.isInteger(count) && count >= ATTENDEE_MIN_PER_ROW && count <= ATTENDEE_MAX_PER_ROW
+    ? count
+    : ATTENDEE_DEFAULT_PER_ROW;
+}
+
 type SignupSummary = Pick<Registration, "id" | "status"> & {
   participants: Pick<Registration["participants"][number], "id" | "participantName">[];
 };
@@ -138,6 +151,8 @@ Page({
     visibleAttendees: [] as AttendeeChip[],
     attendeeTotalParticipants: 0,
     attendeesExpanded: false,
+    attendeeColumns: ATTENDEE_DEFAULT_PER_ROW,
+    attendeeCollapsedCount: ATTENDEE_COLLAPSED_ROWS * ATTENDEE_DEFAULT_PER_ROW,
     registration: null as SignupSummary | null,
     activeOrder: null as Pick<ActivityOrder, "id"> | null,
     activeOrderText: "",
@@ -307,9 +322,13 @@ Page({
         };
       });
       const expanded = this.data.attendeesExpanded;
+      const columns = attendeePerRow(res.avatarsPerRow);
+      const collapsedCount = ATTENDEE_COLLAPSED_ROWS * columns;
       this.setData({
         attendees: chips,
-        visibleAttendees: expanded ? chips : chips.slice(0, 12),
+        attendeeColumns: columns,
+        attendeeCollapsedCount: collapsedCount,
+        visibleAttendees: expanded ? chips : chips.slice(0, collapsedCount),
         attendeeTotalParticipants: Number(res.totalParticipants) || chips.length,
       });
     } catch {
@@ -322,7 +341,7 @@ Page({
       attendeesExpanded: next,
       visibleAttendees: next
         ? this.data.attendees
-        : this.data.attendees.slice(0, 12),
+        : this.data.attendees.slice(0, this.data.attendeeCollapsedCount),
     });
   },
   attendeeAvatarFailed(e: WechatMiniprogram.CustomEvent) {
@@ -335,7 +354,7 @@ Page({
       attendees: updated,
       visibleAttendees: this.data.attendeesExpanded
         ? updated
-        : updated.slice(0, 12),
+        : updated.slice(0, this.data.attendeeCollapsedCount),
     });
   },
   openWxMap(item: {

@@ -65,7 +65,7 @@ it("shows wechat order center status and configures the detail path", async () =
 
   expect(w.get("h1").text()).toBe("基础配置");
   expect(w.findAll(".task-tabs button").map((button) => button.text())).toEqual(
-    ["微信订单路径", "微信订单对账"],
+    ["微信订单路径", "微信订单对账", "同行伙伴头像"],
   );
   expect(w.find('a[href*="/home-layout"]').exists()).toBe(false);
   expect(calls.map(([url]) => url)).toEqual([
@@ -330,5 +330,184 @@ it("applies both Beijing payment times together without querying until submitted
   expect(new URL(ordersCalls()[1]!, "https://example.test").searchParams.has("end")).toBe(false);
   await w.findAll(".wechat-orders-actions button").find((button) => button.text() === "重置")!.trigger("click");
   expect(trigger.text()).toContain("选择支付时间范围");
+  w.unmount();
+});
+
+function orderCenterStatusOk() {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      enabled: true,
+      orderDetailPathConfigured: true,
+      orderDetailPath: "pages/a",
+      confirmationCompleted: true,
+      pathErrcode: 0,
+      confirmationErrcode: 0,
+    }),
+  };
+}
+
+it("configures attendee avatars per row with a live preview", async () => {
+  const calls: Array<[string, any?]> = [];
+  let perRow = 8;
+  const fetchAttendee = vi.fn(async (url: string, opts: any = {}) => {
+    calls.push([url, opts]);
+    if (url.includes("/admin/wechat-order-center/status"))
+      return orderCenterStatusOk();
+    if (url.includes("/admin/attendee-display-settings")) {
+      if (opts.method === "PUT") perRow = JSON.parse(opts.body).avatarsPerRow;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ avatarsPerRow: perRow }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        opts.method ? { ...JSON.parse(opts.body), version: 4 } : {},
+    };
+  });
+  vi.stubGlobal("fetch", fetchAttendee);
+  const w = await view();
+  const attendeeCalls = () =>
+    calls.filter(([u]) => u.includes("/admin/attendee-display-settings"));
+  const card = w.get(".attendee-display-card");
+
+  // 进入页面时只读微信订单状态，切到页签才读取同行伙伴头像设置
+  expect(card.attributes("style")).toContain("display: none");
+  expect(attendeeCalls()).toEqual([]);
+  await w.findAll(".task-tabs button")[2]!.trigger("click");
+  await flushPromises();
+  expect(card.attributes("style")).not.toContain("display: none");
+  expect(card.get("h2").text()).toBe("同行伙伴头像");
+  expect(attendeeCalls().map(([u, o]) => [u, o?.method])).toEqual([
+    ["/api/v1/admin/attendee-display-settings", undefined],
+  ]);
+  const select = card.get('select[name="attendeePerRow"]');
+  expect((select.element as HTMLSelectElement).value).toBe("8");
+  expect(card.findAll("option").map((option) => option.text())).toEqual([
+    "4 个",
+    "5 个",
+    "6 个",
+    "7 个",
+    "8 个（默认）",
+    "9 个",
+    "10 个",
+    "11 个",
+    "12 个",
+  ]);
+  const grid = () =>
+    card
+      .get(".attendee-preview-grid")
+      .attributes("style")
+      ?.match(/repeat\((\d+),\s*minmax\(0,\s*1fr\)\)/)?.[1];
+  // 预览按手机宽度排两行：默认一行 8 个
+  expect(grid()).toBe("8");
+  expect(card.findAll(".attendee-preview-item")).toHaveLength(16);
+  expect(card.get(".attendee-preview-caption").text()).toContain(
+    "一行 8 个",
+  );
+  expect(card.get(".attendee-preview-bar").text()).toContain("16 人");
+  expect(card.get(".attendee-preview-badge").text()).toBe("×2");
+  const save = () => card.get("#attendee-display-form button[type=submit]");
+  expect(save().attributes("disabled")).toBeDefined();
+
+  // 改为 10 个 → 预览立即变为每行 10 个、共 20 个，保存后才发送 PUT
+  await select.setValue("10");
+  expect(grid()).toBe("10");
+  expect(card.findAll(".attendee-preview-item")).toHaveLength(20);
+  expect(card.get(".attendee-preview-caption").text()).toContain(
+    "一行 10 个",
+  );
+  expect(save().attributes("disabled")).toBeUndefined();
+  expect(attendeeCalls().filter(([, o]) => o?.method === "PUT")).toEqual([]);
+  await card.get("#attendee-display-form").trigger("submit");
+  await flushPromises();
+  expect(attendeeCalls().map(([u, o]) => [u, o?.method])).toEqual([
+    ["/api/v1/admin/attendee-display-settings", undefined],
+    ["/api/v1/admin/attendee-display-settings", "PUT"],
+  ]);
+  expect(JSON.parse(attendeeCalls()[1]![1].body)).toEqual({ avatarsPerRow: 10 });
+  expect(card.get(".success-box").text()).toContain("同行伙伴头像排布已保存");
+  expect(save().attributes("disabled")).toBeDefined();
+  w.unmount();
+});
+
+it("keeps the draft when the attendee layout fails to load or save", async () => {
+  let failLoad = true;
+  let failSave = true;
+  const fetchAttendee = vi.fn(async (url: string, opts: any = {}) => {
+    if (url.includes("/admin/wechat-order-center/status"))
+      return orderCenterStatusOk();
+    if (url.includes("/admin/attendee-display-settings")) {
+      if (opts.method === "PUT") {
+        return failSave
+          ? {
+              ok: false,
+              status: 400,
+              json: async () => ({
+                code: "VALIDATION_ERROR",
+                message: "请检查填写内容",
+              }),
+            }
+          : {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                avatarsPerRow: JSON.parse(opts.body).avatarsPerRow,
+              }),
+            };
+      }
+      return failLoad
+        ? {
+            ok: false,
+            status: 500,
+            json: async () => ({ message: "服务暂不可用" }),
+          }
+        : { ok: true, status: 200, json: async () => ({ avatarsPerRow: 6 }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        opts.method ? { ...JSON.parse(opts.body), version: 4 } : {},
+    };
+  });
+  vi.stubGlobal("fetch", fetchAttendee);
+  const w = await view();
+  await w.findAll(".task-tabs button")[2]!.trigger("click");
+  await flushPromises();
+  const card = w.get(".attendee-display-card");
+
+  // 读取失败时不出现表单，只提示重试，避免把默认值当成已保存的值
+  expect(card.find("#attendee-display-form").exists()).toBe(false);
+  expect(card.find(".attendee-preview").exists()).toBe(false);
+  expect(card.get(".ui-state-error").text()).toContain("服务暂不可用");
+
+  failLoad = false;
+  await card.get(".ui-state-error button").trigger("click");
+  await flushPromises();
+  const select = card.get('select[name="attendeePerRow"]');
+  expect((select.element as HTMLSelectElement).value).toBe("6");
+  expect(card.findAll(".attendee-preview-item")).toHaveLength(12);
+
+  // 保存被服务端拒绝 → 显示错误并保留所选数值，方便重试
+  await select.setValue("12");
+  await card.get("#attendee-display-form").trigger("submit");
+  await flushPromises();
+  expect(card.get(".error-box").text()).toContain("请检查填写内容");
+  expect((select.element as HTMLSelectElement).value).toBe("12");
+  const save = () => card.get("#attendee-display-form button[type=submit]");
+  expect(save().attributes("disabled")).toBeUndefined();
+
+  failSave = false;
+  await card.get("#attendee-display-form").trigger("submit");
+  await flushPromises();
+  expect(card.find(".error-box").exists()).toBe(false);
+  expect(card.get(".success-box").text()).toContain("同行伙伴头像排布已保存");
+  expect(save().attributes("disabled")).toBeDefined();
   w.unmount();
 });

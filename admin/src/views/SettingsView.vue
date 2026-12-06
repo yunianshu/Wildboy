@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { useForegroundRefresh } from "../foregroundRefresh";
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { currentUser, errorMessage, request } from "../api";
 import FormModal from "../components/FormModal.vue";
 import PaginationBar from "../components/PaginationBar.vue";
 import AppIcon from "../components/AppIcon.vue";
 import UiState from "../components/UiState.vue";
-const settingsTab = ref<"paths" | "reconcile">("paths");
+import type { AttendeeDisplaySettings } from "../types";
+const settingsTab = ref<"paths" | "reconcile" | "attendees">("paths");
 const settingsTabs = [
   { key: "paths", label: "微信订单路径" },
   { key: "reconcile", label: "微信订单对账" },
+  { key: "attendees", label: "同行伙伴头像" },
 ] as const;
 watch(settingsTab, (tab) => {
   if (tab === "paths" && !ocLoading.value) void loadOrderCenter();
+  if (tab === "attendees" && !savedPerRow.value && !attendeeLoading.value)
+    void loadAttendeeDisplay();
 });
 
 // 微信电商订单（订单中心）：订单数据由微信支付交易自动同步，此处管理订单详情跳转路径。
@@ -267,6 +271,85 @@ function wechatOrderStateLabel(state: number | undefined): string {
     ? ORDER_STATE_LABELS[state - 1]
     : `状态${state ?? "?"}`;
 }
+
+// 同行伙伴头像：小程序活动详情页「已报名同行伙伴」每行显示的头像数，范围与服务端校验一致。
+const PER_ROW_MIN = 4;
+const PER_ROW_MAX = 12;
+const PER_ROW_DEFAULT = 8;
+const PER_ROW_CHOICES = Array.from(
+  { length: PER_ROW_MAX - PER_ROW_MIN + 1 },
+  (_, i) => PER_ROW_MIN + i,
+);
+const attendeeDisplayPath = "/admin/attendee-display-settings";
+const perRow = ref(PER_ROW_DEFAULT);
+const savedPerRow = ref<number>();
+const attendeeLoading = ref(false);
+const attendeeSaving = ref(false);
+const attendeeLoadError = ref("");
+const attendeeError = ref("");
+const attendeeNotice = ref("");
+// 预览排两行示例，覆盖长昵称与多人报名角标。
+const PREVIEW_NICKNAMES = [
+  "阿野",
+  "小山",
+  "山野同行者",
+  "Luna",
+  "老周",
+  "微信用户",
+  "Mia",
+  "阿杰",
+  "橙子",
+  "Kevin",
+  "阿蕾",
+  "清风",
+];
+const previewAttendees = computed(() =>
+  Array.from({ length: perRow.value * 2 }, (_, i) => {
+    const nickname = PREVIEW_NICKNAMES[i % PREVIEW_NICKNAMES.length];
+    return {
+      key: i,
+      nickname,
+      initial: Array.from(nickname)[0],
+      partySize: i === 1 ? 2 : 1,
+    };
+  }),
+);
+
+async function loadAttendeeDisplay() {
+  attendeeLoading.value = true;
+  attendeeLoadError.value = "";
+  try {
+    const settings = await request<AttendeeDisplaySettings>(attendeeDisplayPath);
+    savedPerRow.value = perRow.value = settings.avatarsPerRow;
+  } catch (e) {
+    attendeeLoadError.value = errorMessage(e);
+  } finally {
+    attendeeLoading.value = false;
+  }
+}
+
+async function saveAttendeeDisplay() {
+  const value = Number(perRow.value);
+  if (!Number.isInteger(value) || value < PER_ROW_MIN || value > PER_ROW_MAX) {
+    attendeeError.value = `每行头像数需在 ${PER_ROW_MIN}–${PER_ROW_MAX} 个之间。`;
+    return;
+  }
+  if (attendeeSaving.value || !savedPerRow.value || value === savedPerRow.value) return;
+  attendeeSaving.value = true;
+  attendeeError.value = attendeeNotice.value = "";
+  try {
+    const settings = await request<AttendeeDisplaySettings>(attendeeDisplayPath, {
+      method: "PUT",
+      body: JSON.stringify({ avatarsPerRow: value }),
+    });
+    savedPerRow.value = perRow.value = settings.avatarsPerRow;
+    attendeeNotice.value = "同行伙伴头像排布已保存。";
+  } catch (e) {
+    attendeeError.value = errorMessage(e);
+  } finally {
+    attendeeSaving.value = false;
+  }
+}
 useForegroundRefresh(() => {
   if (
     settingsTab.value === "paths" &&
@@ -275,6 +358,15 @@ useForegroundRefresh(() => {
     !jumpDialog.value
   )
     void loadOrderCenter();
+  // 有未保存的修改时不刷新，避免覆盖正在编辑的数值。
+  if (
+    settingsTab.value === "attendees" &&
+    savedPerRow.value &&
+    !attendeeLoading.value &&
+    !attendeeSaving.value &&
+    perRow.value === savedPerRow.value
+  )
+    void loadAttendeeDisplay();
 });
 </script>
 <template>
@@ -599,6 +691,92 @@ useForegroundRefresh(() => {
         @change="changeWechatPage"
       />
     </section>
+    <section
+      v-show="settingsTab === 'attendees'"
+      class="order-center-card attendee-display-card"
+      aria-labelledby="attendee-display-heading"
+    >
+      <h2 id="attendee-display-heading">同行伙伴头像</h2>
+      <p class="order-center-note">
+        小程序活动详情页「已报名同行伙伴」每行显示的头像数量。头像随每行数量自动缩放，数量越多头像越小；仅对支持该设置的小程序版本生效。
+      </p>
+      <UiState v-if="attendeeLoading && !savedPerRow" kind="loading" compact
+        >正在读取显示设置…</UiState
+      >
+      <UiState v-else-if="attendeeLoadError && !savedPerRow" kind="error" compact
+        >{{ attendeeLoadError }}
+        <button class="text-button" @click="loadAttendeeDisplay">
+          重试
+        </button></UiState
+      >
+      <form
+        v-else-if="savedPerRow"
+        id="attendee-display-form"
+        class="display-form"
+        @submit.prevent="saveAttendeeDisplay"
+      >
+        <label>
+          每行头像数
+          <select
+            v-model.number="perRow"
+            name="attendeePerRow"
+            :disabled="attendeeSaving"
+            @change="attendeeError = attendeeNotice = ''"
+          >
+            <option v-for="n in PER_ROW_CHOICES" :key="n" :value="n">
+              {{ n }} 个{{ n === PER_ROW_DEFAULT ? "（默认）" : "" }}
+            </option>
+          </select>
+          <small class="field-hint">
+            可设 {{ PER_ROW_MIN }}–{{ PER_ROW_MAX }} 个，默认 {{ PER_ROW_DEFAULT }} 个。每行数量越少，头像和昵称显示得越大越完整。
+          </small>
+        </label>
+        <button
+          type="submit"
+          class="secondary"
+          :disabled="attendeeSaving || perRow === savedPerRow"
+        >
+          {{ attendeeSaving ? "正在保存…" : "保存" }}
+        </button>
+      </form>
+      <div v-if="savedPerRow" class="attendee-preview">
+        <p class="attendee-preview-caption" aria-live="polite">
+          预览 · 手机宽度下一行 {{ perRow }} 个
+        </p>
+        <div class="attendee-preview-screen" aria-hidden="true">
+          <div class="attendee-preview-card">
+            <div class="attendee-preview-bar">
+              已报名同行伙伴（{{ perRow * 2 }} 人）
+            </div>
+            <div
+              class="attendee-preview-grid"
+              :style="{ gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))` }"
+            >
+              <span
+                v-for="sample in previewAttendees"
+                :key="sample.key"
+                class="attendee-preview-item"
+              >
+                <span class="attendee-preview-avatar"
+                  >{{ sample.initial }}<i
+                    v-if="sample.partySize > 1"
+                    class="attendee-preview-badge"
+                    >×{{ sample.partySize }}</i
+                  ></span
+                >
+                <span class="attendee-preview-nick">{{ sample.nickname }}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p v-if="attendeeError" role="alert" class="error-box">
+        {{ attendeeError }}
+      </p>
+      <p v-if="attendeeNotice" role="status" class="success-box">
+        {{ attendeeNotice }}
+      </p>
+    </section>
   </main>
 </template>
 <style scoped>
@@ -772,5 +950,100 @@ useForegroundRefresh(() => {
   background: var(--tone-neutral-bg);
   color: var(--tone-neutral);
   overflow-wrap: anywhere;
+}
+.display-form {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.display-form label {
+  flex: 0 1 340px;
+  margin: 0;
+}
+.display-form button {
+  margin-top: 24px;
+}
+/* 窄屏时按钮换行到表单下方，不再需要与下拉框对齐的顶边距。 */
+@media (max-width: 720px) {
+  .display-form button {
+    margin-top: 0;
+  }
+}
+.attendee-preview {
+  margin-top: 16px;
+}
+.attendee-preview-caption {
+  margin: 0 0 8px;
+  color: var(--admin-muted);
+  font-size: 12px;
+}
+/* 预览尺寸与小程序详情页保持一致（miniprogram/src/pages/detail/index.wxss），屏幕宽度取 375px。 */
+.attendee-preview-screen {
+  max-width: 375px;
+  padding: 12px 16px;
+  border-radius: var(--admin-radius);
+  background: var(--rf-bg);
+  box-shadow: 0 0 0 1px var(--admin-line);
+}
+.attendee-preview-card {
+  padding: 12px 16px 16px;
+  border-radius: 12px;
+  background: var(--rf-surface);
+}
+.attendee-preview-bar {
+  margin-bottom: 12px;
+  color: var(--rf-ink);
+  font-size: 18px;
+  font-weight: 600;
+}
+.attendee-preview-grid {
+  display: grid;
+  gap: 12px 6px;
+}
+.attendee-preview-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.attendee-preview-avatar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(32px, 100%);
+  min-height: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--rf-soft);
+  color: var(--rf-primary-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.attendee-preview-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  padding: 0 3px;
+  border: 1px solid var(--rf-surface);
+  border-radius: 999px;
+  background: var(--rf-primary-text);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  font-style: normal;
+  line-height: 12px;
+}
+.attendee-preview-nick {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--rf-ink);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

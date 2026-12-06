@@ -185,7 +185,7 @@ class MembershipMergeMigrationTest {
       var legacyAttempt = db.queryForObject("SELECT confirm_reminded_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class);
       var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
-          .containsExactlyInAnyOrder("47", "47.1", "48", "49", "50", "51", "52");
+          .containsExactlyInAnyOrder("47", "47.1", "48", "49", "50", "51", "52", "53");
       assertThat(db.queryForObject("SELECT legacy_reminder_attempt_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class)).isEqualTo(legacyAttempt);
       assertThat(db.queryForObject("SELECT delivery_signed_at IS NULL AND confirm_reminded_at IS NULL FROM shop_order WHERE id='order'", Boolean.class)).isTrue();
       assertThat(db.queryForList("SELECT recommended_gear_urls FROM activity ORDER BY id", String.class))
@@ -210,6 +210,9 @@ class MembershipMergeMigrationTest {
           .containsEntry("display_name", null).containsEntry("remark", null);
       assertThat(db.queryForObject("SELECT primary_field FROM activity_boarding_point_settings WHERE id=1", String.class))
           .isEqualTo("REMARK");
+      // An existing database must get the default attendee grid width, not rely on the mini program fallback.
+      assertThat(db.queryForObject("SELECT avatars_per_row FROM attendee_display_settings WHERE id=1", Integer.class))
+          .isEqualTo(8);
       assertThat(db.queryForObject("SELECT COUNT(*) FROM activity_boarding_point WHERE address='景区大门'", Integer.class)).isZero();
       assertThat(db.queryForMap("SELECT rich_blocks,rich_markdown FROM activity_template WHERE id='legacy-template'"))
           .containsEntry("rich_blocks",legacyBlocks).containsEntry("rich_markdown",null);

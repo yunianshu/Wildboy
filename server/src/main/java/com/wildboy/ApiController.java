@@ -157,6 +157,17 @@ public class ApiController {
     return activities.saveBoardingDisplaySettings(input);
   }
 
+  @GetMapping("/admin/attendee-display-settings")
+  AttendeeDisplaySettings attendeeDisplaySettings() {
+    return activities.attendeeDisplaySettings();
+  }
+
+  @PutMapping("/admin/attendee-display-settings")
+  AttendeeDisplaySettings saveAttendeeDisplaySettings(
+      @Valid @RequestBody AttendeeDisplaySettings input) {
+    return activities.saveAttendeeDisplaySettings(input);
+  }
+
   @PostMapping("/admin/activities")
   ResponseEntity<Activity> create(
       @Valid @RequestBody ActivityInput input, @AuthenticationPrincipal User user) {

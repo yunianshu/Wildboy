@@ -599,6 +599,54 @@ class HomeLayoutAndActivityUpgradeTest {
   }
 
   @Test
+  void attendeeDisplaySettingsAreAdminOnlyValidatedAndReachThePublicAttendees() throws Exception {
+    String settings = "/api/v1/admin/attendee-display-settings";
+    var activity = createPublished("同行伙伴头像排布", 6, List.of());
+    String attendees = "/api/v1/activities/" + activity.id() + "/attendees";
+    String memberHeader =
+        "Bearer " + auth.login(auth.user("fixture:member-" + UUID.randomUUID(), "普通用户", "USER")).token();
+    try {
+      mvc.perform(get(settings)).andExpect(status().isUnauthorized());
+      mvc.perform(get(settings).header("Authorization", memberHeader)).andExpect(status().isForbidden());
+      mvc.perform(get(settings).header("Authorization", adminHeader)).andExpect(status().isOk())
+          .andExpect(jsonPath("$.avatarsPerRow").value(8));
+      mvc.perform(put(settings).contentType("application/json").content("{\"avatarsPerRow\":10}"))
+          .andExpect(status().isUnauthorized());
+      mvc.perform(put(settings).header("Authorization", memberHeader).contentType("application/json")
+              .content("{\"avatarsPerRow\":10}"))
+          .andExpect(status().isForbidden());
+      for (String invalid : List.of("3", "13", "null", "\"8\"", "7.5")) {
+        mvc.perform(put(settings).header("Authorization", adminHeader).contentType("application/json")
+                .content("{\"avatarsPerRow\":" + invalid + "}"))
+            .andExpect(status().isBadRequest());
+      }
+      mvc.perform(put(settings).header("Authorization", adminHeader).contentType("application/json")
+              .content("{}"))
+          .andExpect(status().isBadRequest());
+      assertThat(
+              db.queryForObject(
+                  "SELECT avatars_per_row FROM attendee_display_settings WHERE id=1", Integer.class))
+          .isEqualTo(8);
+      mvc.perform(get(attendees)).andExpect(status().isOk())
+          .andExpect(jsonPath("$.items").isEmpty())
+          .andExpect(jsonPath("$.avatarsPerRow").value(8));
+
+      mvc.perform(put(settings).header("Authorization", adminHeader).contentType("application/json")
+              .content("{\"avatarsPerRow\":10}"))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.avatarsPerRow").value(10));
+      mvc.perform(get(settings).header("Authorization", adminHeader))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.avatarsPerRow").value(10));
+      // Released mini programs read the setting from the attendees response they already load.
+      mvc.perform(get(attendees)).andExpect(status().isOk())
+          .andExpect(jsonPath("$.avatarsPerRow").value(10));
+      assertThat(db.queryForObject("SELECT count(*) FROM attendee_display_settings", Long.class))
+          .isEqualTo(1);
+    } finally {
+      db.update("UPDATE attendee_display_settings SET avatars_per_row=8 WHERE id=1");
+    }
+  }
+
+  @Test
   @org.springframework.transaction.annotation.Transactional
   void participantViewsUseTheDisplayLabelWhileKeepingTheirSavedBoardingKey() throws Exception {
     String stop = "旧版上车点";
@@ -778,6 +826,7 @@ class HomeLayoutAndActivityUpgradeTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.totalParticipants").value(2))
             .andExpect(jsonPath("$.totalUsers").value(1))
+            .andExpect(jsonPath("$.avatarsPerRow").value(8))
             .andExpect(jsonPath("$.items[0].nickname").value("山野阿哲"))
             .andExpect(jsonPath("$.items[0].avatarUrl").value("/assets/hero-hiking.jpg"))
             .andExpect(jsonPath("$.items[0].partySize").value(2))

@@ -45,9 +45,9 @@
     <view class="article-section" wx:if="{{attendees.length}}">
       <view class="section-bar section-bar-row">
         <text>已报名同行伙伴（{{attendeeTotalParticipants}} 人）</text>
-        <text wx:if="{{attendees.length > 12}}" class="attendee-toggle" aria-role="button" bindtap="toggleAttendeesExpand">{{attendeesExpanded ? '收起' : '查看全部'}}</text>
+        <text wx:if="{{attendees.length > attendeeCollapsedCount}}" class="attendee-toggle" aria-role="button" bindtap="toggleAttendeesExpand">{{attendeesExpanded ? '收起' : '查看全部'}}</text>
       </view>
-      <view class="section-body attendee-grid">
+      <view class="section-body attendee-grid" style="grid-template-columns:repeat({{attendeeColumns}},minmax(0,1fr))">
         <view class="attendee-item" wx:for="{{visibleAttendees}}" wx:key="key">
           <view class="attendee-avatar-wrap">
             <image

@@ -21,6 +21,9 @@ export interface BoardingPointLocation {
 export interface BoardingPointDisplaySettings {
   primaryField: "REMARK" | "LOCATION" | "ADDRESS";
 }
+export interface AttendeeDisplaySettings {
+  avatarsPerRow: number;
+}
 export interface EarlyBirdOffer {
   participantLimit: number;
   remaining: number;

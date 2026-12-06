@@ -93,10 +93,16 @@ public final class Models {
       int partySize,
       OffsetDateTime joinedAt) {}
 
+  // avatarsPerRow is the admin-configured grid width; mini programs released before it ignore the field.
   public record AttendeeSummary(
       List<AttendeeView> items,
       int totalParticipants,
-      int totalUsers) {}
+      int totalUsers,
+      int avatarsPerRow) {}
+
+  public record AttendeeDisplaySettings(
+      @JsonDeserialize(using = StrictIntegerDeserializer.class) @NotNull @Min(4) @Max(12)
+      Integer avatarsPerRow) {}
 
   public enum EarlyBirdPricingMode { REDUCTION, DISCOUNT }
 

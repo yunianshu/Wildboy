@@ -807,7 +807,19 @@ public class ActivityService {
         },
         id, id);
     int totalParticipants = items.stream().mapToInt(AttendeeView::partySize).sum();
-    return new AttendeeSummary(items, totalParticipants, items.size());
+    return new AttendeeSummary(
+        items, totalParticipants, items.size(), attendeeDisplaySettings().avatarsPerRow());
+  }
+
+  public AttendeeDisplaySettings attendeeDisplaySettings() {
+    return db.queryForObject("SELECT avatars_per_row FROM attendee_display_settings WHERE id=1",
+        (r, n) -> new AttendeeDisplaySettings(r.getInt("avatars_per_row")));
+  }
+
+  public AttendeeDisplaySettings saveAttendeeDisplaySettings(AttendeeDisplaySettings settings) {
+    db.update("UPDATE attendee_display_settings SET avatars_per_row=? WHERE id=1",
+        settings.avatarsPerRow());
+    return settings;
   }
 
   void checkVersion(Activity a, Long v) {
