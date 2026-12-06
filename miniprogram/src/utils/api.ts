@@ -80,16 +80,13 @@ export class ApiError extends Error {
     super(message);
   }
 }
+// Photos are not bundled: the default artwork under /assets is served by the API like uploads.
 export function mediaUrl(value: string): string {
-  return /^\/assets\/(hero-hiking|category-weekly|category-domestic|category-holiday|category-leisure|equipment|equipment-banner)\.jpg$/.test(
-    value,
-  )
-    ? value
-    : value.startsWith("/")
-      ? config.apiOrigin + value
-      : /^https:\/\//.test(value)
-        ? value
-        : "";
+  return value.startsWith("/")
+    ? config.apiOrigin + value
+    : /^https:\/\//.test(value)
+      ? value
+      : "";
 }
 export function request<T>(
   path: string,

@@ -428,7 +428,7 @@ test("an explicit empty shortcut image list clears a legacy QR", () => {
   const result = normalizePublicHomeLayout({ layout: {
     modules: [], shortcuts: { items: [legacy, { ...legacy, popupImages: [] }] },
   } });
-  assert.deepEqual(result.shortcuts[0].popupImages, [{ url: legacy.popupImageUrl, label: "" }]);
+  assert.deepEqual(result.shortcuts[0].popupImages, [{ url: api.mediaUrl(legacy.popupImageUrl), label: "" }]);
   assert.deepEqual(result.shortcuts[1].popupImages, []);
   assert.equal(result.shortcuts[1].popupImageUrl, "");
 });

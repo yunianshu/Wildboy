@@ -12,10 +12,10 @@ export type Shortcut = {
 };
 export type ShortcutConfig = { version: number; items: Shortcut[] };
 export const shortcutIcons: Record<string, string> = {
-  WEEKLY: "/assets/category-weekly.jpg",
-  DOMESTIC: "/assets/category-domestic.jpg",
-  QRCODE: "/assets/category-holiday.jpg",
-  INTRO: "/assets/category-leisure.jpg",
+  WEEKLY: mediaUrl("/assets/category-weekly.jpg"),
+  DOMESTIC: mediaUrl("/assets/category-domestic.jpg"),
+  QRCODE: mediaUrl("/assets/category-holiday.jpg"),
+  INTRO: mediaUrl("/assets/category-leisure.jpg"),
 };
 export const shortcutPages: Record<string, string> = {
   WEEKLY: "/pages/activities/index",
@@ -196,7 +196,8 @@ export function shortcutViews(config: ShortcutConfig) {
   });
 }
 
-// Pre-rendered defaults ship with the bundle so the first paint never waits on
-// the shortcuts request; server refreshes replace them once they arrive.
+// Pre-rendered defaults render before the shortcuts request so the first paint never waits on
+// it; their images are fetched from the API like every other upload. Server refreshes replace
+// them once they arrive.
 export const defaultShortcutViews: ReturnType<typeof shortcutViews> =
   shortcutViews({ version: 0, items: defaultShortcuts });

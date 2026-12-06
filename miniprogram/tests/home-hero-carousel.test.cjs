@@ -7,9 +7,10 @@ const api = require("../dist/utils/api.js");
 const { normalizePublicHomeLayout } = require("../dist/utils/home-layout.js");
 
 const compiler = process.env.WILDBOY_WCC;
-const legacy = "/assets/hero-hiking.jpg";
-const first = "/assets/category-weekly.jpg";
-const second = "/assets/category-domestic.jpg";
+// Default artwork is served by the API like uploads, so every server path resolves against the API origin.
+const legacy = api.mediaUrl("/assets/hero-hiking.jpg");
+const first = api.mediaUrl("/assets/category-weekly.jpg");
+const second = api.mediaUrl("/assets/category-domestic.jpg");
 const hero = (imageUrls) => normalizePublicHomeLayout({ layout: { modules: [], hero: { imageUrl: legacy, imageUrls } } }).hero;
 
 function homePage() {
@@ -37,6 +38,9 @@ const imageLoaded = (page, url, width, height) =>
   page.onHeroImageLoad({ currentTarget: { dataset: { url } }, detail: { width, height } });
 
 test("hero images retain order, discard invalid and repeated URLs, and preserve the legacy image", () => {
+  assert.equal(hero(undefined).imageUrl, legacy);
+  const serverPath = normalizePublicHomeLayout({ layout: { modules: [], hero: { imageUrl: "/assets/hero-hiking.jpg" } } }).hero;
+  assert.deepEqual([serverPath.imageUrl, ...serverPath.imageUrls], [legacy, legacy]);
   assert.deepEqual(hero(undefined).imageUrls, [legacy]);
   assert.deepEqual(hero(["javascript:alert(1)", null]).imageUrls, [legacy]);
   const ordered = hero([first, "http://unsafe.example/photo.jpg", second, first]);

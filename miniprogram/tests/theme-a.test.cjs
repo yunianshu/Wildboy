@@ -10,6 +10,7 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // were refreshed for modular homepage customization, the About entry route the explicitly requested footer layout and the gallery video dialog introduced in 1d8a40f.
 // The home layout hash was refreshed again to hide the page scrollbar on the explore page (a ::-webkit-scrollbar rule, no layout change).
 // The home script hash was refreshed to turn on the system share menu (转发 / 分享到朋友圈) and adapt the Moments single-page mode.
+// The home layout hash was refreshed to give the shortcut cards a placeholder background: their default images load from the server now, not from the package.
 const protectedFiles = {
   "pages/home/index.ts": "818c3a9873b02d087966a81318125866dc2db1fc776abd31d98392a85c97b398",
   "pages/home/index.wxml": "38536b89182b23b6731ebaebe54c0894804e17e6485c8d8e38f6674df511364f",
@@ -19,7 +20,7 @@ const protectedFiles = {
   "styles/motion.wxss": "6040376525990ea8d563df56dc22d0af1818f29b909ab367db8fb5209f3848bb"
 };
 const protectedLayouts = {
-  "pages/home/index.wxss": "5daca5ffa04829f905f417400f0491b7fdd768f9b8c1fada4783ec3b2a1764c6",
+  "pages/home/index.wxss": "f813472ea2c67700880ca1395cf44478b579915e0f1143712d12bcb7342580c1",
   "custom-tab-bar/index.wxss": "0ea3cabea3e9d427c3a031b6392b2459311db03b25998256860e1028101591eb",
   "app.wxss": "037600165cb1510c704d8b44b673b28f994f057704c9951f87a5b25d033eded8",
   "components/ui-state/index.wxss": "88a85d7ba144fc562dbc208aea491020a62588c04db6d3fa3b1b61e65c3846f2"

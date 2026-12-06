@@ -66,5 +66,8 @@ public class MediaController implements WebMvcConfigurer {
   @Override public void addResourceHandlers(ResourceHandlerRegistry registry) {
     registry.addResourceHandler("/assets/uploads/**")
         .addResourceLocations(media.root().toUri().toString() + "/").setCachePeriod(86400);
+    // The mini program loads its default artwork from here instead of bundling it, so cache like uploads.
+    registry.addResourceHandler("/assets/**")
+        .addResourceLocations("classpath:/static/assets/").setCachePeriod(86400);
   }
 }

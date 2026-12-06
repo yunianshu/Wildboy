@@ -17,12 +17,7 @@ function cp(d) {
       if (excludedFiles.has(relative)) continue;
       const out = path.join("dist", relative);
       fs.mkdirSync(path.dirname(out), { recursive: true });
-      // Preserve the full-resolution artwork in src and serve the 720px PNG
-      // at the same runtime path for the 216px homepage logo.
-      const asset = relative === path.join("assets", "platform-brand-original-transparent.png")
-        ? path.join(__dirname, "../assets/platform-brand-720.png")
-        : p;
-      fs.copyFileSync(asset, out);
+      fs.copyFileSync(p, out);
     }
   }
 }

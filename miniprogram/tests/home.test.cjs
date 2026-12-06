@@ -157,7 +157,8 @@ test("without articles the carousel uses activity banners and their original IDs
   const p = page();
   await p.load();
   assert.deepEqual(p.data.articles, []);
-  assert.deepEqual(p.data.banners, [banner]);
+  // Banner images follow the same server-path resolution as every other upload.
+  assert.deepEqual(p.data.banners, [{ ...banner, imageUrl: api.mediaUrl(banner.imageUrl) }]);
   p.openGalleryItem({
     currentTarget: { dataset: { id: p.data.banners[0].activityId, article: false } },
   });
@@ -364,7 +365,7 @@ test("a managed home ignores late legacy failures and keeps curated content on r
   assert.ok(!calls.some((path) => path.startsWith("/activities")));
   assert.deepEqual(p.data.items.map((x) => x.id), ["pinned"]);
   assert.deepEqual(p.data.equipment.map((x) => x.id), ["selected"]);
-  assert.equal(p.data.shopConfig.bannerImageUrl, "/assets/equipment-banner.jpg");
+  assert.equal(p.data.shopConfig.bannerImageUrl, api.mediaUrl("/assets/equipment-banner.jpg"));
   assert.equal(p.data.error, "");
   assert.equal(p.data.equipmentError, "");
   assert.equal(p.data.shortcutError, "");

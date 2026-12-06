@@ -67,8 +67,13 @@ test("About renders offline and opens the original only on an explicit tap", asy
       "2022乌孙古道摄", "2024珠峰东坡摄", "2023年川西格聂花海", "2024年川西贡嘎摄",
     ]);
     assert.equal(new Set(photos.map((n) => n.url)).size, 8);
-    const paths = [p.data.article.coverUrl, ...photos.map((n) => n.url)];
-    for (const path of paths) assert.ok(require("node:fs").existsSync("dist" + path));
+    // The introduction's photos are served with the API's default artwork, not bundled.
+    const served = (name) => api.mediaUrl("/assets/about-" + name + ".jpg");
+    assert.equal(p.data.article.coverUrl, served("chuanxi"));
+    assert.deepEqual(
+      photos.map((n) => n.url),
+      ["chuanxi", "taniantaweng", "sanqingshan", "yubeng", "wusun", "everest", "genie", "gongga"].map(served),
+    );
     assert.equal(p.onShareAppMessage().path, "/pages/article/index?about=1&source=" + encodeURIComponent(url));
     assert.deepEqual(opened, []);
     p.openOriginal();
@@ -120,7 +125,11 @@ test("article detail uses safe native markdown nodes and id route", async () => 
   const p = page();
   await p.load();
   assert.deepEqual(calls, ["/articles/article-1"]);
-  assert.deepEqual(p.data.article.contentNodes, article.contentNodes);
+  // Server image paths resolve against the API origin; text nodes pass through untouched.
+  assert.deepEqual(p.data.article.contentNodes, [
+    article.contentNodes[0],
+    { ...article.contentNodes[1], url: api.mediaUrl("/assets/category-weekly.jpg") },
+  ]);
   const markup = require("node:fs").readFileSync(
     "dist/pages/article/index.wxml",
     "utf8",

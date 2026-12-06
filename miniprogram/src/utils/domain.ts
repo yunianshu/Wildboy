@@ -1,3 +1,4 @@
+import { mediaUrl } from "./api";
 import { Activity, ActivityPriceOption, Category, EarlyBirdOffer, ParticipantInput } from "./models";
 export function earlyBirdLabel(offer?: EarlyBirdOffer | null) {
   if (!offer) return "";
@@ -17,25 +18,25 @@ export const categories: {
     code: "WEEKLY",
     name: "户外活动",
     en: "THIS WEEK",
-    image: "/assets/category-weekly.jpg",
+    image: mediaUrl("/assets/category-weekly.jpg"),
   },
   {
     code: "DOMESTIC",
     name: "户外旅行",
     en: "GO FURTHER",
-    image: "/assets/category-domestic.jpg",
+    image: mediaUrl("/assets/category-domestic.jpg"),
   },
   {
     code: "HOLIDAY",
     name: "重装露营",
     en: "SLOW DAYS",
-    image: "/assets/category-holiday.jpg",
+    image: mediaUrl("/assets/category-holiday.jpg"),
   },
   {
     code: "LEISURE",
     name: "休闲活动",
     en: "TAKE IT EASY",
-    image: "/assets/category-leisure.jpg",
+    image: mediaUrl("/assets/category-leisure.jpg"),
   },
 ];
 export function categoryName(code: string): string {

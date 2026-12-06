@@ -1,12 +1,13 @@
 import type { Article } from "./articles";
+import { mediaUrl } from "./api";
 
-// Full body and photo captions, bundled for native reading.
+// Full body and photo captions, bundled for native reading; the photos themselves are served by the API.
 // Source: https://mp.weixin.qq.com/s/OjRCE0ZGklEVy9xyasem3w
 export const aboutIntro = {
   title: "关于野小子",
   summary: "",
   activityId: null,
-  coverUrl: "/assets/about-chuanxi.jpg",
+  coverUrl: mediaUrl("/assets/about-chuanxi.jpg"),
   contentNodes: [
     {
       type: "paragraph",
@@ -20,13 +21,13 @@ export const aboutIntro = {
       type: "paragraph",
       spans: [{ t: "text", s: "野小子户外俱乐部坚持“周末出发、节假日远行”的节奏，让户外热爱与日常生活相融。无论你是初次尝试的新人，还是经验丰富的老驴，这里都有一群志同道合的伙伴，陪你走向山野，遇见风景。" }],
     },
-    { type: "image", url: "/assets/about-chuanxi.jpg", caption: "2019 川西长穿毕摄" },
-    { type: "image", url: "/assets/about-taniantaweng.jpg", caption: "2023年他念他翁摄" },
-    { type: "image", url: "/assets/about-sanqingshan.jpg", caption: "2025年三清山摄" },
-    { type: "image", url: "/assets/about-yubeng.jpg", caption: "2025雨崩摄" },
-    { type: "image", url: "/assets/about-wusun.jpg", caption: "2022乌孙古道摄" },
-    { type: "image", url: "/assets/about-everest.jpg", caption: "2024珠峰东坡摄" },
-    { type: "image", url: "/assets/about-genie.jpg", caption: "2023年川西格聂花海" },
-    { type: "image", url: "/assets/about-gongga.jpg", caption: "2024年川西贡嘎摄" },
+    { type: "image", url: mediaUrl("/assets/about-chuanxi.jpg"), caption: "2019 川西长穿毕摄" },
+    { type: "image", url: mediaUrl("/assets/about-taniantaweng.jpg"), caption: "2023年他念他翁摄" },
+    { type: "image", url: mediaUrl("/assets/about-sanqingshan.jpg"), caption: "2025年三清山摄" },
+    { type: "image", url: mediaUrl("/assets/about-yubeng.jpg"), caption: "2025雨崩摄" },
+    { type: "image", url: mediaUrl("/assets/about-wusun.jpg"), caption: "2022乌孙古道摄" },
+    { type: "image", url: mediaUrl("/assets/about-everest.jpg"), caption: "2024珠峰东坡摄" },
+    { type: "image", url: mediaUrl("/assets/about-genie.jpg"), caption: "2023年川西格聂花海" },
+    { type: "image", url: mediaUrl("/assets/about-gongga.jpg"), caption: "2024年川西贡嘎摄" },
   ],
 } satisfies Pick<Article, "title" | "summary" | "coverUrl" | "contentNodes" | "activityId">;

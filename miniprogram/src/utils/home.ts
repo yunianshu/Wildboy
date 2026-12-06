@@ -1,3 +1,4 @@
+import { mediaUrl } from "./api";
 import { activityView } from "./domain";
 import { Activity, Home } from "./models";
 import { originalPriceText, priceText } from "./product-prices";
@@ -49,21 +50,21 @@ export const fallbackBanners: Home["banners"] = [
     id: "scenery-mountains",
     title: "把周末还给山野",
     subtitle: "原创山野影像 · 一起向外走",
-    imageUrl: "/assets/category-weekly.jpg",
+    imageUrl: mediaUrl("/assets/category-weekly.jpg"),
     activityId: "",
   },
   {
     id: "scenery-camp",
     title: "在星空下，慢下来",
     subtitle: "原创露营影像 · 留一点时间给自己",
-    imageUrl: "/assets/category-holiday.jpg",
+    imageUrl: mediaUrl("/assets/category-holiday.jpg"),
     activityId: "",
   },
   {
     id: "scenery-coast",
     title: "沿着海风去出发",
     subtitle: "原创海岸影像 · 一起向外走",
-    imageUrl: "/assets/category-leisure.jpg",
+    imageUrl: mediaUrl("/assets/category-leisure.jpg"),
     activityId: "",
   },
 ];

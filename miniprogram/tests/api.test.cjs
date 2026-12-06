@@ -177,8 +177,16 @@ test("network failures surface retry message without silently registering", asyn
     /网络连接失败/,
   );
 });
-test("public image URLs allow bundled assets and safe HTTPS only", () => {
-  assert.equal(api.mediaUrl("/assets/equipment.jpg"), "/assets/equipment.jpg");
+test("public image URLs resolve server assets and safe HTTPS only", () => {
+  // Photos are not bundled: the default artwork under /assets is served by the API like uploads.
+  assert.equal(
+    api.mediaUrl("/assets/equipment.jpg"),
+    "https://wildboy.test/assets/equipment.jpg",
+  );
+  assert.equal(
+    api.mediaUrl("/assets/platform-brand-original-transparent.png"),
+    "https://wildboy.test/assets/platform-brand-original-transparent.png",
+  );
   assert.equal(
     api.mediaUrl("/assets/user-cover.jpg"),
     "https://wildboy.test/assets/user-cover.jpg",

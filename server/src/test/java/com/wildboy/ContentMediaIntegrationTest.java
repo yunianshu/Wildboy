@@ -96,6 +96,21 @@ class ContentMediaIntegrationTest {
   mvc.perform(get("/api/v1/media/"+url.substring(url.lastIndexOf('/')+1))).andExpect(status().isOk()).andExpect(jsonPath("$.dataBase64").isString());
   mvc.perform(get("/api/v1/media/not-an-image.txt")).andExpect(status().isNotFound());
   for(String invalid:List.of("invalid###",Base64.getEncoder().encodeToString("<svg onload='bad'/>".getBytes()),""))mvc.perform(post("/api/v1/admin/media").header("Authorization",admin).contentType("application/json").content(json.writeValueAsString(Map.of("dataBase64",invalid)))).andExpect(status().isBadRequest());
+  mvc.perform(get(url)).andExpect(status().isOk()).andExpect(header().string("Cache-Control","max-age=86400"));
+ }
+ @Test void defaultArtworkIsServedFromTheClasspathAndCachedLikeUploads()throws Exception{
+  // The mini program resolves its default artwork against the API origin instead of bundling it.
+  for(String image:List.of("hero-hiking.jpg","category-weekly.jpg","equipment-banner.jpg","about-chuanxi.jpg"))
+   mvc.perform(get("/assets/"+image)).andExpect(status().isOk())
+    .andExpect(content().contentType("image/jpeg")).andExpect(header().string("Cache-Control","max-age=86400"));
+  var brand=mvc.perform(get("/assets/platform-brand-original-transparent.png")).andExpect(status().isOk())
+   .andExpect(content().contentType("image/png")).andExpect(header().string("Cache-Control","max-age=86400")).andReturn();
+  try(var packaged=getClass().getResourceAsStream("/static/assets/platform-brand-original-transparent.png")){
+   assertThat(brand.getResponse().getContentAsByteArray()).hasSameSizeAs(packaged.readAllBytes());}
+  // Only the asset directory is exposed.
+  mvc.perform(get("/assets/application.yml")).andExpect(status().isNotFound());
+  mvc.perform(get("/assets/%2e%2e/application.yml"))
+   .andExpect(result -> assertThat(result.getResponse().getStatus()).isNotEqualTo(200));
  }
  @Test void rejectsOversizedDataAndDimensions()throws Exception{
   mvc.perform(post("/api/v1/admin/media").header("Authorization",admin).contentType("application/json").content(json.writeValueAsString(Map.of("dataBase64","A".repeat(5592409))))).andExpect(status().isBadRequest());

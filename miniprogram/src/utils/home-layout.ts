@@ -1,3 +1,4 @@
+import { mediaUrl } from "./api";
 import { Activity, Home } from "./models";
 import {
   defaultShortcutViews,
@@ -230,8 +231,8 @@ export const emptyHomeAction: HomeActionLink = {
 };
 
 export const defaultHeroView: HomeHeroView = {
-  imageUrl: "/assets/hero-hiking.jpg",
-  imageUrls: ["/assets/hero-hiking.jpg"],
+  imageUrl: mediaUrl("/assets/hero-hiking.jpg"),
+  imageUrls: [mediaUrl("/assets/hero-hiking.jpg")],
   brandName: "野小子",
   brandCaption: "野一点，自由一点",
   kicker: "WILDBOY / OUTDOOR CLUB",
@@ -250,7 +251,7 @@ export const defaultActivitiesHeader: HomeActivitiesHeader = {
 
 export const defaultShopView: HomeShopView = {
   showBanner: true,
-  bannerImageUrl: "/assets/equipment-banner.jpg",
+  bannerImageUrl: mediaUrl("/assets/equipment-banner.jpg"),
   bannerTag: "山野好物 · 轻装出发",
   bannerTitle: "把山野，装进行囊",
   bannerCta: "去逛逛",
@@ -267,9 +268,7 @@ export const defaultGalleryView: HomeGalleryView = {
 
 function sanitizeFooterImage(url: unknown): string {
   const s = typeof url === "string" ? url.trim() : "";
-  if (!s) return "";
-  if (s === "/assets/platform-brand-original-transparent.png") return s;
-  return safeShortcutImage(s);
+  return s ? safeShortcutImage(s) : "";
 }
 
 function sanitizeBlockPart(
@@ -460,7 +459,7 @@ const defaultFooterConfig: Omit<HomeFooterView, "cells" | "gridStyle" | "preview
   followSubtitle: "长按识别二维码 · 获取最新山野路线与动态",
   followQrcodes: [],
   brandEnabled: true,
-  brandImageUrl: "/assets/platform-brand-original-transparent.png",
+  brandImageUrl: mediaUrl("/assets/platform-brand-original-transparent.png"),
   brandWidthPx: 216,
 };
 const defaultFooterCellsList = footerCells(defaultFooterConfig);

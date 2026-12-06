@@ -77,7 +77,7 @@ test("shared card keeps the hero brand line and the home path on repeated sharin
   });
 });
 
-test("home share adds no package image: the code package is close to its 2MB limit", () => {
+test("home share adds no package image: the package carries no photos", () => {
   const { page } = launch();
   // 品牌图在打包忽略名单里，不会进入代码包；引用它只会让卡片图加载失败。
   const pack = require("../project.config.json");

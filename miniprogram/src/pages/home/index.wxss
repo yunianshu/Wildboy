@@ -80,6 +80,8 @@
   position: relative;
   overflow: hidden;
   border-radius: var(--card-radius, 12px);
+  /* 卡片图从服务端加载，到达前先垫一层底色，避免首屏出现空白卡片。 */
+  background: #EAF4E7;
 }
 .category image {
   width: 100%;
