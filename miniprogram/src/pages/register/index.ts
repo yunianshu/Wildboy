@@ -21,6 +21,7 @@ import {
 } from "../../utils/models";
 import {
   activityView,
+  activityUsesOrders,
   boardingChoiceLabel,
   message,
   safeId,
@@ -42,10 +43,14 @@ import {
 import { money } from "../../utils/shop";
 const epoch = new RequestEpoch();
 const quoteEpoch = new RequestEpoch();
-type ParticipantForm = ParticipantInput & { boardingChoice?: number };
+type ParticipantForm = ParticipantInput & { boardingChoice?: number; priceOptionChoice?: number };
 const emptyParticipant = (): ParticipantForm => ({
   participantName: "", idNumber: "", phone: "",
 });
+function changedPriceOptions(error: unknown) {
+  return error instanceof ApiError && ["INVALID_ACTIVITY_PRICE_OPTION", "ACTIVITY_PRICE_OPTION_REQUIRED",
+    "PAID_ACTIVITY_ORDER_REQUIRED", "FREE_REGISTRATION_REQUIRED"].includes(error.code);
+}
 function confirmedRegistration(value: Registration | null, activityId: string): value is Registration {
   return !!value && !!safeId(value.id) && value.activityId === activityId
     && value.status === "CONFIRMED" && Array.isArray(value.participants)
@@ -67,6 +72,7 @@ Page({
     quoteSession: -1,
     quoteLoading: false,
     quoteError: "",
+    quoteOptionsChanged: false,
     quoteTotal: "",
     quoteOriginal: "",
     quoteLines: [] as ReturnType<typeof priceLines>,
@@ -74,6 +80,7 @@ Page({
     quoteLoginRequired: false,
     activity: null as ReturnType<typeof activityView> | null,
     boardingChoices: [] as string[],
+    priceOptionChoices: [] as string[],
     loading: true,
     error: "",
     participants: [
@@ -113,7 +120,7 @@ Page({
     if (this._reloadOnShow && this.data.id) {
       this._reloadOnShow = false;
       void this.load();
-    } else if (!this.data.loading && this.data.activity?.priceCents) {
+    } else if (!this.data.loading && activityUsesOrders(this.data.activity)) {
       void this.refreshQuote();
     }
     if (this.data.recoveryNeeded) void this.recoverRegistration();
@@ -177,19 +184,31 @@ Page({
       const a = await request<Activity>(`/activities/${this.data.id}`);
       if (!epoch.valid(n) || !isSessionCurrent(session)) return;
       const stops = a.boardingPoints || [];
+      const activity = activityView(a);
       const restoreChoice = (person: ParticipantForm): ParticipantForm => {
-        if (!person.boardingPoint) return person;
-        const index = stops.indexOf(person.boardingPoint);
-        return { ...person, boardingPoint: stops[index] || "", boardingChoice: index + 1 };
+        let restored = person;
+        if (person.boardingPoint) {
+          const index = stops.indexOf(person.boardingPoint);
+          restored = { ...person, boardingPoint: stops[index] || "", boardingChoice: index + 1 };
+        }
+        if (!activity.priceOptions.length && !person.priceOptionId) return restored;
+        const priceIndex = activity.priceOptions.findIndex((option) => option.id === person.priceOptionId);
+        return {
+          ...restored,
+          priceOptionId: activity.priceOptions[priceIndex]?.id || "",
+          priceOptionChoice: priceIndex + 1,
+        };
       };
       this.setData({
-        activity: activityView(a),
+        activity,
         boardingChoices: stops.length ? ["请选择上车地点", ...stops.map((name) => boardingChoiceLabel(a, name))] : [],
+        priceOptionChoices: activity.priceOptions.length
+          ? ["请选择报名档位", ...activity.priceOptions.map((option) => `${option.name} · ${option.priceLabel}`)] : [],
         participants: this.data.participants.map(restoreChoice),
         participantDraft: restoreChoice(this.data.participantDraft),
       });
       this.clearQuote();
-      if (a.priceCents > 0 && hasSession()) {
+      if (activity.usesActivityOrders && hasSession()) {
         try {
           const user = await getCurrentUser();
           if (!epoch.valid(n) || !isSessionCurrent(session)) return;
@@ -221,7 +240,7 @@ Page({
         if (epoch.valid(n) && isSessionCurrent(session))
           this.setData({ legal: null, legalError: message(e), consent: false });
       }
-      if (epoch.valid(n) && isSessionCurrent(session) && a.priceCents > 0)
+      if (epoch.valid(n) && isSessionCurrent(session) && activity.usesActivityOrders)
         void this.refreshQuote();
     } catch (e) {
       if (epoch.valid(n)) this.setData({ error: message(e) });
@@ -237,13 +256,17 @@ Page({
     quoteEpoch.invalidate();
     this.setData({
       quote: null, quoteSession: -1, quoteTotal: "", quoteOriginal: "", quoteLines: [], quoteEarlyBird: "",
-      quoteLoading: false, quoteError: "", quoteLoginRequired: false,
+      quoteLoading: false, quoteError: "", quoteLoginRequired: false, quoteOptionsChanged: false,
     });
   },
   async refreshQuote() {
     this.clearQuote();
-    const id = this.data.id, count = this.data.participants.length;
-    if (!id || !this.data.activity?.priceCents) return;
+    const { id, activity, participants } = this.data;
+    const count = participants.length;
+    if (!id || !activityUsesOrders(activity)) return;
+    const options = activity?.priceOptions ?? [];
+    const priceOptionIds = options.length ? participants.map((person) => person.priceOptionId || "") : [];
+    if (priceOptionIds.some((optionId) => !optionId)) return;
     if (!hasSession()) {
       this.setData({ quoteLoginRequired: true });
       return;
@@ -253,14 +276,22 @@ Page({
       id === this.data.id && count === this.data.participants.length;
     this.setData({ quoteLoading: true });
     try {
-      const quote = await request<ActivityQuote>(`/activities/${id}/quote?participants=${count}`);
+      const path = `/activities/${id}/quote`;
+      const quote = priceOptionIds.length
+        ? await request<ActivityQuote>(path, "POST", { priceOptionIds })
+        : await request<ActivityQuote>(`${path}?participants=${count}`);
       if (!current()) return;
-      if (!validActivityQuote(quote, count)) throw new Error("费用报价异常，请重新获取");
+      if (!validActivityQuote(quote, count, priceOptionIds)) throw new Error("费用报价异常，请重新获取");
+      if (options.length && quote.quote.lines.some((line) => !options.some((option) =>
+        option.id === line.priceOptionId && option.name === line.priceOptionName && option.priceCents === line.unitPriceCents))) {
+        this.setData({ quoteOptionsChanged: true, quoteError: "报名档位或原价已变化，请刷新报名选项。" });
+        return;
+      }
       this.setData({ quote, quoteSession: session, quoteTotal: money(quote.totalCents),
         quoteOriginal: money(quote.originalTotalCents), quoteLines: priceLines(quote.quote),
         quoteEarlyBird: earlyBirdQuoteLabel(quote) });
     } catch (error) {
-      if (current()) this.setData({ quoteError: message(error) });
+      if (current()) this.setData({ quoteError: message(error), quoteOptionsChanged: changedPriceOptions(error) });
     } finally {
       if (quoteEpoch.valid(n)) this.setData({ quoteLoading: false });
     }
@@ -325,6 +356,21 @@ Page({
       fieldError: "",
     });
   },
+  choosePriceOption(e: WechatMiniprogram.CustomEvent<{ value: string | number }>) {
+    if (this.data.submitting || this.data.recoveryNeeded || this.data.success) return;
+    const choice = Number(e.detail.value);
+    if (!Number.isInteger(choice) || choice < 0 || choice >= this.data.priceOptionChoices.length) return;
+    const priceOptionId = this.data.activity?.priceOptions?.[choice - 1]?.id || "";
+    const fields = { priceOptionId, priceOptionChoice: choice };
+    if (this.data.participantModalOpen) {
+      this.setData({ participantDraft: { ...this.data.participantDraft, ...fields }, participantError: "" });
+      return;
+    }
+    const index = Number(e.currentTarget.dataset.index);
+    if (!this.data.participants[index]) return;
+    this.setData({ participants: this.data.participants.map((person, i) => i === index ? { ...person, ...fields } : person), fieldError: "" });
+    void this.refreshQuote();
+  },
   blockParticipantBackdrop() {
     // The overlay should not scroll the underlying signup page.
   },
@@ -367,7 +413,8 @@ Page({
         ? this.data.participantDraft.idNumber.trim().toUpperCase() : "",
       phone: this.data.participantDraft.phone.trim(),
     };
-    const error = validateParticipants([participant], true, !!this.data.activity?.identityRequired, this.data.activity?.boardingPoints);
+    const error = validateParticipants([participant], true, !!this.data.activity?.identityRequired,
+      this.data.activity?.boardingPoints, this.data.activity?.priceOptions);
     if (error) {
       this.setData({ participantError: error.replace("第 1 位参与人", "报名人") });
       return;
@@ -387,7 +434,7 @@ Page({
       fieldError: "",
     });
     this.cancelParticipant();
-    if (this.data.activity?.priceCents) void this.refreshQuote();
+    if (activityUsesOrders(this.data.activity)) void this.refreshQuote();
   },
   async removeParticipant(e: WechatMiniprogram.TouchEvent) {
     if (this.data.submitting || this.data.recoveryNeeded || this.data.success || this.data.participantModalOpen) return;
@@ -415,7 +462,7 @@ Page({
       ),
       fieldError: "",
     });
-    if (this.data.activity?.priceCents) void this.refreshQuote();
+    if (activityUsesOrders(this.data.activity)) void this.refreshQuote();
   },
   consentChange(e: WechatMiniprogram.CheckboxGroupChange) {
     if (this.data.submitting || this.data.recoveryNeeded || !this.data.legal) return;
@@ -470,10 +517,12 @@ Page({
       });
       return;
     }
-    const paid = this.data.activity.priceCents > 0;
+    const usesOrders = activityUsesOrders(this.data.activity);
+    const priceOptionIds = this.data.activity.priceOptions?.length
+      ? this.data.participants.map((person) => person.priceOptionId || "") : [];
     const quote = this.data.quote;
-    if (paid && (!quote || this.data.quoteLoading || !isSessionCurrent(this.data.quoteSession)
-        || !validActivityQuote(quote, this.data.participants.length))) {
+    if (usesOrders && (!quote || this.data.quoteLoading || !isSessionCurrent(this.data.quoteSession)
+        || !validActivityQuote(quote, this.data.participants.length, priceOptionIds))) {
       this.setData({ fieldError: "请获取当前账号的最新费用" });
       return;
     }
@@ -496,7 +545,7 @@ Page({
       this.applyProfile(user);
       const fieldError = validateParticipants(
         this.data.participants, this.data.consent, !!this.data.activity?.identityRequired,
-        this.data.activity?.boardingPoints,
+        this.data.activity?.boardingPoints, this.data.activity?.priceOptions,
       );
       if (fieldError) throw new Error(fieldError);
       if (this.data.participants.length > this.data.activity!.available)
@@ -518,8 +567,9 @@ Page({
         idNumber: this.data.activity?.identityRequired ? participant.idNumber.trim().toUpperCase() : "",
         phone: participant.phone.trim(),
         ...(this.data.activity?.boardingPoints?.length && participant.boardingPoint ? { boardingPoint: participant.boardingPoint } : {}),
+        ...(this.data.activity?.priceOptions?.length && participant.priceOptionId ? { priceOptionId: participant.priceOptionId } : {}),
       }));
-      if (paid && quote) {
+      if (usesOrders && quote) {
         const key = activityIntent(user.id, this.data.id);
         const existing = await this.findActivityOrder(key);
         if (!epoch.valid(n) || !isSessionCurrent(session)) return;
@@ -529,6 +579,7 @@ Page({
         }
         const order = await request<ActivityOrder>(`/activities/${this.data.id}/orders`, "POST", {
           requestKey: key, expectedTotalCents: quote.totalCents,
+          ...(quote.quoteToken ? { expectedQuoteToken: quote.quoteToken } : {}),
           registration: { participants, ...versions },
         });
         if (epoch.valid(n) && isSessionCurrent(session)) this.openPaidOrder(order, user.id, key);
@@ -552,7 +603,12 @@ Page({
       }
     } catch (e) {
       if (epoch.valid(n) && isSessionCurrent(session)) {
-        if (paid && e instanceof ApiError && e.code === "ACTIVITY_PRICE_CHANGED") {
+        if (changedPriceOptions(e)) {
+          this.clearQuote();
+          this.setData({ recoveryNeeded: false, quoteOptionsChanged: true, quoteError: message(e), fieldError: message(e) });
+          return;
+        }
+        if (usesOrders && e instanceof ApiError && e.code === "ACTIVITY_PRICE_CHANGED") {
           await this.refreshQuote();
           if (epoch.valid(n) && isSessionCurrent(session))
             this.setData({ fieldError: "费用已变化，请核对最新费用后重新提交" });

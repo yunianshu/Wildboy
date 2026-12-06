@@ -1,5 +1,6 @@
 package com.wildboy;
 
+import com.wildboy.Models.ActivityPriceOptionInput;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -15,19 +16,27 @@ public class ActivityOrderController {
   private final WechatPayService pay;
   public ActivityOrderController(ActivityOrderService orders,WechatPayService pay){this.orders=orders;this.pay=pay;}
   public record CreateInput(@NotBlank @Size(min=8,max=80) String requestKey,@NotNull @Valid Models.RegistrationInput registration,
-      @JsonDeserialize(using=StrictIntegerDeserializer.class) @NotNull @Min(0) @Max(100000000) Integer expectedTotalCents) {}
+      @JsonDeserialize(using=StrictIntegerDeserializer.class) @NotNull @Min(0) @Max(100000000) Integer expectedTotalCents,
+      @Pattern(regexp="[a-f0-9]{64}") String expectedQuoteToken) {}
+  public record OptionQuoteInput(@NotEmpty @Size(max=10000) List<@NotBlank @Size(max=36) String> priceOptionIds) {}
   public record PriceInput(@JsonDeserialize(using=StrictIntegerDeserializer.class) @NotNull @Min(0) @Max(100000000) Integer priceCents,
-      @NotNull @Min(0) Long version, @Valid Models.EarlyBirdInput earlyBird) {
-    public PriceInput(Integer priceCents, Long version) { this(priceCents, version, null); }
+      @NotNull @Min(0) Long version, @Valid Models.EarlyBirdInput earlyBird,
+      @Size(max=30) List<@NotNull @Valid ActivityPriceOptionInput> priceOptions) {
+    public PriceInput(Integer priceCents, Long version) { this(priceCents, version, null, null); }
   }
   public record RefundActionInput(@NotBlank @Size(max=36) String refundId, @NotNull @Min(0) Long version,
       @Size(max=200) String note) {}
   @PostMapping("/activities/{id}/orders")
   ActivityOrderModels.Order create(@PathVariable String id,@AuthenticationPrincipal Models.User user,@Valid @RequestBody CreateInput in) {
-    return orders.create(id,user.id(),in.registration(),in.requestKey(),in.expectedTotalCents());
+    return orders.create(id,user.id(),in.registration(),in.requestKey(),in.expectedTotalCents(),in.expectedQuoteToken());
   }
   @GetMapping("/activities/{id}/quote")
   ActivityOrderModels.Preview quote(@PathVariable String id,@AuthenticationPrincipal Models.User user,@RequestParam int participants){return orders.preview(id,user.id(),participants);}
+  @PostMapping("/activities/{id}/quote")
+  ActivityOrderModels.Preview optionQuote(@PathVariable String id,@AuthenticationPrincipal Models.User user,
+      @Valid @RequestBody OptionQuoteInput input) {
+    return orders.preview(id, user.id(), input.priceOptionIds().size(), input.priceOptionIds());
+  }
   @GetMapping("/activity-orders/by-request/{key}")
   ActivityOrderModels.Order byRequest(@PathVariable String key,@AuthenticationPrincipal Models.User user){return orders.byRequest(key,user.id());}
   @GetMapping("/activity-orders/{id}")
@@ -57,7 +66,7 @@ public class ActivityOrderController {
   @PostMapping("/admin/activity-orders/{id}/refund/verify")
   Map<String,Object> verify(@PathVariable String id,@AuthenticationPrincipal Models.User user,@Valid @RequestBody RefundActionInput in){return orders.verifyRefund(id,in.refundId(),in.version(),user.id());}
   @PostMapping("/admin/activities/{id}/price")
-  Models.Activity price(@PathVariable String id,@AuthenticationPrincipal Models.User user,@Valid @RequestBody PriceInput in){return orders.setPrice(id,in.priceCents(),in.version(),user.id(),in.earlyBird());}
+  Models.Activity price(@PathVariable String id,@AuthenticationPrincipal Models.User user,@Valid @RequestBody PriceInput in){return orders.setPrice(id,in.priceCents(),in.version(),user.id(),in.earlyBird(),in.priceOptions());}
   @GetMapping("/me/activity-orders")
   Models.Page<ActivityOrderModels.Order> mine(@AuthenticationPrincipal Models.User user,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) String activityId,
       @RequestParam(required=false) String status) {

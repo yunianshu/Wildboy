@@ -2,28 +2,8 @@
   <view class="title">我的订单</view>
   <ui-state wx:if="{{!loggedIn}}" kind="empty">登录后查看自己的装备订单<button class="primary ui-button ui-button-block" bindtap="signIn">微信登录</button></ui-state>
   <block wx:else>
-    <scroll-view
-      class="section-tabs"
-      scroll-x
-      enhanced
-      show-scrollbar="{{false}}"
-      scroll-into-view="order-tab-{{selected || 'all'}}"
-      aria-label="订单状态"
-    >
-      <view class="section-tab-list">
-        <button
-          wx:for="{{filters}}"
-          wx:key="code"
-          id="order-tab-{{item.code || 'all'}}"
-          class="section-tab {{selected === item.code ? 'section-tab-current' : ''}}"
-          data-code="{{item.code}}"
-          bindtap="select"
-          disabled="{{busyId}}"
-          hover-class="section-tab-pressed"
-          aria-label="{{item.name}}{{selected === item.code ? '，已选中' : ''}}"
-        >{{item.name}}</button>
-      </view>
-    </scroll-view>
+    <section-tabs class="section-tabs" items="{{filters}}" selected="{{selected}}" label="订单状态"
+      disabled="{{!!busyId}}" bind:select="select" />
     <view class="section-tab-panel">
       <ui-state wx:if="{{loading}}" kind="loading">正在读取订单…</ui-state>
       <ui-state wx:elif="{{error && !items.length}}" kind="error">{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>

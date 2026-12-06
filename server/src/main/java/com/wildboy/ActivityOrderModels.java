@@ -1,5 +1,6 @@
 package com.wildboy;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -16,11 +17,17 @@ public final class ActivityOrderModels {
 
   public record PriceLine(int unitPriceCents, int quantity, int chargedUnitPriceCents,
                           String tierId, String tierName, Long tierVersion,
-                          String pricingMode, Integer pricingValue, EarlyBirdLine earlyBird) {
+                          String pricingMode, Integer pricingValue, EarlyBirdLine earlyBird,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String priceOptionId,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String priceOptionName) {
     public PriceLine(int unitPriceCents, int quantity, int chargedUnitPriceCents,
         String tierId, String tierName, Long tierVersion, String pricingMode, Integer pricingValue) {
       this(unitPriceCents, quantity, chargedUnitPriceCents, tierId, tierName, tierVersion,
-          pricingMode, pricingValue, null);
+          pricingMode, pricingValue, null, null, null);
+    }
+    public PriceLine withQuantity(int count) {
+      return new PriceLine(unitPriceCents, count, chargedUnitPriceCents, tierId, tierName, tierVersion,
+          pricingMode, pricingValue, earlyBird, priceOptionId, priceOptionName);
     }
     public PriceLine {
       if (unitPriceCents < 0 || chargedUnitPriceCents < 0 || chargedUnitPriceCents > unitPriceCents || quantity < 1
@@ -56,7 +63,8 @@ public final class ActivityOrderModels {
     public int total() { return lines.stream().map(PriceLine::total).reduce(0, Math::addExact); }
   }
 
-  public record Preview(int participants, int originalTotalCents, int totalCents, String currency, String participantPricing, Quote quote) {}
+  public record Preview(int participants, int originalTotalCents, int totalCents, String currency,
+      String participantPricing, Quote quote, @JsonInclude(JsonInclude.Include.NON_NULL) String quoteToken) {}
 
   public record Order(String id, String orderNo, String activityId, String activityTitle,
                       String userId, String status, int partySize, int originalTotalCents,

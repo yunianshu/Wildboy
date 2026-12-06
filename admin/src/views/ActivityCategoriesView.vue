@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import DeleteRecordButton from "../components/DeleteRecordButton.vue";
 import { computed, onMounted, ref } from "vue";
 import { ApiError, errorMessage, request } from "../api";
 import { activityCategoryPath, loadActivityCategories, type ActivityCategory } from "../activityCategories";
 import FormModal from "../components/FormModal.vue";
 import AppIcon from "../components/AppIcon.vue";
+import { categories } from "../types";
 
 const items = ref<ActivityCategory[]>([]);
 const loading = ref(false);
@@ -96,6 +98,9 @@ onMounted(load);
             <button type="button" class="secondary" :disabled="index === 0 || !!movingId || busy" :aria-label="'上移' + item.name" @click="move(index, 'UP')"><AppIcon name="up" :size="15" />上移</button>
             <button type="button" class="secondary" :disabled="index === items.length - 1 || !!movingId || busy" :aria-label="'下移' + item.name" @click="move(index, 'DOWN')"><AppIcon name="down" :size="15" />下移</button>
             <button type="button" class="secondary category-edit" :disabled="!!movingId || busy" :aria-label="'编辑' + item.name" @click="open(item)">编辑</button>
+            <DeleteRecordButton v-if="!Object.hasOwn(categories, item.id)" kind="活动分类" :name="item.name"
+              :path="activityCategoryPath + '/' + encodeURIComponent(item.id)" :version="item.version"
+              :disabled="busy || !!movingId" @deleted="load()" @refresh="load()" />
           </div>
         </li>
       </ol>

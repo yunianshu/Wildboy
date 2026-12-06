@@ -70,7 +70,7 @@ public class UserService {
               r.getLong("confirmed_registration_count"),
               r.getLong("pending_registration_count"),
               r.getObject("last_registration_at", OffsetDateTime.class),
-              role, source, verified, block == null, block, r.getLong("role_version"));
+              role, source, verified, block == null, block, r.getLong("role_version"), r.getLong("profile_version"));
     };
   }
 
@@ -105,7 +105,8 @@ public class UserService {
   }
 
   static Participant maskedParticipant(Participant p) {
-    return new Participant(p.id(),maskName(p.participantName()),p.idNumber(),maskPhone(p.phone()),p.boardingPoint());
+    return new Participant(p.id(), maskName(p.participantName()), p.idNumber(), maskPhone(p.phone()),
+        p.boardingPoint(), p.boardingPointLabel(), p.priceOptionName());
   }
 
   @Transactional
@@ -117,12 +118,8 @@ public class UserService {
     if (!(current.role().equals("USER") || current.role().equals("ADMIN")
         && current.accountSource() == AccountSource.WECHAT && current.wechatVerified()))
       throw new ApiException(403, "USER_PROFILE_ONLY", "仅微信活动账号可填写用户资料");
-    String name = input.realName() == null ? "" : input.realName().strip();
+    String name = contactName(input.realName());
     String phone = input.phone() == null ? "" : input.phone().strip();
-    if (name.codePointCount(0, name.length()) < 2
-        || name.codePointCount(0, name.length()) > 40
-        || name.codePoints().anyMatch(Character::isISOControl))
-      throw new ApiException(400, "INVALID_PROFILE_NAME", "姓名须为 2–40 字，且不含控制字符");
     if (!phone.matches("1[3-9][0-9]{9}"))
       throw new ApiException(400, "INVALID_PROFILE_PHONE", "请填写有效的中国大陆手机号");
     db.update(
@@ -139,6 +136,38 @@ public class UserService {
         actor.id(),
         actor.id());
     return auth.byId(actor.id());
+  }
+
+  private String contactName(String value) {
+    String name = value == null ? "" : value.strip();
+    int length = name.codePointCount(0, name.length());
+    if (length < 2 || length > 40 || name.codePoints().anyMatch(Character::isISOControl))
+      throw new ApiException(400, "INVALID_PROFILE_NAME", "姓名须为 2–40 字，且不含控制字符");
+    return name;
+  }
+
+  @Transactional
+  public void editProfile(User actor, String id, AdminProfileInput input) {
+    var current = db.queryForList("SELECT external_id,wechat_verified_at,profile_version,nickname,real_name,phone FROM app_user WHERE id=? FOR UPDATE", id)
+        .stream().findFirst().orElseThrow(ApiException::notFound);
+    if (accountSource((String) current.get("external_id")) != AccountSource.WECHAT || current.get("wechat_verified_at") == null)
+      throw ApiException.conflict("ACCOUNT_PROTECTED", "仅可更正已完成微信登录的用户资料");
+    if (!Objects.equals(input.version(), current.get("profile_version")))
+      throw ApiException.conflict("STALE_VERSION", "用户资料已更新，请刷新后核对");
+    // Omitted contact fields keep their stored values. A masked display value is never written back.
+    String storedName = (String) current.get("real_name");
+    String name = input.realName() == null || input.realName().equals(maskName(storedName))
+        ? storedName : contactName(input.realName());
+    String phone = input.phone() == null ? (String) current.get("phone") : input.phone();
+    if (name.isEmpty() != phone.isEmpty())
+      throw new ApiException(400, "INCOMPLETE_PROFILE", "请同时填写姓名和手机号");
+    String nickname = input.nickname().equals(current.get("nickname")) ? input.nickname() : DisplayProfileService.nickname(input.nickname());
+    db.update("""
+        UPDATE app_user SET nickname=?, real_name=?, phone=?, profile_updated_at=CURRENT_TIMESTAMP,
+          profile_completed_at=CASE WHEN ? THEN COALESCE(profile_completed_at,CURRENT_TIMESTAMP) ELSE NULL END
+        WHERE id=?
+        """, nickname, name, phone, !name.isEmpty(), id);
+    activities.audit(actor.id(), id, "ADMIN_USER_EDIT");
   }
 
   public Page<AdminUser> list(User actor, String query, ProfileStatus profile, Role role,
@@ -215,7 +244,7 @@ public class UserService {
           FROM registration_participant WHERE registration_id IN (%s)
         UNION ALL
         SELECT 'ACTIVITY_ORDER',order_id,id,participant_name,id_number,phone,position,boarding_point
-          FROM activity_order_participant WHERE order_id IN (%s)
+          FROM activity_order_roster WHERE order_id IN (%s)
         ORDER BY source,reference_id,position
         """.formatted(placeholders,placeholders);
     var result=new HashMap<RegistrationKey,List<Participant>>();

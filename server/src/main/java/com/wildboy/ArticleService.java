@@ -74,6 +74,9 @@ public class ArticleService {
     String copyId = UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     var saved = db.query(SELECT + "WHERE a.id=?", (r, n) -> map(r, n, true), copyId);
     if (!saved.isEmpty()) return saved.getFirst();
+    if (Boolean.TRUE.equals(db.queryForObject(
+        "SELECT EXISTS (SELECT 1 FROM audit_event WHERE entity_id=? AND action='ARTICLE_DELETE')", Boolean.class, copyId)))
+      throw ApiException.conflict("COPY_DELETED", "上次复制的文章已删除，请重新发起复制");
     checkVersion(sourceId, input.version());
     db.update("""
         INSERT INTO article (id, title, summary, cover_url, activity_id, blocks, markdown)

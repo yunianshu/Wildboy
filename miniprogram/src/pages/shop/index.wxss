@@ -37,7 +37,13 @@ button.shop-category-button {
   font-size: 14px;
   line-height: 20px;
 }
-.shop-category-label { padding: 6px 12px; border-radius: 18px; }
+.shop-category-label {
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  padding: 6px 12px;
+  border-radius: 18px;
+  text-overflow: ellipsis;
+}
 .shop-category-current .shop-category-label {
   background: var(--rf-soft);
   color: var(--rf-primary-text);

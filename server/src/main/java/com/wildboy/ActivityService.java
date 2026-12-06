@@ -35,7 +35,7 @@ public class ActivityService {
               r.getString("activity_title"),
               r.getString("status"),
               r.getObject("created_at", OffsetDateTime.class),
-              List.of());
+              List.of(), r.getLong("version"));
 
   Registration withParticipants(Registration registration, List<Participant> participants) {
     return new Registration(
@@ -44,7 +44,7 @@ public class ActivityService {
         registration.activityTitle(),
         registration.status(),
         registration.createdAt(),
-        participants);
+        participants, registration.version());
   }
 
   Registration attachParticipants(Registration registration) {
@@ -124,13 +124,22 @@ public class ActivityService {
               EarlyBirdPricingMode.valueOf(r.getString("early_bird_pricing_mode")),
               r.getInt("early_bird_pricing_value"), r.getBoolean("early_bird_stack_member")),
            json.readValue(r.getString("route_details"), RouteDetails.class),
-           json.readValue(r.getString("recommended_gear_urls"), new TypeReference<List<String>>() {}));
+           json.readValue(r.getString("recommended_gear_urls"), new TypeReference<List<String>>() {}),
+           json.readValue(r.getString("price_options"), new TypeReference<List<ActivityPriceOption>>() {}));
     } catch (java.io.IOException e) {
       throw new IllegalStateException("Invalid persisted activity JSON", e);
     }
   }
 
   private static final String DEFAULT_PRECAUTIONS = "天气、路况可能变化，请量力报名、备齐装备、出发前核对安排，并听从领队、不留痕迹。取消规则以报名截止和活动开始时间为准。";
+
+  String priceOptionsJson(List<ActivityPriceOption> options) {
+    try {
+      return json.writeValueAsString(options);
+    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+      throw new IllegalStateException("Cannot serialize activity price options", e);
+    }
+  }
 
   static final String ACTIVITY_SELECT = """
       SELECT a.*,COALESCE(a.category_id,a.category) AS effective_category,
@@ -707,7 +716,7 @@ public class ActivityService {
         SELECT p.boarding_point FROM registration r JOIN registration_participant p ON p.registration_id=r.id
         WHERE r.activity_id=? AND r.status='CONFIRMED' AND p.boarding_point=ANY(?)
         UNION
-        SELECT p.boarding_point FROM activity_order o JOIN activity_order_participant p ON p.order_id=o.id
+        SELECT p.boarding_point FROM activity_order o JOIN activity_order_roster p ON p.order_id=o.id
         WHERE o.activity_id=? AND o.status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')
           AND NOT o.organizer_cancelled AND p.boarding_point=ANY(?)
         ORDER BY 1
@@ -835,7 +844,7 @@ public class ActivityService {
       throw ApiException.conflict("ACTIVITY_HAS_UNSETTLED_ORDERS", "请先关闭未付款订单并完成已付款订单退款，再取消活动");
     notifications.activityNotice(a, "ACTIVITY_CANCELLED", "活动已取消");
     db.update(
-        "UPDATE registration SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE"
+        "UPDATE registration SET status='CANCELLED',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE"
             + " activity_id=? AND status='CONFIRMED'",
         id);
     db.update(
@@ -879,33 +888,36 @@ public class ActivityService {
   }
 
   List<ParticipantInput> validatedParticipants(RegistrationInput input, Activity activity) {
-    boolean required = activity.identityRequired();
     if (input.participants() == null || input.participants().isEmpty())
       throw new ApiException(400, "PARTICIPANTS_REQUIRED", "请至少填写一位参与人");
     var normalized = new ArrayList<ParticipantInput>();
     var idNumbers = new HashSet<String>();
     for (ParticipantInput participant : input.participants()) {
-      if (participant == null)
-        throw new ApiException(400, "INVALID_PARTICIPANT", "参与人信息不完整");
-      String name = participant.participantName() == null ? "" : participant.participantName().strip();
-      String idNumber = participant.idNumber() == null ? "" : participant.idNumber().strip().toUpperCase(Locale.ROOT);
-      String phone = participant.phone() == null ? "" : participant.phone().strip();
-      if (name.length() < 2 || name.length() > 80)
-        throw new ApiException(400, "INVALID_PARTICIPANT_NAME", "参与人姓名须为 2–80 字");
-      if (!phone.matches("[+0-9][0-9 ()-]{5,28}"))
-        throw new ApiException(400, "INVALID_PARTICIPANT_PHONE", "参与人手机号格式不正确");
-      if (!required && !idNumber.isEmpty())
-        throw new ApiException(400, "IDENTITY_NOT_REQUIRED", "本活动不采集身份证号，请刷新报名页面");
-      if (required && !validIdNumber(idNumber))
-        throw new ApiException(400, "INVALID_ID_NUMBER", "请填写有效的 18 位身份证号");
-      if (!idNumber.isEmpty() && !idNumbers.add(idNumber))
+      var person = validateParticipant(participant, activity, false);
+      if (!person.idNumber().isEmpty() && !idNumbers.add(person.idNumber()))
         throw new ApiException(400, "DUPLICATE_PARTICIPANT", "同一报名中身份证号不能重复");
-      String point = participant.boardingPoint() == null ? "" : participant.boardingPoint().strip();
-      if (activity.boardingPoints().isEmpty() ? !point.isEmpty() : !activity.boardingPoints().contains(point))
-        throw new ApiException(400, "INVALID_BOARDING_POINT", "每位参与人须选择当前活动提供的上车地点，请刷新报名页后重试");
-      normalized.add(new ParticipantInput(name, idNumber, phone, point.isEmpty() ? null : point));
+      normalized.add(person);
     }
     return normalized;
+  }
+
+  ParticipantInput validateParticipant(ParticipantInput participant, Activity activity, boolean keepStoredIdentity) {
+    if (participant == null) throw new ApiException(400, "INVALID_PARTICIPANT", "参与人信息不完整");
+    String name = participant.participantName() == null ? "" : participant.participantName().strip();
+    String idNumber = participant.idNumber() == null ? "" : participant.idNumber().strip().toUpperCase(Locale.ROOT);
+    String phone = participant.phone() == null ? "" : participant.phone().strip();
+    if (name.length() < 2 || name.length() > 80)
+      throw new ApiException(400, "INVALID_PARTICIPANT_NAME", "参与人姓名须为 2–80 字");
+    if (!phone.matches("[+0-9][0-9 ()-]{5,28}"))
+      throw new ApiException(400, "INVALID_PARTICIPANT_PHONE", "参与人手机号格式不正确");
+    if (!activity.identityRequired() && !idNumber.isEmpty())
+      throw new ApiException(400, "IDENTITY_NOT_REQUIRED", "本活动不采集身份证号，请刷新报名页面");
+    if (!keepStoredIdentity && activity.identityRequired() && !validIdNumber(idNumber))
+      throw new ApiException(400, "INVALID_ID_NUMBER", "请填写有效的 18 位身份证号");
+    String point = participant.boardingPoint() == null ? "" : participant.boardingPoint().strip();
+    if (activity.boardingPoints().isEmpty() ? !point.isEmpty() : !activity.boardingPoints().contains(point))
+      throw new ApiException(400, "INVALID_BOARDING_POINT", "每位参与人须选择当前活动提供的上车地点，请刷新报名页后重试");
+    return new ParticipantInput(name, idNumber, phone, point.isEmpty() ? null : point, participant.priceOptionId());
   }
 
   boolean validIdNumber(String value) {
@@ -930,7 +942,7 @@ public class ActivityService {
     legal.requireCurrent(input.privacyVersion(), input.termsVersion());
     Activity a = lock(id);
     if (a.status().equals("DRAFT")) throw ApiException.notFound();
-    if (a.priceCents()>0) throw ApiException.conflict("PAID_ACTIVITY_ORDER_REQUIRED", "收费活动请使用报名订单入口");
+    if (a.usesActivityOrders()) throw ApiException.conflict("PAID_ACTIVITY_ORDER_REQUIRED", "请使用活动报名订单入口确认费用");
     var participants = validatedParticipants(input, a);
     Registration existing = own(id, user);
     if (existing != null) {
@@ -942,24 +954,9 @@ public class ActivityService {
     if (a.identityRequired()) identity.requireReady();
     if (participants.size() > a.capacity() - a.registeredCount())
       throw ApiException.conflict("ACTIVITY_FULL", "名额已满或剩余名额不足，请减少参与人数后重试");
-    var previous =
-        db.queryForList(
-            "SELECT id FROM registration WHERE activity_id=? AND user_id=?",
-            String.class,
-            id,
-            user);
-    String registrationId = previous.isEmpty() ? UUID.randomUUID().toString() : previous.getFirst();
-    if (previous.isEmpty())
-      db.update(
-          "INSERT INTO registration(id,activity_id,user_id,status) VALUES(?,?,?,'CONFIRMED')",
-          registrationId,
-          id,
-          user);
-    else
-      db.update(
-          "UPDATE registration SET status='CONFIRMED',created_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-          registrationId);
-    db.update("DELETE FROM registration_participant WHERE registration_id=?", registrationId);
+    String registrationId = UUID.randomUUID().toString();
+    db.update("INSERT INTO registration(id,activity_id,user_id,status) VALUES(?,?,?,'CONFIRMED')",
+        registrationId, id, user);
     for (int index = 0; index < participants.size(); index++) {
       ParticipantInput participant = participants.get(index);
       db.update(
@@ -987,16 +984,18 @@ public class ActivityService {
     Registration existing = own(id, user);
     if (existing == null) return;
     enrollmentOpen(a);
+    cancelRegistration(existing);
+    audit(user, id, "UNREGISTER");
+  }
+
+  void cancelRegistration(Registration existing) {
     db.update(
-        "UPDATE registration SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE"
-            + " activity_id=? AND user_id=?",
-        id,
-        user);
+        "UPDATE registration SET status='CANCELLED',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        existing.id());
     db.update(
         "UPDATE activity SET registered_count=registered_count-?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
         existing.participants().size(),
-        id);
-    audit(user, id, "UNREGISTER");
+        existing.activityId());
   }
 
   public Page<Registration> registrations(String user, String activity, int page, int size) {
@@ -1078,13 +1077,13 @@ public class ActivityService {
   public record RosterExportRow(String name, String maskedPhone, String status, OffsetDateTime createdAt, String boardingPoint) {}
 
   public List<RosterExportRow> exportRoster(String activity, RegistrationStatus status, String query) {
-    if (get(activity, true).priceCents() > 0) {
+    if (get(activity, true).usesActivityOrders()) {
       if (status != null || (query != null && !query.isBlank())) {
         throw new ApiException(400, "INVALID_PAID_ROSTER_FILTER", "收费活动导出仅包含已确认报名");
       }
       return db.query("""
           SELECT p.participant_name, p.phone, p.boarding_point, o.created_at
-          FROM activity_order o JOIN activity_order_participant p ON p.order_id=o.id
+          FROM activity_order o JOIN activity_order_roster p ON p.order_id=o.id
           WHERE o.activity_id=? AND o.status IN ('PAID', 'CONFIRMED_FREE')
           ORDER BY o.created_at DESC, o.id, p.position
           """,

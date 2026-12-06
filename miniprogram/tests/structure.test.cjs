@@ -58,14 +58,21 @@ test("custom headers and shared status tabs retain native layout and touch targe
   assert.match(styles, /button\.section-tab\s*\{[^}]*align-items:\s*center/s);
   assert.match(styles, /button\.section-tab-current\s*\{[^}]*background:\s*var\(--rf-primary-text\)/s);
   assert.match(styles, /\.section-tab-panel\s*\{[^}]*border-top:\s*3px solid var\(--rf-primary-text\)/s);
-  for (const page of ["orders", "activity-orders", "registrations"]) {
+  const tabs = fs.readFileSync(path.join(root, "components/section-tabs/index.wxml"), "utf8");
+  assert.match(tabs, /<scroll-view\b[^>]*scroll-x\b[^>]*scroll-with-animation\b[^>]*scroll-left="{{scrollLeft}}"/);
+  assert.match(tabs, /section-tab-current/);
+  for (const page of ["orders", "activity-orders", "registrations", "my-activities"]) {
+    const config = JSON.parse(fs.readFileSync(path.join(root, "pages", page, "index.json"), "utf8"));
+    assert.equal(config.usingComponents["section-tabs"], "/components/section-tabs/index", page);
     const pageStyles = fs.readFileSync(path.join(root, "pages", page, "index.wxss"), "utf8");
     const markup = fs.readFileSync(path.join(root, "pages", page, "index.wxml"), "utf8");
     assert.match(pageStyles, /styles\/section-tabs\.wxss/, page);
-    assert.match(markup, /section-tab-current/, page);
+    assert.match(markup, /<section-tabs\b[^>]*selected="{{\w+}}"[^>]*bind:select=/, page);
     assert.match(markup, /section-tab-panel/, page);
   }
   const activityStyles = fs.readFileSync(path.join(root, "pages/activities/index.wxss"), "utf8");
+  const activityMarkup = fs.readFileSync(path.join(root, "pages/activities/index.wxml"), "utf8");
+  assert.match(activityMarkup, /<scroll-view\b[^>]*scroll-y\b[^>]*scroll-with-animation\b[^>]*scroll-top="{{filterScrollTop}}"/);
   assert.match(activityStyles, /\.activity-rail-button\s*\{[^}]*min-height:\s*48px/);
   assert.match(activityStyles, /\.activity-rail-current\s*\{[^}]*background:\s*var\(--rf-soft\)[^}]*font-weight:\s*700/);
   assert.doesNotMatch(activityStyles, /\.activity-card \+ \.activity-card\s*\{[^}]*border-top:[^;}]*solid/);
@@ -77,7 +84,7 @@ test("shop uses independent category filters and a full-width layout for one vis
   assert.match(markup, /shop-category-button/);
   assert.match(markup, /shop-category-current/);
   assert.match(markup, /<scroll-view\b[^>]*shop-category-viewport[^>]*>/);
-  assert.match(markup, /scroll-left="{{categoryScrollLeft}}"/);
+  assert.match(markup, /<scroll-view\b[^>]*scroll-x\b[^>]*scroll-with-animation\b[^>]*scroll-left="{{categoryScrollLeft}}"/);
   assert.match(markup, /\(searchTerm \? searchResults\.length : items\.length\) === 1 \? 'product-grid-single'/);
   assert.match(styles, /\.product-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,/);
   assert.match(styles, /\.product-grid-single\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);

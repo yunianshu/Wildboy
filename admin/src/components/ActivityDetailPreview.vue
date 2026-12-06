@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { routeRatingFields } from "../activityRouteDetails";
+import { activityPriceLabel } from "../activityPricing";
 import { computed } from "vue";
 import { activityStops } from "../boarding";
 import { fromShanghaiInput, toShanghaiInput } from "../forms";
@@ -7,6 +8,7 @@ import { renderPreviewMarkdown } from "../previewMarkdown";
 import {
   categories,
   type Category,
+  type ActivityPriceOption,
   type NavigationPoint,
   type Status,
   type EarlyBirdOffer,
@@ -38,6 +40,7 @@ export interface ActivityPreviewData {
   registrationDeadline: string | null;
   capacity: number;
   priceCents: number | null;
+  priceOptions?: Omit<ActivityPriceOption, "id">[];
   earlyBird?: EarlyBirdOffer | null;
   registeredCount?: number;
   pendingPaymentCount?: number;
@@ -93,11 +96,11 @@ const categoryName = computed(
 
 const priceLabel = computed(() => {
   const cents = props.activity.priceCents;
-  if (cents === null || !Number.isSafeInteger(cents) || cents < 0)
-    return "价格待确认";
-  if (cents === 0) return "免费参与";
-  return `¥${(cents / 100).toFixed(2)} / 人`;
+  return activityPriceLabel(props.activity, "免费参与") + (cents && cents > 0 ? " / 人" : "");
 });
+const hasPaidPrice = computed(() => props.activity.priceOptions?.length
+  ? props.activity.priceOptions.some((option) => option.priceCents > 0)
+  : (props.activity.priceCents ?? 0) > 0);
 
 const stopsInfo = computed(() => activityStops(props.activity));
 
@@ -158,7 +161,7 @@ const actionButton = computed(() => {
     return { label: "名额已满", disabled: true };
   }
   return {
-    label: props.activity.priceCents > 0 ? "立即报名" : "免费报名",
+    label: props.activity.priceOptions?.length ? "选择报名档位" : props.activity.priceCents > 0 ? "立即报名" : "免费报名",
     disabled: false,
   };
 });
@@ -225,10 +228,15 @@ const actionButton = computed(() => {
             </span>
           </div>
           <div v-if="showFee" class="mp-fact-row">
-            <span class="mp-fact-label">标准费用</span>
+            <span class="mp-fact-label">{{ activity.priceOptions?.length ? '报名档位' : '标准费用' }}</span>
             <div>
-              <span class="mp-fact-price">{{ priceLabel }}</span>
-              <span v-if="(activity.priceCents ?? 0) > 0" class="mp-fee-note">
+              <template v-if="activity.priceOptions?.length">
+                <div v-for="option in activity.priceOptions" :key="option.name" class="mp-fact-price">
+                  {{ option.name }} · {{ activityPriceLabel(option) }}{{ option.priceCents > 0 ? ' / 人' : '' }}
+                </div>
+              </template>
+              <span v-else class="mp-fact-price">{{ priceLabel }}</span>
+              <span v-if="hasPaidPrice" class="mp-fee-note">
                 会员优惠以报名报价为准
               </span>
             </div>

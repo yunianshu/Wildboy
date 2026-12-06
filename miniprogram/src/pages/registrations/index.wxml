@@ -13,31 +13,8 @@
     ><view wx:if="{{error}}" class="error">{{error}}</view></ui-state
   >
   <block wx:else>
-    <view class="section-tabs registration-tabs" aria-label="报名状态">
-      <view class="section-tab-list section-tab-list-fill">
-        <button
-          class="section-tab {{status === '' ? 'section-tab-current' : ''}}"
-          data-status=""
-          bindtap="select"
-          hover-class="section-tab-pressed"
-          aria-label="全部{{status === '' ? '，已选中' : ''}}"
-        >全部</button>
-        <button
-          class="section-tab {{status === 'CONFIRMED' ? 'section-tab-current' : ''}}"
-          data-status="CONFIRMED"
-          bindtap="select"
-          hover-class="section-tab-pressed"
-          aria-label="已报名{{status === 'CONFIRMED' ? '，已选中' : ''}}"
-        >已报名</button>
-        <button
-          class="section-tab {{status === 'CANCELLED' ? 'section-tab-current' : ''}}"
-          data-status="CANCELLED"
-          bindtap="select"
-          hover-class="section-tab-pressed"
-          aria-label="已取消{{status === 'CANCELLED' ? '，已选中' : ''}}"
-        >已取消</button>
-      </view>
-    </view>
+    <section-tabs class="section-tabs registration-tabs" items="{{filters}}" selected="{{status}}"
+      label="报名状态" fill="{{true}}" bind:select="select" />
     <view class="section-tab-panel">
       <ui-state wx:if="{{loading}}" kind="loading">正在加载报名…</ui-state>
       <ui-state wx:elif="{{!items.length && !error}}" kind="empty"

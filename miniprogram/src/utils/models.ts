@@ -36,8 +36,14 @@ export interface RouteDetails {
   steps?: { time: string; text: string }[] | null;
 }
 
+export interface ActivityPriceOption {
+  id: string;
+  name: string;
+  priceCents: number;
+}
 export interface Activity {
   earlyBird?: EarlyBirdOffer | null;
+  priceOptions?: ActivityPriceOption[];
   categoryId?: string;
   categoryName?: string;
   boardingPoints?: string[];
@@ -71,6 +77,7 @@ export interface Activity {
 }
 export interface ParticipantInput {
   boardingPoint?: string | null;
+  priceOptionId?: string;
   participantName: string;
   idNumber: string;
   phone: string;
@@ -78,6 +85,7 @@ export interface ParticipantInput {
 export interface Participant extends ParticipantInput {
   id: string;
   boardingPointLabel?: string;
+  priceOptionName?: string;
 }
 export interface Registration {
   id: string;

@@ -41,6 +41,10 @@ function noticeCard(n: Notice): Card {
 Page({
   _epoch: null as RequestEpoch | null,
   data: {
+    tabs: [
+      { code: "records", name: "报名记录" },
+      { code: "messages", name: "活动消息" },
+    ],
     pageMotionClass: "", tab: "records" as Tab, items: [] as Card[], loggedIn: false,
     loading: false, busy: false, error: "", page: 0, hasMore: false,
   },
@@ -59,8 +63,8 @@ Page({
     this.setData({ items: [], loading: false, busy: false, error: "", page: 0, hasMore: false });
   },
   onUnload() { this._epoch?.invalidate(); },
-  select(e: WechatMiniprogram.TouchEvent) {
-    const tab = e.currentTarget.dataset.tab;
+  select(e: WechatMiniprogram.CustomEvent<{ code: string }>) {
+    const tab = e.detail.code;
     if ((tab !== "records" && tab !== "messages") || tab === this.data.tab || this.data.busy) return;
     this.setData({ tab, items: [], error: "", hasMore: false, page: 0 });
     void this.load();

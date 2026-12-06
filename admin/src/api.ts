@@ -69,7 +69,7 @@ export async function request<T>(
   }
   return body as T;
 }
-export async function uploadAdminVideo(file: File): Promise<{
+export async function uploadAdminVideo(file: File, category = "HOME"): Promise<{
   url: string;
   filename: string;
   sizeBytes: number;
@@ -83,6 +83,7 @@ export async function uploadAdminVideo(file: File): Promise<{
   const startedSession = sessionVersion;
   const form = new FormData();
   form.append("file", file);
+  form.append("category", category);
   const response = await fetch("/api/v1/admin/media/video", {
     method: "POST",
     body: form,

@@ -32,8 +32,15 @@ import UiState from "../components/UiState.vue";
 import FormModal from "../components/FormModal.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import UserAvatar from "../components/UserAvatar.vue";
+import UserProfileForm from "../components/UserProfileForm.vue";
 import RosterView from "./RosterView.vue";
 const rosterScope = ref<{ id: string; title: string } | null>(null);
+const editingProfile = ref<AdminUser | null>(null);
+function closeProfile(saved = false) {
+  editingProfile.value = null;
+  if (saved) notice.value = "用户资料已保存";
+  void load(page.value);
+}
 
 const sourceLabels: Record<AdminUser["accountSource"], string> = {
   WECHAT: "微信登录",
@@ -178,6 +185,7 @@ function accessFailed(reason: unknown) {
 }
 function clear() {
   session++;
+  editingProfile.value = null;
   epoch++;
   detailEpoch++;
   items.value = [];
@@ -460,7 +468,9 @@ useForegroundRefresh(() => {
 
 <template>
   <main class="workspace">
-    <header class="page-heading"><h1>用户管理</h1></header>
+    <header class="page-heading">
+      <h1>用户管理</h1>
+    </header>
     <form
       class="list-filters"
       role="search"
@@ -638,6 +648,8 @@ useForegroundRefresh(() => {
               >
                 查看用户
               </button>
+              <button v-if="user.accountSource === 'WECHAT' && user.wechatVerified && user.profileVersion != null" class="text-button"
+                :disabled="interactionLocked || loading" @click="editingProfile = user">编辑资料</button>
             </td>
           </tr>
         </tbody>
@@ -653,6 +665,8 @@ useForegroundRefresh(() => {
       @change="load"
     />
 
+    <UserProfileForm v-if="editingProfile" :user="editingProfile"
+      @saved="closeProfile(true)" @close="closeProfile()" />
     <FormModal
       v-if="detailId"
       size="sm"

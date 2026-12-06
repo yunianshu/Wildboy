@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { currentUser, errorMessage } from "../api";
+import { ApiError, currentUser, errorMessage, uploadAdminVideo } from "../api";
 import { askConfirm } from "../confirm";
 import { uploadAdminImage } from "../image-upload";
 import {
@@ -90,6 +90,7 @@ async function load(p = 0) {
   error.value = "";
   try {
     const result = await listAdminMedia({
+      includeVideos: true,
       category: category.value,
       q: keyword.value,
       page: p,
@@ -173,25 +174,25 @@ async function uploadFiles(files: File[]) {
       if (n !== epoch || currentUser.value !== actor) return;
       uploadProgress.value = `正在上传 ${i + 1} / ${files.length}…`;
       try {
-        const res = await uploadAdminImage(
-          files[i],
-          () => n === epoch && currentUser.value === actor,
-          { category: uploadTargetCategory.value },
-        );
+        const file = files[i];
+        const res = file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name)
+          ? await uploadAdminVideo(file, uploadTargetCategory.value)
+          : await uploadAdminImage(file, () => n === epoch && currentUser.value === actor,
+              { category: uploadTargetCategory.value });
         if (res) succeeded++;
       } catch (e) {
         failures.push(`${files[i].name}：${errorMessage(e)}`);
       }
     }
     if (succeeded > 0) {
-      flashNotice(`已成功上传 ${succeeded} 张图片`);
+      flashNotice(`已上传 ${succeeded} 个素材`);
       await load(0);
     }
     if (failures.length) {
       error.value = failures.slice(0, 3).join("；");
     }
   } finally {
-    if (n === epoch) {
+    if (currentUser.value === actor) {
       uploading.value = false;
       uploadProgress.value = "";
     }
@@ -263,8 +264,8 @@ async function saveDetail() {
 async function removeAsset(asset: MediaAsset) {
   if (detailBusy.value) return;
   const confirmed = await askConfirm({
-    title: "删除图片素材？",
-    description: `将永久删除「${asset.name}」。如果该图片已被活动、商品、文章或首页引用，系统会自动阻止删除。`,
+    title: "删除素材？",
+    description: `将永久删除「${asset.name}」。`,
     confirmLabel: "确认删除",
     danger: true,
   });
@@ -275,12 +276,12 @@ async function removeAsset(asset: MediaAsset) {
   try {
     await deleteAdminMedia(asset.id);
     if (activeAsset.value?.id === asset.id) activeAsset.value = null;
-    flashNotice("图片已删除");
+    flashNotice("素材已删除");
     const nextPage =
       items.value.length === 1 && page.value > 0 ? page.value - 1 : page.value;
     await load(nextPage);
   } catch (e) {
-    const msg = errorMessage(e);
+    const msg = e instanceof ApiError ? e.message : errorMessage(e);
     if (activeAsset.value?.id === asset.id) {
       detailError.value = msg;
       try {
@@ -302,7 +303,7 @@ async function copyUrl(asset: MediaAsset) {
   try {
     await navigator.clipboard.writeText(asset.url);
     copiedId.value = asset.id;
-    flashNotice("已复制图片路径");
+    flashNotice("已复制素材路径");
     setTimeout(() => {
       if (copiedId.value === asset.id) copiedId.value = "";
     }, 1800);
@@ -327,7 +328,7 @@ onMounted(() => {
       <div>
         <h1>素材库</h1>
         <p class="page-subtitle">
-          集中管理所有已上传图片，支持分类检索、在各编辑页直接复用与防误删校验。
+          图片支持 JPG、PNG，短视频支持 MP4、MOV 和 WebM。
         </p>
       </div>
       <div class="page-head-actions">
@@ -346,14 +347,14 @@ onMounted(() => {
           @click="triggerUpload"
         >
           <AppIcon name="upload" :size="16" />
-          {{ uploading ? uploadProgress || "上传中…" : "上传图片" }}
+          {{ uploading ? uploadProgress || "上传中…" : "上传素材" }}
         </button>
         <input
           ref="uploadInput"
           type="file"
           hidden
           multiple
-          accept="image/png,image/jpeg"
+          accept="image/png,image/jpeg,video/mp4,video/quicktime,video/webm,.mov"
           :disabled="uploading"
           @change="onFileChange"
         />
@@ -382,8 +383,8 @@ onMounted(() => {
         <input
           v-model="keyword"
           type="search"
-          placeholder="搜索图片名称或文件名…"
-          aria-label="搜索图片名称或文件名"
+          placeholder="搜索素材名称或文件名…"
+          aria-label="搜索素材名称或文件名"
         />
       </div>
     </section>
@@ -406,8 +407,8 @@ onMounted(() => {
         <p>
           {{
             keyword.trim()
-              ? "没有找到匹配的图片素材。"
-              : "当前分类下暂无图片，点击右上角「上传图片」或直接拖入图片到页面即可上传。"
+              ? "没有找到匹配的素材。"
+              : "当前分类下暂无素材，可上传或拖入图片和视频。"
           }}
         </p>
       </UiState>
@@ -420,7 +421,8 @@ onMounted(() => {
             :aria-label="`查看 ${asset.name}`"
             @click="openDetail(asset)"
           >
-            <img
+            <span v-if="asset.video">短视频 · {{ asset.filename.split('.').pop()?.toUpperCase() }}</span>
+            <img v-else
               :src="asset.url"
               :alt="asset.name"
               loading="lazy"
@@ -493,7 +495,8 @@ onMounted(() => {
     >
       <div class="detail-layout">
         <div class="detail-preview">
-          <img
+          <video v-if="activeAsset.video" :src="activeAsset.url" controls preload="metadata" :aria-label="activeAsset.name" />
+          <img v-else
             :src="activeAsset.url"
             :alt="activeAsset.name"
             referrerpolicy="no-referrer"
@@ -501,7 +504,7 @@ onMounted(() => {
         </div>
         <div class="detail-form">
           <label class="field">
-            <span>图片名称</span>
+            <span>素材名称</span>
             <input
               v-model="editName"
               type="text"
@@ -523,7 +526,7 @@ onMounted(() => {
             </select>
           </label>
           <dl class="detail-specs">
-            <div>
+            <div v-if="!activeAsset.video">
               <dt>尺寸</dt>
               <dd>
                 {{
@@ -542,7 +545,7 @@ onMounted(() => {
               <dd>{{ formatMediaTime(activeAsset.createdAt) }}</dd>
             </div>
             <div>
-              <dt>图片路径</dt>
+              <dt>素材路径</dt>
               <dd class="detail-url">
                 <code>{{ activeAsset.url }}</code>
                 <button
@@ -590,8 +593,8 @@ onMounted(() => {
             :disabled="detailBusy || refsLoading || assetRefs.length > 0"
             :title="
               assetRefs.length > 0
-                ? '该图片正在被引用，无法删除'
-                : '删除该图片素材'
+                ? '该素材正在被引用，删除前请先替换'
+                : '删除该素材'
             "
             @click="removeAsset(activeAsset)"
           >
@@ -816,7 +819,7 @@ onMounted(() => {
   min-height: 240px;
   max-height: 380px;
 }
-.detail-preview img {
+.detail-preview img, .detail-preview video {
   max-width: 100%;
   max-height: 360px;
   object-fit: contain;

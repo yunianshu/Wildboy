@@ -2,7 +2,7 @@ import { request, mediaUrl } from "../../utils/api";
 import { Product } from "../../utils/models";
 import { message, safeId } from "../../utils/domain";
 import { priceText, originalPriceText } from "../../utils/product-prices";
-import { centeredFilterScroll } from "../../utils/filter-scroll";
+import { cancelTabScroll, centerSelectedTab } from "../../utils/filter-scroll";
 import { capsuleHeaderLayout, measureCapsuleHeader } from "../../utils/capsule-header";
 import { syncTabBar } from "../../utils/tab-bar";
 import { resetTabSwipe, tabSwipeHandlers } from "../../utils/tab-swipe";
@@ -16,6 +16,11 @@ type CatalogEntry = { items: CatalogItem[]; at: number };
 
 const CATALOG_TTL = 30000;
 const ALL_CATEGORY = "all";
+const categoryStrip = {
+  viewport: ".shop-category-viewport",
+  track: ".shop-category-track",
+  offset: "categoryScrollLeft",
+} as const;
 
 /** A cache is stale only after a full TTL; Date.now stays injectable for tests. */
 function expired(entry: { at: number }): boolean {
@@ -85,20 +90,25 @@ Page({
   },
   onResize() {
     this.setData({ headerLayout: measureCapsuleHeader() });
+    this.revealSelectedCategory();
   },
   onShow() {
     enterPage(this);
     this._visible = true;
     syncTabBar(this);
+    this.revealSelectedCategory();
     this._flight = this.load();
     void this.loadCategories();
   },
   onHide() {
     resetTabSwipe(this);
+    cancelTabScroll(this);
+    this._categoryTouching = false;
     this._visible = false;
   },
   onUnload() {
     resetTabSwipe(this);
+    cancelTabScroll(this);
     this._visible = false;
     this._unloaded = true;
   },
@@ -193,7 +203,7 @@ Page({
       if (changed && cache)
         this.setData({ items: cache.items, searchResults: this.matchProducts(cache.items, this.data.searchTerm), loading: false, loaded: true, refreshing: true });
     }
-    this.centerCategory(id);
+    this.revealSelectedCategory();
   },
   showCachedCategory(entry: CatalogEntry, revalidating: boolean) {
     this.setData({
@@ -218,11 +228,15 @@ Page({
         const categories = (Array.isArray(list) ? list : [])
           .slice()
           .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+        const previous = this.data.categories;
+        const layoutChanged = categories.length !== previous.length || categories.some((category, index) =>
+          category.id !== previous[index].id || category.name !== previous[index].name);
         this._categoryCache = { items: categories, at: Date.now() };
         this.setData({ categories, categoriesLoaded: true, categoriesError: "" });
         const selected = this.data.selectedCategory;
         if (selected && selected !== ALL_CATEGORY && !categories.some((category) => category.id === selected))
           this.selectCategoryId(ALL_CATEGORY);
+        else if (layoutChanged) this.revealSelectedCategory();
       } catch (error) {
         if (this._unloaded || this._visible === false) return;
         this.setData({ categoriesError: message(error) });
@@ -236,24 +250,9 @@ Page({
   retryCategories(): Promise<void> {
     return this.loadCategories(true);
   },
-  centerCategory(id: string) {
-    if (typeof wx.createSelectorQuery !== "function") return;
-    const query = wx.createSelectorQuery().in(this);
-    query.select(".shop-category-viewport").boundingClientRect();
-    query.select(`#shop-category-${id}`).boundingClientRect();
-    query.select(".shop-category-track").boundingClientRect();
-    query.exec((rects) => {
-      // Stale selections and an active touch must never move the track.
-      if (this._unloaded || this._categoryTouching || this.data.selectedCategory !== id) return;
-      const position = centeredFilterScroll(rects && rects[0], rects && rects[1], rects && rects[2]);
-      if (!position) return;
-      // Reset to the visual position first so a repeated target animates again.
-      this.setData({ categoryScrollLeft: position.visualCurrent });
-      this.setData({ categoryScrollLeft: position.target });
-    });
-  },
   revealSelectedCategory() {
-    this.centerCategory(this.data.selectedCategory || ALL_CATEGORY);
+    if (this._visible === false || this._unloaded || this._categoryTouching || !this.data.categories.length) return;
+    centerSelectedTab(this, categoryStrip, "#shop-category-" + (this.data.selectedCategory || ALL_CATEGORY));
   },
   clearSearch() { this.applySearch(""); },
   searchProducts(event: WechatMiniprogram.Input) { this.applySearch(event.detail.value); },
@@ -275,6 +274,7 @@ Page({
   },
   onCategoryTouchStart() {
     resetTabSwipe(this);
+    cancelTabScroll(this);
     this._categoryTouching = true;
   },
   onCategoryTouchEnd() {

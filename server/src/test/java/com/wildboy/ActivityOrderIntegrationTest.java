@@ -144,6 +144,39 @@ class ActivityOrderIntegrationTest {
       assertThat(row.status()).isEqualTo("CONFIRMED");
     });
   }
+  @Test void paidRosterCorrectionsPreserveOrderSnapshotsAndReachTheOwnerAndExport() throws Exception {
+    var activity = activity(4);
+    var owner = user();
+    var order = reserve(activity, owner, 2, 1000);
+    var participant = orders.participants(order.id(), owner.id()).getFirst();
+    String path = "/api/v1/admin/activity-orders/"+order.id()+"/participants/"+participant.id();
+    String admin = "Bearer "+auth.login(auth.user("fixture:roster-manager","领队","ADMIN")).token();
+    String ownerToken = "Bearer "+auth.login(owner).token();
+    String update = "{\"version\":%d,\"participantName\":\"名单更正\",\"phone\":\"13900000001\"}";
+    mvc.perform(put(path).header("Authorization",admin).contentType("application/json").content(update.formatted(order.version())))
+        .andExpect(status().isConflict());
+    orders.completePayment(paid(order));
+    var original = orders.get(order.id(), null);
+    String body = update.formatted(original.version());
+    mvc.perform(put(path).header("Authorization",ownerToken).contentType("application/json").content(body))
+        .andExpect(status().isForbidden());
+    mvc.perform(put(path).header("Authorization",admin).contentType("application/json").content(body))
+        .andExpect(status().isNoContent());
+    mvc.perform(put(path).header("Authorization",admin).contentType("application/json").content(body))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
+    var current = orders.get(order.id(), null);
+    assertThat(current.quote()).isEqualTo(original.quote());
+    assertThat(current.paymentTransactionId()).isEqualTo(original.paymentTransactionId());
+    assertThat(current.totalCents()).isEqualTo(original.totalCents());
+    assertThat(orders.participants(order.id(), owner.id()).getFirst().participantName()).isEqualTo("名单更正");
+    assertThat(orders.maskedParticipants(order.id()).getFirst().phone()).isEqualTo("139****0001");
+    assertThat(activities.exportRoster(activity.id(),null,null)).extracting(ActivityService.RosterExportRow::name)
+        .containsExactly("名单更正","QA Person 1");
+    assertThat(db.queryForObject("SELECT participant_name FROM activity_order_participant WHERE id=?",String.class,participant.id()))
+        .isEqualTo(participant.participantName());
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM activity_order_participant_revision WHERE participant_id=?",Long.class,participant.id())).isOne();
+  }
+
   @Test void paidOrderNeedsTheSameWechatContactAsFreeRegistration(){
     var a=activity(1);
     var u=auth.user("wechat:"+UUID.randomUUID(),"QA incomplete contact","USER");

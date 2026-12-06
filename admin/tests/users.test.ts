@@ -142,6 +142,26 @@ function standardFetch(target = user) {
 }
 
 describe("user management and WeChat admin roles", () => {
+  it("edits a verified login using its profile version and preserves masked contact fields", async () => {
+    const verified = { ...user, profileVersion: 7 };
+    const unverified = { ...otherUser, profileVersion: 1, wechatVerified: false };
+    const demo = { ...otherUser, id: "demo", accountSource: "DEMO" as const, profileVersion: 0 };
+    const fetcher = vi.fn(async (_path: string, options?: RequestInit) =>
+      options?.method === "PUT" ? response(null, 204) : response(list([verified, unverified, demo])));
+    const wrapper = await render(fetcher);
+    expect(wrapper.findAll("button").filter(item => item.text() === "编辑资料")).toHaveLength(1);
+    expect(wrapper.text()).not.toContain("新增用户");
+    await button(wrapper, "编辑资料").trigger("click");
+    const form = wrapper.get(".modal-form");
+    expect(form.get('input[type="tel"]').attributes("placeholder")).toBe(verified.phone);
+    await form.get("input").setValue("更正昵称");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(fetcher).toHaveBeenCalledWith(`/api/v1/admin/users/${verified.id}`,
+      expect.objectContaining({ method: "PUT", body: JSON.stringify({ nickname: "更正昵称", version: 7 }) }));
+    expect(wrapper.text()).toContain("用户资料已保存");
+  });
+
   it("shows API account source, role, masked profile and counts without guessing from nickname", async () => {
     const password = {
       ...user,

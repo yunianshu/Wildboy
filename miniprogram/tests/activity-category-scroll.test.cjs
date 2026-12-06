@@ -110,3 +110,18 @@ test('admin-configured labels and custom filters replace the built-in tabs',asyn
  p.select(event('WEEKLY'));positioned();await settle();
  assert.ok(requests.at(-1).endsWith('&categoryId=WEEKLY'));
 });
+
+test('a removed selection returns the rail and list to All on catalog refresh', async () => {
+  const p = page();
+  p.onShow();
+  positioned();
+  p.select(event('LEISURE'));
+  positioned();
+  assert.equal(nativeTop, 46);
+  catalogResponse = [{ id: 'WEEKLY', name: '周末活动' }];
+  await p.loadCategoryCatalog();
+  positioned();
+  assert.equal(p.data.selected, '');
+  assert.equal(nativeTop, 0);
+  assert.equal(requests.at(-1), '/activities?page=0&size=10');
+});

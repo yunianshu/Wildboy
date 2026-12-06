@@ -4,6 +4,7 @@ import static com.wildboy.Models.*;
 import static com.wildboy.UserModels.*;
 
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -47,5 +48,11 @@ public class UserController {
   AdminUser changeRole(@PathVariable String id, @AuthenticationPrincipal User actor,
       @RequestHeader("Authorization") String bearer, @Valid @RequestBody RoleInput input) {
     return users.changeRole(actor, bearer, id, input);
+  }
+
+  @PutMapping("/admin/users/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void edit(@PathVariable String id, @AuthenticationPrincipal User actor, @Valid @RequestBody AdminProfileInput input) {
+    users.editProfile(actor, id, input);
   }
 }

@@ -12,7 +12,7 @@
       </view>
     </view>
     <view class="activity-catalog">
-      <scroll-view scroll-y class="activity-rail" enhanced show-scrollbar="{{false}}" scroll-top="{{filterScrollTop}}" id="activity-filters-viewport" mark:tabSwipeIgnore="{{true}}" bindtouchstart="onFilterTouchStart" aria-label="活动分类">
+      <scroll-view scroll-y class="activity-rail" enhanced show-scrollbar="{{false}}" scroll-with-animation scroll-top="{{filterScrollTop}}" id="activity-filters-viewport" mark:tabSwipeIgnore="{{true}}" bindtouchstart="onFilterTouchStart" aria-label="活动分类">
         <view class="activity-rail-track" id="activity-filters-track">
           <button class="activity-rail-button {{selected === '' ? 'activity-rail-current' : ''}}" data-code="" id="activity-category-all" bindtap="select" hover-class="activity-rail-pressed" aria-label="全部活动{{selected === '' ? '，已选中' : ''}}">全部活动</button>
           <button wx:for="{{categories}}" wx:key="code" class="activity-rail-button {{selected === item.code ? 'activity-rail-current' : ''}}" data-code="{{item.code}}" id="activity-category-{{item.code}}" bindtap="select" hover-class="activity-rail-pressed" aria-label="{{item.name}}{{selected === item.code ? '，已选中' : ''}}"><text class="activity-rail-label">{{item.name}}</text></button>
@@ -37,7 +37,7 @@
               <view wx:if="{{item.earlyBirdLabel}}" class="early-bird-tag">{{item.earlyBirdLabel}}</view>
               <view class="card-footer">
                 <text class="card-availability">{{item.enabled ? '余 ' + item.available + ' 位' : item.label}}</text>
-                <text class="activity-price {{item.priceCents > 0 ? 'activity-price-paid' : ''}}">{{item.priceLabel}}</text>
+                <text class="activity-price {{item.hasPaidPrice ? 'activity-price-paid' : ''}}">{{item.priceLabel}}</text>
               </view>
             </view>
           </view>

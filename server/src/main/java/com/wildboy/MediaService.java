@@ -18,6 +18,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class MediaService {
@@ -26,6 +28,7 @@ public class MediaService {
   static final Set<String> CATEGORIES = Set.of("ACTIVITY", "SHOP", "ARTICLE", "HOME", "UNCATEGORIZED");
   private static final String UPLOAD_PATH = "/assets/uploads/";
   private static final Pattern MEDIA_FILE = Pattern.compile("[0-9a-f-]{36}\\.png");
+  private static final Pattern VIDEO_FILE = Pattern.compile("video-([0-9a-f-]{36})\\.(?:mp4|mov|webm)");
   private static final Logger log = LoggerFactory.getLogger(MediaService.class);
   final Path root;
   private final JdbcTemplate db;
@@ -40,7 +43,9 @@ public class MediaService {
       int height,
       long sizeBytes,
       Instant createdAt,
-      Instant updatedAt) {}
+      Instant updatedAt) {
+    public boolean isVideo() { return VIDEO_FILE.matcher(filename).matches(); }
+  }
 
   public record MediaReference(String type, String id, String label) {}
 
@@ -120,7 +125,7 @@ public class MediaService {
     }
   }
 
-  VideoUploadResult storeVideo(org.springframework.web.multipart.MultipartFile file) {
+  VideoUploadResult storeVideo(org.springframework.web.multipart.MultipartFile file, String rawCategory) {
     if (file == null || file.isEmpty() || file.getSize() > MAX_VIDEO_BYTES) {
       throw invalidVideo();
     }
@@ -133,19 +138,35 @@ public class MediaService {
     }
     String ext = detectVideoExtension(head, read);
     if (ext == null) throw invalidVideo();
+    String category = normalizeCategory(rawCategory);
+    String id = UUID.randomUUID().toString();
+    String filename = "video-" + id + "." + ext;
+    String url = UPLOAD_PATH + filename;
+    String name = normalizeName(file.getOriginalFilename(), "短视频 " + id.substring(0, 8));
     try {
       Files.createDirectories(root);
-      String filename = "video-" + UUID.randomUUID() + "." + ext;
       Path dest = root.resolve(filename);
-      try (InputStream in = file.getInputStream()) {
-        Files.copy(in, dest, StandardCopyOption.REPLACE_EXISTING);
+      Path staging = Files.createTempFile(root, ".upload-", ".tmp");
+      try {
+        try (InputStream in = file.getInputStream()) {
+          Files.copy(in, staging, StandardCopyOption.REPLACE_EXISTING);
+        }
+        long sizeBytes = Files.size(staging);
+        if (sizeBytes <= 0 || sizeBytes > MAX_VIDEO_BYTES) throw invalidVideo();
+        Files.move(staging, dest);
+        try {
+          if (db != null) db.update("""
+              INSERT INTO media_asset(id,filename,url,name,category,size_bytes) VALUES(?,?,?,?,?,?)
+              ON CONFLICT(filename) DO UPDATE SET name=EXCLUDED.name, category=EXCLUDED.category
+              """, id, filename, url, name, category, sizeBytes);
+        } catch (RuntimeException e) {
+          Files.deleteIfExists(dest);
+          throw e;
+        }
+        return new VideoUploadResult(url, filename, sizeBytes);
+      } finally {
+        Files.deleteIfExists(staging);
       }
-      long sizeBytes = Files.size(dest);
-      if (sizeBytes <= 0 || sizeBytes > MAX_VIDEO_BYTES) {
-        Files.deleteIfExists(dest);
-        throw invalidVideo();
-      }
-      return new VideoUploadResult("/assets/uploads/" + filename, filename, sizeBytes);
     } catch (ApiException e) {
       throw e;
     } catch (IOException e) {
@@ -180,6 +201,10 @@ public class MediaService {
   }
 
   public MediaPage list(String categoryFilter, String query, int page, int size) {
+    return list(categoryFilter, query, page, size, false);
+  }
+
+  public MediaPage list(String categoryFilter, String query, int page, int size, boolean includeVideos) {
     syncExistingFiles();
     int safePage = Math.max(0, page);
     int safeSize = Math.min(60, Math.max(1, size));
@@ -187,7 +212,8 @@ public class MediaService {
         ? null : normalizeCategory(categoryFilter);
     String q = query == null ? "" : query.strip();
 
-    StringBuilder where = new StringBuilder(" WHERE 1=1");
+    String typeFilter = includeVideos ? " WHERE 1=1" : " WHERE filename NOT LIKE 'video-%'";
+    StringBuilder where = new StringBuilder(typeFilter);
     List<Object> params = new ArrayList<>();
     if (category != null) {
       where.append(" AND category = ?");
@@ -219,7 +245,7 @@ public class MediaService {
     for (String c : List.of("ACTIVITY", "SHOP", "ARTICLE", "HOME", "UNCATEGORIZED")) {
       counts.put(c, 0L);
     }
-    for (var row : db.queryForList("SELECT category, COUNT(*) AS cnt FROM media_asset GROUP BY category")) {
+    for (var row : db.queryForList("SELECT category, COUNT(*) AS cnt FROM media_asset" + typeFilter + " GROUP BY category")) {
       String c = String.valueOf(row.get("category"));
       long cnt = ((Number) row.get("cnt")).longValue();
       counts.put(c, cnt);
@@ -232,7 +258,7 @@ public class MediaService {
 
   @Transactional
   public MediaAsset update(String id, String rawName, String rawCategory) {
-    MediaAsset existing = findById(id);
+    MediaAsset existing = findById(id, true);
     String name = rawName == null ? existing.name() : requireValidName(rawName);
     String category = rawCategory == null || rawCategory.isBlank()
         ? existing.category() : normalizeCategory(rawCategory);
@@ -254,6 +280,7 @@ public class MediaService {
   @Transactional
   public void delete(String id) {
     MediaAsset asset = findById(id, true);
+    if (asset.isVideo()) db.queryForList("SELECT id FROM home_page_settings WHERE id=1 FOR UPDATE");
     List<MediaReference> refs = findReferencesByUrl(asset.url());
     if (!refs.isEmpty()) {
       String preview = refs.stream().limit(3).map(MediaReference::label).collect(Collectors.joining("、"));
@@ -261,15 +288,30 @@ public class MediaService {
       throw new ApiException(
           409,
           "MEDIA_IN_USE",
-          "该图片正在被使用（" + preview + suffix + "），请先替换相关引用后再删除");
+          "该素材正在被使用（" + preview + suffix + "），请先替换相关引用后再删除");
     }
     int deleted = db.update("DELETE FROM media_asset WHERE id = ?", id);
     if (deleted == 0) throw ApiException.notFound();
+    Path original = root.resolve(asset.filename());
+    Path staged = root.resolve(".deleting-" + UUID.randomUUID());
     try {
-      Files.deleteIfExists(root.resolve(asset.filename()));
+      // A hidden staging name also keeps the legacy file indexer from re-importing this asset.
+      Files.move(original, staged);
+    } catch (NoSuchFileException missing) {
+      return;
     } catch (IOException e) {
-      log.warn("删除本地图片文件失败 file={}", asset.filename(), e);
+      throw new ApiException(503, "MEDIA_DELETE_FAILED", "素材文件删除失败，请稍后重试");
     }
+    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+      @Override public void afterCompletion(int status) {
+        try {
+          if (status == STATUS_COMMITTED) Files.deleteIfExists(staged);
+          else Files.move(staged, original);
+        } catch (IOException e) {
+          log.error("完成素材文件删除事务失败 file={}", asset.filename(), e);
+        }
+      }
+    });
   }
 
   void syncExistingFiles() {
@@ -278,18 +320,20 @@ public class MediaService {
     try (var stream = Files.list(root)) {
       for (Path path : stream.toList()) {
         String filename = path.getFileName().toString();
-        if (known.contains(filename) || !MEDIA_FILE.matcher(filename).matches() || !Files.isRegularFile(path)) {
+        var videoName = VIDEO_FILE.matcher(filename);
+        boolean video = videoName.matches();
+        if (known.contains(filename) || (!video && !MEDIA_FILE.matcher(filename).matches()) || !Files.isRegularFile(path)) {
           continue;
         }
         try {
           long sizeBytes = Files.size(path);
-          if (sizeBytes <= 0 || sizeBytes > MAX_BYTES) continue;
-          int[] dims = readPngDimensions(path);
+          if (sizeBytes <= 0 || sizeBytes > (video ? MAX_VIDEO_BYTES : MAX_BYTES)) continue;
+          int[] dims = video ? new int[]{0, 0} : readPngDimensions(path);
           Instant mtime = Files.getLastModifiedTime(path).toInstant();
-          String id = filename.substring(0, filename.length() - 4);
+          String id = video ? videoName.group(1) : filename.substring(0, filename.length() - 4);
           String url = "/assets/uploads/" + filename;
           String category = inferCategory(findReferencesByUrl(url));
-          String name = "历史图片 " + id.substring(0, 8);
+          String name = (video ? "历史短视频 " : "历史图片 ") + id.substring(0, 8);
           db.update(
               "INSERT INTO media_asset(id, filename, url, name, category, width, height, size_bytes, created_at, updated_at) "
                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (filename) DO NOTHING",
@@ -302,6 +346,14 @@ public class MediaService {
     } catch (IOException e) {
       log.warn("扫描图片目录失败 dir={}", root, e);
     }
+  }
+
+  // The caller holds the home configuration lock, also acquired before deleting a library video.
+  void requireHomeVideo(String url) {
+    if (!url.startsWith(UPLOAD_PATH)) return;
+    String filename = url.substring(UPLOAD_PATH.length());
+    if (VIDEO_FILE.matcher(filename).matches() && !Files.isRegularFile(root.resolve(filename)))
+      throw ApiException.conflict("MEDIA_ASSET_MISSING", "所选视频已被删除，请重新选择");
   }
 
   /** Keep a newly bound library image available until the caller commits its product edit. */

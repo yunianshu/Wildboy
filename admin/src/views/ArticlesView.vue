@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DeleteRecordButton from "../components/DeleteRecordButton.vue";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import PaginationBar from "../components/PaginationBar.vue";
 import { onMounted, onUnmounted, ref, watch } from "vue";
@@ -266,6 +267,10 @@ useForegroundRefresh(() => {
                   >
                     复制文章
                   </button>
+                  <DeleteRecordButton v-if="article.status === 'DRAFT'" kind="文章" :name="article.title"
+                    :path="'/admin/articles/' + encodeURIComponent(article.id)" :version="article.version"
+                    :disabled="loading" @deleted="load(items.length === 1 ? Math.max(0, page - 1) : page)"
+                    @refresh="load(page)" />
                 </div>
               </td>
             </tr>

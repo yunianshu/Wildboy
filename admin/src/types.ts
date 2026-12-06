@@ -34,6 +34,11 @@ export interface EarlyBirdInput {
   pricingValue: number;
   stackMember: boolean;
 }
+export interface ActivityPriceOption {
+  id: string;
+  name: string;
+  priceCents: number;
+}
 export interface RouteDetails {
   intensity?: number | null;
   scenery?: number | null;
@@ -67,6 +72,7 @@ export interface ActivityInput {
 }
 export interface Activity extends ActivityInput {
   earlyBird?: EarlyBirdOffer | null;
+  priceOptions?: ActivityPriceOption[];
   id: string;
   registeredCount: number;
   confirmedCount?: number;
@@ -81,6 +87,7 @@ export interface Participant {
   id: string;
   participantName: string;
   boardingPoint?: string | null;
+  priceOptionName?: string | null;
   idNumber: string;
   phone: string;
 }
@@ -102,6 +109,7 @@ export const activityOrderLabels: Record<ActivityOrderStatus, string> = {
 };
 export interface Registration {
   id: string;
+  version?: number;
   activityId: string;
   activityTitle: string;
   status: RegistrationStatus;
@@ -143,6 +151,7 @@ export type AdminUserRole = "USER" | "ADMIN";
 export type AdminAccountSource = "WECHAT" | "PASSWORD" | "DEMO" | "OTHER";
 export interface AdminUser {
   id: string;
+  profileVersion?: number;
   nickname: string;
   avatarUrl: string | null;
   realName: string | null;

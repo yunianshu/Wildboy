@@ -27,9 +27,10 @@ public class MediaController implements WebMvcConfigurer {
   MediaService.MediaPage list(
       @RequestParam(required = false) String category,
       @RequestParam(required = false) String q,
+      @RequestParam(defaultValue = "false") boolean includeVideos,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "24") int size) {
-    return media.list(category, q, page, size);
+    return media.list(category, q, page, size, includeVideos);
   }
 
   @PostMapping
@@ -42,8 +43,8 @@ public class MediaController implements WebMvcConfigurer {
 
   @PostMapping(value = "/video", consumes = "multipart/form-data")
   ResponseEntity<MediaService.VideoUploadResult> uploadVideo(
-      @RequestParam("file") MultipartFile file) {
-    return ResponseEntity.status(201).body(media.storeVideo(file));
+      @RequestParam("file") MultipartFile file, @RequestParam(defaultValue = "HOME") String category) {
+    return ResponseEntity.status(201).body(media.storeVideo(file, category));
   }
 
   @PutMapping("/{id}")

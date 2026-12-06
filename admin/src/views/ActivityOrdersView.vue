@@ -7,11 +7,13 @@ import { displayDate } from "../forms";
 import { ApiError, currentUser, errorMessage, request } from "../api";
 import {
   activityOrderLabels,
+  type Activity,
   type ActivityOrderStatus,
   type Page,
 } from "../types";
 import { activityOrderTone } from "../statusTone";
 import FormModal from "../components/FormModal.vue";
+import RosterCorrectionForm from "../components/RosterCorrectionForm.vue";
 import AppIcon from "../components/AppIcon.vue";
 import PaginationBar from "../components/PaginationBar.vue";
 import UiState from "../components/UiState.vue";
@@ -74,6 +76,7 @@ type Order = {
     lines?: Array<{
       quantity: number;
       chargedUnitPriceCents: number;
+      priceOptionName?: string;
       earlyBird?: { unitDiscountCents: number; stacked: boolean } | null;
     }>;
     earlyBird?: {
@@ -93,6 +96,7 @@ type Participant = {
   id: string;
   participantName: string;
   boardingPoint?: string | null;
+  priceOptionName?: string | null;
   phone: string;
   idNumber: string | null;
 };
@@ -100,6 +104,7 @@ const participants = ref<Participant[]>([]),
   revealedParticipants = ref<Participant[]>([]),
   peopleLoaded = ref(false),
   showPeople = ref(false);
+const correction = ref<{ activity: Activity; person: Participant; order: Order } | null>(null);
 type Refund = {
   id?: string;
   out_refund_no?: string;
@@ -172,6 +177,7 @@ function readRefund(orderId: string) {
 let epoch = 0;
 let peopleRequest = 0;
 function clearDetail() {
+  correction.value = null;
   peopleRequest++;
   participants.value = [];
   revealedParticipants.value = [];
@@ -275,7 +281,7 @@ function hasDraft() {
 }
 async function canLeave() {
   return (
-    !busy.value &&
+    !busy.value && !correction.value &&
     (!hasDraft() || (await askConfirm("退款填写内容未保存，确定放弃吗？")))
   );
 }
@@ -573,6 +579,46 @@ async function togglePrivate(kind: "user" | "participants") {
     if (n === epoch) busy.value = false;
   }
 }
+async function editParticipant(personId: string) {
+  const order = selected.value;
+  const actor = currentUser.value;
+  if (!order || actor?.role !== "ADMIN" || busy.value || correction.value) return;
+  if (!showPeople.value) await togglePrivate("participants");
+  const person = revealedParticipants.value.find(item => item.id === personId);
+  if (!person || selected.value !== order || currentUser.value !== actor) return;
+  busy.value = true;
+  error.value = "";
+  const n = epoch;
+  try {
+    const activity = await request<Activity>(`/admin/activities/${encodeURIComponent(order.activityId)}`);
+    if (n !== epoch || selected.value !== order) return;
+    if (activity.status !== "PUBLISHED" || !activity.endAt || Date.parse(activity.endAt) <= Date.now()) {
+      error.value = "仅能维护已发布且尚未结束的活动名单";
+      return;
+    }
+    correction.value = { order, person, activity };
+  } catch (e) {
+    if (n === epoch) fail(e);
+  } finally {
+    if (n === epoch) busy.value = false;
+  }
+}
+
+async function closeCorrection(saved = false) {
+  const order = selected.value;
+  correction.value = null;
+  if (!order) return;
+  if (saved) notice.value = "参与人资料已更正";
+  showPeople.value = false;
+  revealedParticipants.value = [];
+  await load(page.value);
+  if (selected.value !== order) return;
+  const latest = items.value.find(item => item.id === order.id);
+  if (!latest) return clearDetail();
+  selected.value = latest;
+  await loadParticipants(true);
+}
+
 watch([activityId, orderId], () => {
   reset();
   void load(0);
@@ -804,6 +850,12 @@ useForegroundRefresh(() => {
             <dd>{{ money(selected.originalTotalCents) }}</dd>
           </div>
         </dl>
+        <ul v-if="selected.quote?.lines?.some((line) => line.priceOptionName)" class="activity-price-snapshot" aria-label="报名档位费用">
+          <li v-for="(line, index) in selected.quote.lines" :key="index">
+            <span>{{ line.priceOptionName }}</span>
+            <span>{{ money(line.chargedUnitPriceCents) }} × {{ line.quantity }} 人</span>
+          </li>
+        </ul>
         <section
           v-if="selected.quote?.earlyBird?.eligibleParticipants"
           class="early-bird-snapshot"
@@ -874,7 +926,10 @@ useForegroundRefresh(() => {
           ·
           {{ showPeople ? person.phone : maskPhone(person.phone) }}
           <span v-if="person.boardingPoint"> · {{ person.boardingPoint }}</span>
+          <span v-if="person.priceOptionName"> · {{ person.priceOptionName }}</span>
           · {{ person.idNumber || "无需证件" }}
+          <button v-if="['PAID', 'CONFIRMED_FREE'].includes(selected.status)" class="text-button"
+            :disabled="busy || conflict" @click="editParticipant(person.id)">更正参与人</button>
         </p>
         <p class="activity-order-hint">
           联系资料仅用于活动履约。证件号码继续脱敏。
@@ -1029,9 +1084,28 @@ useForegroundRefresh(() => {
         </button>
       </div>
     </FormModal>
+    <RosterCorrectionForm v-if="correction" :activity="correction.activity" :person="correction.person"
+      :path="`/admin/activity-orders/${encodeURIComponent(correction.order.id)}`" :version="correction.order.version"
+      @saved="closeCorrection(true)" @close="closeCorrection()" />
   </component>
 </template>
 <style scoped>
+.activity-price-snapshot {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border-block-start: 1px solid var(--rf-line);
+  list-style: none;
+}
+.activity-price-snapshot li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 .activity-order-pager,
 .activity-order-actions,
 .activity-order-scope,

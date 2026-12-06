@@ -1,0 +1,9 @@
+<scroll-view class="section-tabs" aria-label="{{label}}" scroll-x enhanced
+  show-scrollbar="{{false}}" scroll-with-animation scroll-left="{{scrollLeft}}" bindtouchstart="cancelScroll">
+  <view class="section-tab-list {{fill ? 'section-tab-list-fill' : ''}}">
+    <button wx:for="{{items}}" wx:key="code" data-code="{{item.code}}" bindtap="select"
+      class="section-tab {{selected === item.code ? 'section-tab-current' : ''}}"
+      disabled="{{disabled}}" hover-class="section-tab-pressed"
+      aria-label="{{item.name}}{{selected === item.code ? '，已选中' : ''}}">{{item.name}}</button>
+  </view>
+</scroll-view>

@@ -1,5 +1,8 @@
 {
   "navigationBarTitleText": "我的活动",
   "enablePullDownRefresh": true,
-  "usingComponents": { "ui-state": "/components/ui-state-slate/index" }
+  "usingComponents": {
+    "section-tabs": "/components/section-tabs/index",
+    "ui-state": "/components/ui-state-slate/index"
+  }
 }

@@ -128,11 +128,23 @@ public class MembershipService {
     if(!tier.enabled()) return original;
     var rule=tier.rules().stream().filter(r->r.scope()==scope && r.enabled()).findFirst().orElse(null);
     if(rule==null) return original;
-    long price=switch(rule.pricingMode()) {
-      case DISCOUNT -> ((long)basePriceCents*rule.pricingValue()+5000)/10000;
-      case FIXED -> Math.min(basePriceCents,rule.pricingValue());
-      case REDUCTION -> Math.max(0,basePriceCents-rule.pricingValue());
-    };
-    return new Pricing(basePriceCents,(int)price,tier.id(),tier.name(),tier.version(),rule.pricingMode().name(),rule.pricingValue());
+      return priceWithRule(basePriceCents, tier.id(), tier.name(), tier.version(),
+          rule.pricingMode().name(), rule.pricingValue());
   }
+
+    static Pricing priceForBase(Pricing resolved, int basePriceCents) {
+      if (resolved.originalPriceCents() == basePriceCents) return resolved;
+      return priceWithRule(basePriceCents, resolved.tierId(), resolved.tierName(), resolved.tierVersion(),
+          resolved.pricingMode(), resolved.pricingValue());
+    }
+
+    private static Pricing priceWithRule(int basePriceCents, String tierId, String tierName, Long tierVersion,
+        String pricingMode, Integer pricingValue) {
+      int price = pricingMode == null ? basePriceCents : switch (PricingMode.valueOf(pricingMode)) {
+        case DISCOUNT -> (int) (((long) basePriceCents * pricingValue + 5000) / 10000);
+        case FIXED -> Math.min(basePriceCents, pricingValue);
+        case REDUCTION -> Math.max(0, basePriceCents - pricingValue);
+      };
+      return new Pricing(basePriceCents, price, tierId, tierName, tierVersion, pricingMode, pricingValue);
+    }
 }

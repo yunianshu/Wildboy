@@ -100,6 +100,14 @@ public final class Models {
 
   public enum EarlyBirdPricingMode { REDUCTION, DISCOUNT }
 
+  public record ActivityPriceOption(String id, String name, int priceCents) {}
+
+  public record ActivityPriceOptionInput(
+      @Size(max = 36) String id,
+      @NotBlank @Size(max = 40) String name,
+      @JsonDeserialize(using = StrictIntegerDeserializer.class) @NotNull @Min(0) @Max(100000000)
+      Integer priceCents) {}
+
   public record EarlyBirdOffer(int participantLimit, int remaining,
       EarlyBirdPricingMode pricingMode, int pricingValue, boolean stackMember) {}
 
@@ -141,12 +149,22 @@ public final class Models {
       OffsetDateTime updatedAt, boolean identityRequired,
       int confirmedCount, int pendingPaymentCount, List<String> boardingPoints,
       List<NavigationPoint> navigationPoints, String precautions, String categoryId, String categoryName,
-      EarlyBirdOffer earlyBird, RouteDetails routeDetails, List<String> recommendedGearUrls) {
+      EarlyBirdOffer earlyBird, RouteDetails routeDetails, List<String> recommendedGearUrls,
+      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ActivityPriceOption> priceOptions) {
+    public Activity {
+      priceOptions = priceOptions == null ? List.of() : List.copyOf(priceOptions);
+    }
+
+    public boolean usesActivityOrders() {
+      return priceCents > 0 || !priceOptions.isEmpty();
+    }
+
     public Activity withNavigationPoints(List<NavigationPoint> points) {
       return new Activity(id, title, category, coverUrl, galleryUrls, summary, description,
           location, meetingPoint, startAt, endAt, registrationDeadline, capacity,
           registeredCount, status, priceCents, currency, version, createdAt, updatedAt,
-          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions, categoryId, categoryName, earlyBird, routeDetails, recommendedGearUrls);
+          identityRequired, confirmedCount, pendingPaymentCount, boardingPoints, points, precautions,
+          categoryId, categoryName, earlyBird, routeDetails, recommendedGearUrls, priceOptions);
     }
     public Activity(
         String id, String title, Category category, String coverUrl, List<String> galleryUrls,
@@ -158,7 +176,8 @@ public final class Models {
       this(id, title, category, coverUrl, galleryUrls, summary, description, location, meetingPoint,
           startAt, endAt, registrationDeadline, capacity, registeredCount, status, priceCents,
           currency, version, createdAt, updatedAt, identityRequired, confirmedCount,
-          pendingPaymentCount, boardingPoints, List.of(), "", category.name(), null, null, null, List.of());
+          pendingPaymentCount, boardingPoints, List.of(), "", category.name(), null, null, null,
+          List.of(), List.of());
     }
   }
 
@@ -213,10 +232,11 @@ public final class Models {
 
   public record Participant(
       String id, String participantName, String idNumber, String phone, String boardingPoint,
-      @JsonInclude(JsonInclude.Include.NON_NULL) String boardingPointLabel) {
+      @JsonInclude(JsonInclude.Include.NON_NULL) String boardingPointLabel,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String priceOptionName) {
     public Participant(String id, String participantName, String idNumber, String phone,
         String boardingPoint) {
-      this(id, participantName, idNumber, phone, boardingPoint, null);
+      this(id, participantName, idNumber, phone, boardingPoint, null, null);
     }
 
     public Participant(String id, String participantName, String idNumber, String phone) {
@@ -224,7 +244,7 @@ public final class Models {
     }
 
     public Participant withBoardingPointLabel(String text) {
-      return new Participant(id, participantName, idNumber, phone, boardingPoint, text);
+      return new Participant(id, participantName, idNumber, phone, boardingPoint, text, priceOptionName);
     }
   }
 
@@ -232,7 +252,12 @@ public final class Models {
       @NotBlank @Size(min = 2, max = 80) String participantName,
       @Size(max = 18) String idNumber,
       @NotBlank @Pattern(regexp = "[+0-9][0-9 ()-]{5,28}") String phone,
-      @Size(max = 200) String boardingPoint) {
+      @Size(max = 200) String boardingPoint,
+      @Size(max = 36) String priceOptionId) {
+    public ParticipantInput(String participantName, String idNumber, String phone, String boardingPoint) {
+      this(participantName, idNumber, phone, boardingPoint, null);
+    }
+
     public ParticipantInput(String participantName, String idNumber, String phone) {
       this(participantName, idNumber, phone, null);
     }
@@ -244,7 +269,8 @@ public final class Models {
       String activityTitle,
       String status,
       OffsetDateTime createdAt,
-      List<Participant> participants) {}
+      List<Participant> participants,
+      long version) {}
 
   public record RegistrationInput(
       @NotEmpty List<@Valid ParticipantInput> participants,

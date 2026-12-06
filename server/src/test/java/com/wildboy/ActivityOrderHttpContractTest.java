@@ -116,7 +116,7 @@ class ActivityOrderHttpContractTest {
 
   @BeforeEach
   void configureFixture() throws Exception {
-    db.execute("TRUNCATE app_user,activity,product,membership_tier,legal_consent,legal_document_version,audit_event CASCADE");
+    db.execute("TRUNCATE app_user,activity,activity_price_preset,product,membership_tier,legal_consent,legal_document_version,audit_event CASCADE");
     db.update("UPDATE legal_document_state SET draft_title='',draft_content='',draft_revision=0,published_version=NULL");
     for (var kind : LegalModels.Kind.values()) {
       var draft = legal.save(kind, new LegalModels.DraftInput("Local HTTP " + kind,
@@ -146,6 +146,107 @@ class ActivityOrderHttpContractTest {
     var membership = request("GET", "/me/membership", ownerToken, null, 200);
     request("PUT", "/admin/membership/users/" + ownerId, adminToken,
         Map.of("customerType", "MEMBER", "tierId", tier.path("id").asText(), "version", membership.path("version").asLong()), 200);
+  }
+
+  @Test
+  void customPricesAreReusableAndOrdersFreezeEachParticipantsChoice() throws Exception {
+    var activity = createPaidActivity();
+    String publicPath = "/activities/" + activity.path("id").asText();
+    String adminPath = "/admin" + publicPath;
+    String history = "/admin/activity-price-presets";
+    var optIn = Map.of("name", "轻装", "priceCents", 20000);
+    var heavyIn = Map.of("name", "重装", "priceCents", 30000);
+    var freeIn = Map.of("name", "志愿者", "priceCents", 0);
+    var priced = request("POST", adminPath + "/price", adminToken, Map.of(
+        "version", activity.path("version").asLong(), "priceCents", 0,
+        "priceOptions", List.of(optIn, heavyIn, freeIn),
+        "earlyBird", Map.of("participantLimit", 1, "pricingMode", "REDUCTION", "pricingValue", 300, "stackMember", true)), 200);
+    assertThat(priced.path("priceCents").asInt(-1)).isZero();
+    var options = priced.path("priceOptions");
+    assertThat(request("GET", publicPath, null, null, 200).path("priceOptions")).isEqualTo(options);
+    String light = options.get(0).path("id").asText();
+    String heavy = options.get(1).path("id").asText();
+    String free = options.get(2).path("id").asText();
+    var copied = request("POST", adminPath + "/copy", adminToken, Map.of("version", priced.path("version").asLong(),
+        "startAt", OffsetDateTime.now().plusDays(14).toString(), "requestId", "copy-price-options"), 200);
+    assertThat(copied.path("priceOptions")).hasSize(3);
+    assertThat(copied.path("priceOptions").get(0).path("name").asText()).isEqualTo("轻装");
+    assertThat(copied.path("priceOptions").get(0).path("id").asText()).isNotEqualTo(light);
+    request("GET", history, ownerToken, null, 403);
+    var historyItems = request("GET", history, adminToken, null, 200).path("items");
+    assertThat(historyItems).hasSize(3);
+    var savedHeavy = request("GET", history + "?query=%E9%87%8D%E8%A3%85", adminToken, null, 200).path("items").get(0);
+    String historyItem = history + "/" + savedHeavy.path("id").asText();
+    assertThat(savedHeavy.path("priceCents").asInt()).isEqualTo(30000);
+    var editedPreset = request("PUT", historyItem, adminToken,
+        Map.of("name", "重装周末", "priceCents", 31000, "version", savedHeavy.path("version").asLong()), 200);
+    request("DELETE", historyItem, adminToken, Map.of("version", 0), 409);
+    request("DELETE", historyItem, adminToken, Map.of("version", editedPreset.path("version").asLong()), 204);
+    request("POST", history, adminToken, Map.of("name", "重装", "priceCents", 32000), 200);
+    assertThat(request("GET", history + "?query=%E9%87%8D%E8%A3%85", adminToken, null, 200)
+        .path("items").get(0).path("priceCents").asInt()).isEqualTo(32000);
+
+    request("GET", publicPath + "/quote?participants=2", ownerToken, null, 400);
+    request("POST", publicPath + "/quote", ownerToken, Map.of("priceOptionIds", List.of("unknown")), 409);
+    var freeQuote = request("POST", publicPath + "/quote", ownerToken,
+        Map.of("priceOptionIds", List.of(free)), 200);
+    assertThat(freeQuote.path("totalCents").asInt(-1)).isZero();
+    assertThat(freeQuote.path("quote").path("earlyBird").path("eligibleParticipants").asInt(-1)).isZero();
+    var mixedQuote = request("POST", publicPath + "/quote", ownerToken,
+        Map.of("priceOptionIds", List.of(free, light)), 200);
+    assertThat(mixedQuote.path("totalCents").asInt()).isEqualTo(15700);
+    var choices = Map.of("priceOptionIds", List.of(light, heavy));
+    var quote = request("POST", publicPath + "/quote", ownerToken, choices, 200);
+    assertThat(quote.path("originalTotalCents").asInt()).isEqualTo(50000);
+    assertThat(quote.path("totalCents").asInt()).isEqualTo(45700);
+    var registration = Map.of("participants", List.of(
+        Map.of("participantName", "测试甲", "phone", "13800000000", "priceOptionId", light),
+        Map.of("participantName", "测试乙", "phone", "13800000001", "priceOptionId", heavy)),
+        "privacyVersion", 1, "termsVersion", 1);
+    request("POST", publicPath + "/registrations", ownerToken, registration, 409);
+
+    var lightRenamed = Map.of("id", light, "name", "轻装路线", "priceCents", 20000);
+    var heavyOption = Map.of("id", heavy, "name", "重装", "priceCents", 30000);
+    request("POST", adminPath + "/price", adminToken, Map.of("version", priced.path("version").asLong(),
+        "priceCents", 20000, "priceOptions", List.of(lightRenamed, heavyOption)), 200);
+    String orders = publicPath + "/orders";
+    var body = new java.util.HashMap<String, Object>(Map.of("requestKey", "http-optioned-order", "registration", registration,
+        "expectedTotalCents", 45700, "expectedQuoteToken", quote.path("quoteToken").asText()));
+    assertThat(request("POST", orders, ownerToken, body, 409).path("code").asText()).isEqualTo("ACTIVITY_PRICE_CHANGED");
+    var fresh = request("POST", publicPath + "/quote", ownerToken, choices, 200);
+    body.put("expectedQuoteToken", fresh.path("quoteToken").asText());
+    var order = request("POST", orders, ownerToken, body, 200);
+    String orderId = order.path("id").asText();
+    var latestActivity = request("GET", adminPath, adminToken, null, 200);
+    request("POST", adminPath + "/price", adminToken, Map.of("version", latestActivity.path("version").asLong(),
+        "priceCents", 30000, "priceOptions", List.of(heavyOption)), 200);
+    assertThat(request("POST", orders, ownerToken, body, 200).path("id").asText()).isEqualTo(orderId);
+    var people = request("GET", "/admin/activity-orders/" + orderId + "/participants", adminToken, null, 200);
+    assertThat(people.get(0).path("priceOptionName").asText()).isEqualTo("轻装路线");
+    assertThat(people.get(1).path("priceOptionName").asText()).isEqualTo("重装");
+    var snapshot = request("GET", "/activity-orders/" + orderId, ownerToken, null, 200);
+    assertThat(snapshot.path("totalCents").asInt()).isEqualTo(45700);
+    assertThat(snapshot.path("quote").path("lines").get(0).path("priceOptionName").asText()).isEqualTo("轻装路线");
+    assertThat(request("GET", history + "?query=%E9%87%8D%E8%A3%85", adminToken, null, 200).path("items")).hasSize(1);
+  }
+
+  @Test
+  void aZeroPriceOptionConfirmsThroughTheOrderFlow() throws Exception {
+    var activity = createActivity(false);
+    String path = "/activities/" + activity.path("id").asText();
+    var updated = request("POST", "/admin" + path + "/price", adminToken, Map.of(
+        "version", activity.path("version").asLong(), "priceCents", 0,
+        "priceOptions", List.of(Map.of("name", "志愿者", "priceCents", 0))), 200);
+    String optionId = updated.path("priceOptions").get(0).path("id").asText();
+    var quote = request("POST", path + "/quote", ownerToken, Map.of("priceOptionIds", List.of(optionId)), 200);
+    var registration = Map.of("participants", List.of(
+        Map.of("participantName", "测试志愿者", "phone", "13800000000", "priceOptionId", optionId)),
+        "privacyVersion", 1, "termsVersion", 1);
+    var order = request("POST", path + "/orders", ownerToken, Map.of(
+        "requestKey", "free-option-plan", "expectedTotalCents", 0, "registration", registration,
+        "expectedQuoteToken", quote.path("quoteToken").asText()), 200);
+    assertThat(order.path("status").asText()).isEqualTo("CONFIRMED_FREE");
+    assertSeats(activity.path("id").asText(), 1, 1);
   }
 
   @Test

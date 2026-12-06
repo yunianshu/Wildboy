@@ -848,6 +848,17 @@ class HomeLayoutAndActivityUpgradeTest {
             .getContentAsString();
     String videoUrl = json.readTree(uploadBody).get("url").asText();
     assertThat(videoUrl).startsWith("/assets/uploads/video-").endsWith(".mp4");
+    String filename = videoUrl.substring(videoUrl.lastIndexOf('/') + 1);
+    String assetId = db.queryForObject("SELECT id FROM media_asset WHERE url=?", String.class, videoUrl);
+    // Older uploads only have a file. Listing the library must restore their management record.
+    db.update("DELETE FROM media_asset WHERE id=?", assetId);
+    mvc.perform(get("/api/v1/admin/media").param("q",filename).header("Authorization",adminHeader))
+        .andExpect(jsonPath("$.total").value(0));
+    mvc.perform(get("/api/v1/admin/media").param("includeVideos","true").param("q",filename).header("Authorization",adminHeader))
+        .andExpect(jsonPath("$.items[0].id").value(assetId)).andExpect(jsonPath("$.items[0].video").value(true));
+    mvc.perform(put("/api/v1/admin/media/"+assetId).header("Authorization",adminHeader)
+        .contentType("application/json").content("{\"name\":\"山野轮播视频\",\"category\":\"HOME\"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("山野轮播视频"));
 
     LayoutConfig current = homeLayout.get(true);
     var noneAction = new ActionLink("NONE", "", "", "", "", "", "", List.of());
@@ -877,10 +888,30 @@ class HomeLayoutAndActivityUpgradeTest {
     assertThat(saved.gallery().slides().get(1).mediaType()).isEqualTo("VIDEO");
     assertThat(saved.gallery().slides().get(1).videoUrl()).isEqualTo(videoUrl);
     assertThat(saved.gallery().slides().get(2).mediaType()).isEqualTo("ARTICLE");
-
     var pub = homeLayout.publicHome();
     assertThat(pub.layout().gallery().slides()).hasSize(3);
     assertThat(pub.layout().gallery().slides().get(1).videoUrl()).isEqualTo(videoUrl);
+    mvc.perform(delete("/api/v1/admin/media/"+assetId).header("Authorization",adminHeader))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MEDIA_IN_USE"));
+    homeLayout.save(new LayoutConfig(saved.version(),saved.modules(),saved.hero(),saved.shortcuts(),saved.activities(),
+        saved.shop(),current.gallery(),saved.footer()),actorId);
+    mvc.perform(delete("/api/v1/admin/media/"+assetId).header("Authorization",adminHeader)).andExpect(status().isNoContent());
+    mvc.perform(get("/api/v1/admin/media").param("includeVideos","true").param("q",filename).header("Authorization",adminHeader))
+        .andExpect(jsonPath("$.total").value(0));
+  }
+
+  @Test
+  void deletedCopiesCannotBeResurrectedByRetryingAnOldRequest() throws Exception {
+    var source = createPublished("复制删除验收", 7, List.of());
+    var request = new ActivityCopyService.Copy(OffsetDateTime.now().plusDays(15), "copy-delete", source.version());
+    var copy = copies.copy(source.id(), request, actorId);
+    var cancelled = activities.cancel(source.id(), source.version(), actorId);
+    mvc.perform(delete("/api/v1/admin/activities/"+source.id()).param("version",Long.toString(cancelled.version()))
+        .header("Authorization",adminHeader)).andExpect(status().isNoContent());
+    assertThat(copies.copy(source.id(), request, actorId).id()).isEqualTo(copy.id());
+    mvc.perform(delete("/api/v1/admin/activities/"+copy.id()).param("version",Long.toString(copy.version()))
+        .header("Authorization",adminHeader)).andExpect(status().isNoContent());
+    assertThatThrownBy(() -> copies.copy(source.id(), request, actorId)).hasMessageContaining("已删除");
   }
   @Test
   @org.springframework.transaction.annotation.Transactional

@@ -609,7 +609,7 @@ test("activity hub groups both record types and routes without mixing messages",
   assert.deepEqual(p.data.items.map(i => i.id), ["ORDER:same", "FREE:same"]);
   for (const id of ["ORDER:same", "FREE:same"]) p.open({ currentTarget: { dataset: { id } } });
   assert.deepEqual(navigations, ["/pages/activity-orders/index?id=same", "/pages/detail/index?id=free-activity"]);
-  p.select({ currentTarget: { dataset: { tab: "messages" } } });
+  p.select({ detail: { code: "messages" } });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(p.data.items[0].title, "Notice");
   p.open({ currentTarget: { dataset: { id: "notice" } } });
@@ -624,7 +624,7 @@ test("activity hub discards a late records response after switching or leaving",
     ? new Promise(resolve => { resolveOld = resolve; })
     : Promise.resolve({ page: 0, hasMore: false, items: [] });
   const old = p.load();
-  p.select({ currentTarget: { dataset: { tab: "messages" } } });
+  p.select({ detail: { code: "messages" } });
   p.onHide();
   resolveOld({ page: 0, hasMore: true, items: [{ kind: "FREE", id: "private",
     activityId: "activity", title: "Private", createdAt: "2026-11-24T15:00:00Z" }] });

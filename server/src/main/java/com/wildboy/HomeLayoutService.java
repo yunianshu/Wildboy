@@ -25,13 +25,15 @@ public class HomeLayoutService {
   private final ObjectMapper json;
   private final ActivityService activities;
   private final ShopService shop;
+  private final MediaService media;
 
   public HomeLayoutService(
-      JdbcTemplate db, ObjectMapper json, ActivityService activities, ShopService shop) {
+      JdbcTemplate db, ObjectMapper json, ActivityService activities, ShopService shop, MediaService media) {
     this.db = db;
     this.json = json;
     this.activities = activities;
     this.shop = shop;
+    this.media = media;
   }
 
   private static String clean(String s) {
@@ -562,6 +564,7 @@ public class HomeLayoutService {
           if (!ContentService.safeVideo(video)) {
             bad("短视频轮播项请上传视频或填写有效的 https:// 视频地址");
           }
+          media.requireHomeVideo(video);
           if (!img.isEmpty() && !ContentService.safeImage(img)) {
             bad("短视频封面图片地址无效");
           }

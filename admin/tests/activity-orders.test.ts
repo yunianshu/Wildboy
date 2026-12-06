@@ -424,6 +424,33 @@ describe("activity order management", () => {
     expect(wrapper.text()).not.toContain("13812345678");
     expect(wrapper.text()).toContain("138****5678");
   });
+  it("corrects a confirmed order participant after revealing their contact and refreshes the roster", async () => {
+    const fallback = fetcher.getMockImplementation() as (url: string, options?: RequestInit) => Promise<unknown>;
+    const person = { id: "p1", participantName: "原姓名", phone: "13812345678", idNumber: "" };
+    fetcher.mockImplementation(async (url, options) => {
+      if (url.endsWith("/participants")) return ok([{ ...person, participantName: "原**", phone: "138****5678" }]);
+      if (url.endsWith("/participants/reveal")) return ok([person]);
+      if (url.endsWith("/activities/a1")) return ok({ status: "PUBLISHED", endAt: "2099-01-01T00:00:00Z", boardingPoints: [] });
+      if (url.endsWith("/participants/p1") && options?.method === "PUT") {
+        order.version++;
+        return { ok: true, status: 204 };
+      }
+      return fallback(url,options);
+    });
+    await view();
+    await open();
+    await button("更正参与人").trigger("click");
+    await flushPromises();
+    const form = wrapper.get(".modal-form");
+    expect((form.get("input").element as HTMLInputElement).value).toBe("原姓名");
+    await form.get("input").setValue("新姓名");
+    await form.trigger("submit");
+    await flushPromises();
+    expect(fetcher).toHaveBeenCalledWith("/api/v1/admin/activity-orders/ao1/participants/p1",
+      expect.objectContaining({ method: "PUT", body: JSON.stringify({version: 1, participantName: "新姓名", boardingPoint: null}) }));
+    expect(wrapper.text()).not.toContain("13812345678");
+    expect(wrapper.find(".modal-form").exists()).toBe(false);
+  });
   it("retries only the existing unknown refund after confirmation with its version", async () => {
     refund.status = "UNKNOWN";
     order.status = "REFUND_PENDING";

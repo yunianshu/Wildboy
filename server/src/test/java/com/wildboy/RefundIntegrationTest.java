@@ -32,6 +32,18 @@ class RefundIntegrationTest {
  }
  RefundModels.GatewayResult result(RefundModels.Refund r,String status){return new RefundModels.GatewayResult(r.outRefundNo(),orderNo,transaction,"wx-refund-test",100,100,"CNY",status);}
  RefundModels.Refund requested(){return refunds.request(order,user,"不再需要");}
+ @Test void adminRefundUsesTheOrderOwnerAndRecordsTheOperator() throws Exception {
+   var admin = auth.user("fixture:refund-admin","Refund admin","ADMIN");
+   String path = "/api/v1/admin/orders/"+order+"/refund";
+   String body = "{\"reason\":\"用户要求取消\",\"version\":0}";
+   mvc.perform(post(path).header("Authorization",token).contentType("application/json").content(body))
+       .andExpect(status().isForbidden());
+   mvc.perform(post(path).header("Authorization","Bearer "+auth.login(admin).token()).contentType("application/json").content(body))
+       .andExpect(status().isOk()).andExpect(jsonPath("$.userId").value(user)).andExpect(jsonPath("$.status").value("REQUESTED"));
+   assertThat(db.queryForObject("SELECT actor_id FROM audit_event WHERE entity_id=? AND action='ADMIN_REFUND_REQUEST'",
+       String.class, refunds.own(order,user).id())).isEqualTo(admin.id());
+   assertThat(shop.order(order,user,false).status()).isEqualTo("PAID");
+ }
  @Test void ownHttpRequestIsIdempotentAndRoleProtected() throws Exception {
   mvc.perform(post("/api/v1/orders/"+order+"/refund").contentType("application/json").content("{\"reason\":\"不再需要\"}")).andExpect(status().isUnauthorized());
   mvc.perform(post("/api/v1/orders/"+order+"/refund").header("Authorization",token).contentType("application/json").content("{\"reason\":\"不再需要\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REQUESTED"));

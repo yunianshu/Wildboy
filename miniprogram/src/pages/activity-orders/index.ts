@@ -6,7 +6,20 @@ import { Participant } from '../../utils/models';
 import { ActivityOrder, ActivityRefund, activityOrderStatus, activityRefundStatus, payActivityOrder, verifyActivityPayment, priceLines } from '../../utils/activity-orders';
 type Row=ActivityOrder & {statusText:string;totalText:string;originalText:string;expiresText:string;lines:ReturnType<typeof priceLines>};
 Page({
-  data: { pageMotionClass: "",items:[] as Row[],loggedIn:false,status:'',loading:false,loadingMore:false,error:'',paymentNotice:null as {orderId:string;text:string}|null,page:0,hasMore:false,selectedId:'',activityId:'',busyId:'',confirmId:'',confirmAction:'',refundId:'',refund:null as ActivityRefund|null,refundStatus:'',reason:'',refundError:'',participantsId:'',participants:[] as Participant[]},
+  data: {
+    filters: [
+      { code: "", name: "全部" },
+      { code: "PENDING_PAYMENT", name: "待付款" },
+      { code: "PAID", name: "已付款" },
+      { code: "REFUND_PENDING", name: "退款中" },
+    ],
+    pageMotionClass: "", items: [] as Row[], loggedIn: false, status: "",
+    loading: false, loadingMore: false, error: "",
+    paymentNotice: null as { orderId: string; text: string } | null,
+    page: 0, hasMore: false, selectedId: "", activityId: "", busyId: "",
+    confirmId: "", confirmAction: "", refundId: "", refund: null as ActivityRefund | null,
+    refundStatus: "", reason: "", refundError: "", participantsId: "", participants: [] as Participant[],
+  },
   _epoch:0,_session:-1,
   onLoad(o:Record<string,string>){this.setData({selectedId:safeId(o.id),activityId:safeId(o.activityId)});},
   async onShow() {
@@ -18,7 +31,14 @@ Page({
     if (this.current(attempt, session)) await this.reconcilePending();
   },
   onHide(){this.clear();},onUnload(){this.clear();},
-  clear(){this._epoch++;this.setData({items:[],loggedIn:false,loading:false,loadingMore:false,busyId:'',paymentNotice:null,page:0,hasMore:false,confirmId:'',confirmAction:'',refundId:'',refund:null,refundStatus:'',reason:'',refundError:'',participantsId:'',participants:[]});},
+  clear(loggedIn = false) {
+    this._epoch++;
+    this.setData({
+      items: [], loggedIn, loading: false, loadingMore: false, busyId: "", paymentNotice: null,
+      page: 0, hasMore: false, confirmId: "", confirmAction: "", refundId: "", refund: null,
+      refundStatus: "", reason: "", refundError: "", participantsId: "", participants: [],
+    });
+  },
   current(n:number,s:number){return n===this._epoch&&isSessionCurrent(s);},
   checkAccess(n: number, session: number, error?: unknown): boolean {
     if (n !== this._epoch) return false;
@@ -39,11 +59,12 @@ Page({
       this.setData({selectedId:""});
       more = false;
     }
-    if (!more) this.clear();
+    const loggedIn = hasSession();
+    if (!more) this.clear(loggedIn);
     const n=++this._epoch,page=more?this.data.page+1:0;
     this._session=s;
-    this.setData({loggedIn:hasSession(),loading:!more,loadingMore:more,error:'',...(more?{}:{items:[],hasMore:false})});
-    if(!hasSession()){this.setData({loading:false,loadingMore:false});return;}
+    this.setData({loggedIn,loading:!more,loadingMore:more,error:'',...(more?{}:{items:[],hasMore:false})});
+    if(!loggedIn){this.setData({loading:false,loadingMore:false});return;}
     try {
       const filter = this.data.activityId ? `&activityId=${this.data.activityId}` : '';
       const status = this.data.status ? '&status=' + encodeURIComponent(this.data.status) : '';
@@ -60,9 +81,10 @@ Page({
     }catch(e){if(this.checkAccess(n,s,e))this.setData({error:message(e)});}
     finally{if(this.checkAccess(n,s))this.setData({loading:false,loadingMore:false});}
   },
-  filterStatus(event: WechatMiniprogram.TouchEvent) {
-    const status = String(event.currentTarget.dataset.status || "");
-    if (!["", "PENDING_PAYMENT", "PAID", "REFUND_PENDING"].includes(status) || this.data.busyId) return;
+  filterStatus(event: WechatMiniprogram.CustomEvent<{ code: string }>) {
+    const status = event.detail.code;
+    if (this.data.busyId || !this.data.filters.some(item => item.code === status)) return;
+    if (status === this.data.status && !this.data.selectedId) return;
     this.setData({ status, selectedId: "" });
     void this.load();
   },

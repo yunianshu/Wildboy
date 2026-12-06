@@ -1,6 +1,8 @@
 package com.wildboy;
 
 import static com.wildboy.ActivityOrderModels.*;
+import com.wildboy.Models.ActivityPriceOption;
+import com.wildboy.Models.ActivityPriceOptionInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wechat.pay.java.service.payments.model.Transaction;
 import java.time.OffsetDateTime;
@@ -18,6 +20,7 @@ public class ActivityOrderService {
       OffsetDateTime notFoundAt,boolean gatewaySeen) {}
   private final JdbcTemplate db;
   private final ActivityService activities;
+  private final ActivityPricePresetService pricePresets;
   private final WechatPayService pay;
   private final MembershipService memberships;
   private final LegalService legal;
@@ -27,8 +30,10 @@ public class ActivityOrderService {
   private final WechatShippingService shipping;
   private final ShippingReportService shippingReports;
   public ActivityOrderService(JdbcTemplate db, ActivityService activities, WechatPayService pay,
-      ObjectMapper json, PlatformTransactionManager tm, MembershipService memberships, LegalService legal, IdentityProtection identity, WechatShippingService shipping, ShippingReportService shippingReports) {
+      ObjectMapper json, PlatformTransactionManager tm, MembershipService memberships, LegalService legal, IdentityProtection identity, WechatShippingService shipping, ShippingReportService shippingReports,
+      ActivityPricePresetService pricePresets) {
     this.legal=legal;this.identity=identity;this.memberships=memberships;this.db=db;this.activities=activities;this.pay=pay;this.json=json;this.tx=new TransactionTemplate(tm);this.shipping=shipping;this.shippingReports=shippingReports;
+    this.pricePresets=pricePresets;
   }
   public Order get(String id,String user) {
     return db.query("SELECT o.*, (SELECT f.status FROM activity_order_refund f WHERE f.order_id=o.id AND f.is_current) AS refund_status"
@@ -44,7 +49,9 @@ public class ActivityOrderService {
   }
   public List<Models.Participant> participants(String id,String user) {
     var order = get(id,user);
-    var participants = db.query("SELECT * FROM activity_order_participant WHERE order_id=? ORDER BY position",(r,n)->new Models.Participant(r.getString("id"),r.getString("participant_name"),identity.masked(r.getString("id_number")),r.getString("phone"),r.getString("boarding_point")),id);
+    var participants = db.query("SELECT * FROM activity_order_roster WHERE order_id=? ORDER BY position", (r,n) ->
+        new Models.Participant(r.getString("id"), r.getString("participant_name"), identity.masked(r.getString("id_number")),
+            r.getString("phone"), r.getString("boarding_point"), null, r.getString("price_option_name")), id);
     return user == null ? participants : activities.withBoardingPointLabels(order.activityId(), participants);
   }
   public List<Models.Participant> maskedParticipants(String id) {
@@ -58,7 +65,7 @@ public class ActivityOrderService {
       return people;
     });
   }
-  private Order lock(String id,String user) {
+  Order lock(String id,String user) {
     Order initial=get(id,user);
     activities.lock(initial.activityId());
     db.queryForList("SELECT id FROM activity_order WHERE id=? FOR UPDATE",String.class,id);
@@ -67,26 +74,39 @@ public class ActivityOrderService {
 
   private String requestFingerprint(String activityId,Models.RegistrationInput input) {
     if(input==null||input.participants()==null||input.participants().isEmpty())throw new ApiException(400,"PARTICIPANTS_REQUIRED","请填写参与人");
+    var normalized = new ArrayList<List<Object>>();
+    for (var p : input.participants()) {
+      if (p == null) throw new ApiException(400, "INVALID_PARTICIPANT", "参与人信息不完整");
+      var fields = new ArrayList<Object>(List.of(
+          p.participantName() == null ? "" : p.participantName().strip(),
+          p.idNumber() == null ? "" : p.idNumber().strip().toUpperCase(Locale.ROOT),
+          p.phone() == null ? "" : p.phone().strip()));
+      if (p.boardingPoint() != null && !p.boardingPoint().isBlank()) fields.add(p.boardingPoint().strip());
+      if (p.priceOptionId() != null) fields.add(Map.of("priceOptionId", p.priceOptionId()));
+      normalized.add(fields);
+    }
+    return fingerprint(Arrays.asList(activityId, normalized, input.privacyVersion(), input.termsVersion()));
+  }
+
+  private String fingerprint(Object value) {
     try {
-      var normalized=new ArrayList<List<String>>();
-      for(var p:input.participants()) {
-        if(p==null)throw new ApiException(400,"INVALID_PARTICIPANT","参与人信息不完整");
-        var fields = new ArrayList<>(List.of(p.participantName()==null?"":p.participantName().strip(),p.idNumber()==null?"":p.idNumber().strip().toUpperCase(Locale.ROOT),p.phone()==null?"":p.phone().strip()));
-        if (p.boardingPoint() != null && !p.boardingPoint().isBlank()) fields.add(p.boardingPoint().strip());
-        normalized.add(fields);
-      }
-      String value=json.writeValueAsString(Arrays.asList(activityId,normalized,input.privacyVersion(),input.termsVersion()));
-      return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-    }catch(ApiException e){throw e;}catch(Exception e){throw new IllegalStateException("Cannot hash registration request",e);}
+      byte[] bytes = json.writeValueAsString(value).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException("Cannot hash activity order data", e);
+    }
   }
   public Order byRequest(String key,String user) {
     var ids=db.queryForList("SELECT id FROM activity_order WHERE user_id=? AND request_key=?",String.class,user,key);
     if(ids.isEmpty())throw ApiException.notFound();return get(ids.getFirst(),user);
   }
   public Preview preview(String activityId,String user,int count) {
+    return preview(activityId, user, count, List.of());
+  }
+  public Preview preview(String activityId, String user, int count, List<String> priceOptionIds) {
     return tx.execute(s->{
       lockBookingUser(user);
-      return quoteLocked(activityId,user,count);
+      return quoteLocked(activityId, user, count, priceOptionIds);
     });
   }
   private void lockBookingUser(String user) {
@@ -94,34 +114,70 @@ public class ActivityOrderService {
     // when activity notices or free registrations are written under the activity lock.
     db.queryForList("SELECT id FROM app_user WHERE id=? FOR NO KEY UPDATE",String.class,user);
   }
-  private Preview quoteLocked(String activityId,String user,int count) {
+  private List<ActivityPriceOption> selectedPrices(Models.Activity activity, int count, List<String> ids) {
+    if (activity.priceOptions().isEmpty()) {
+      if (ids.stream().anyMatch(Objects::nonNull))
+        throw ApiException.conflict("INVALID_ACTIVITY_PRICE_OPTION", "活动已改为统一价格，请刷新报名选项");
+      return Collections.nCopies(count, new ActivityPriceOption(null, null, activity.priceCents()));
+    }
+    if (ids.size() != count || ids.stream().anyMatch(id -> id == null || id.isBlank()))
+      throw new ApiException(400, "ACTIVITY_PRICE_OPTION_REQUIRED", "请为每位参与人选择报名档位");
+    var options = indexPriceOptions(activity.priceOptions());
+    var selected = ids.stream().map(options::get).toList();
+    if (selected.contains(null))
+      throw ApiException.conflict("INVALID_ACTIVITY_PRICE_OPTION", "报名档位已变化，请刷新后重新选择");
+    return selected;
+  }
+
+  private static Map<String, ActivityPriceOption> indexPriceOptions(List<ActivityPriceOption> options) {
+    var indexed = new HashMap<String, ActivityPriceOption>();
+    for (var option : options) indexed.put(option.id(), option);
+    return indexed;
+  }
+
+  private Preview quoteLocked(String activityId, String user, int count, List<String> priceOptionIds) {
     if(count<1||count>10000)throw new ApiException(400,"INVALID_PARTY_SIZE","报名人数无效");
     // Read the price before taking membership locks, then recheck under the activity lock.
     var initial=activities.get(activityId,false);
+    var selected=selectedPrices(initial, count, priceOptionIds);
     var price=memberships.price(user,MembershipModels.Scope.ACTIVITY,initial.priceCents());
     String mode=memberships.activityParticipantPricing(user);
     var a=activities.lock(activityId);activities.enrollmentOpen(a);
-    if(a.priceCents()!=initial.priceCents())throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","活动价格已更新，请重新报价");
-    var baseLines=new ArrayList<PriceLine>();
-    int discounted=mode==null?0:("ACCOUNT_ALL".equals(mode)?count:1);
+    if (a.priceCents()!=initial.priceCents() || !a.priceOptions().equals(initial.priceOptions()))
+      throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","活动价格已更新，请重新报价");
     if(mode!=null&&!Set.of("ACCOUNT_ALL","ONE_BENEFIT").contains(mode))throw ApiException.conflict("INVALID_PRICING_POLICY","活动优惠范围尚未配置");
-    if(discounted>0)baseLines.add(new PriceLine(a.priceCents(),discounted,price.priceCents(),price.tierId(),price.tierName(),price.tierVersion(),price.pricingMode(),price.pricingValue()));
-    if(count>discounted)baseLines.add(new PriceLine(a.priceCents(),count-discounted,a.priceCents(),null,null,null,null,null));
-    var lines=new ArrayList<PriceLine>();
-    int eligible=a.earlyBird()==null?0:Math.min(count,a.earlyBird().remaining());
-    for(var line:baseLines) {
-      int earlyQuantity=Math.min(eligible,line.quantity());
-      if(earlyQuantity>0)lines.add(applyEarlyBird(line,earlyQuantity,a.earlyBird()));
-      if(earlyQuantity<line.quantity())lines.add(new PriceLine(line.unitPriceCents(),line.quantity()-earlyQuantity,
-          line.chargedUnitPriceCents(),line.tierId(),line.tierName(),line.tierVersion(),line.pricingMode(),line.pricingValue()));
-      eligible-=earlyQuantity;
+    int payingParticipants = (int) selected.stream().filter(option -> option.priceCents() > 0).count();
+    int memberRemaining = mode == null ? 0 : "ACCOUNT_ALL".equals(mode) ? count : 1;
+    var offer = a.earlyBird();
+    int eligible = offer == null ? 0 : Math.min(payingParticipants, offer.remaining());
+    int earlyRemaining = eligible;
+    var quantities = new LinkedHashMap<PriceLine, Integer>();
+    for (var option : selected) {
+      int base = option.priceCents();
+      PriceLine line;
+      if (memberRemaining > 0 && (base > 0 || option.id() == null)) {
+        var member = MembershipService.priceForBase(price, base);
+        line = new PriceLine(base, 1, member.priceCents(), member.tierId(), member.tierName(),
+            member.tierVersion(), member.pricingMode(), member.pricingValue(), null, option.id(), option.name());
+        memberRemaining--;
+      } else {
+        line = new PriceLine(base, 1, base, null, null, null, null, null, null, option.id(), option.name());
+      }
+      if (base > 0 && earlyRemaining > 0) {
+        line = applyEarlyBird(line, offer);
+        earlyRemaining--;
+      }
+      quantities.merge(line, 1, Integer::sum);
     }
-    var earlyBird=a.earlyBird()==null?null:new EarlyBirdQuote(a.earlyBird().participantLimit(),
-        a.earlyBird().remaining(),Math.min(count,a.earlyBird().remaining()),a.earlyBird().pricingMode(),
-        a.earlyBird().pricingValue(),a.earlyBird().stackMember());
-    var quote=new Quote(lines,earlyBird==null?"ACTIVITY_V1:"+(mode==null?"BASE":mode):"ACTIVITY_V2:"+(mode==null?"BASE":mode)+":EARLY_BIRD",earlyBird);
+    var lines = quantities.entrySet().stream().map(line -> line.getKey().withQuantity(line.getValue())).toList();
+    var earlyBird = offer == null ? null : new EarlyBirdQuote(offer.participantLimit(),
+        offer.remaining(), eligible, offer.pricingMode(), offer.pricingValue(), offer.stackMember());
+    String pricingMode = mode == null ? "BASE" : mode;
+    String policy = earlyBird == null ? "ACTIVITY_V1:" + pricingMode : "ACTIVITY_V2:" + pricingMode + ":EARLY_BIRD";
+    var quote = new Quote(lines, policy, earlyBird);
+    String token = a.priceOptions().isEmpty() ? null : fingerprint(List.of(activityId, policy, lines));
     try{if(quote.originalTotal()>100000000||quote.total()>100000000)throw new ArithmeticException();
-      return new Preview(count,quote.originalTotal(),quote.total(),"CNY",mode,quote);}
+      return new Preview(count,quote.originalTotal(),quote.total(),"CNY",mode,quote,token);}
     catch(ArithmeticException e){throw new ApiException(400,"ORDER_AMOUNT_TOO_LARGE","报名总金额超出支持范围");}
   }
   private static int earlyBirdPrice(int basePriceCents, Models.EarlyBirdPricingMode mode, int pricingValue) {
@@ -130,16 +186,16 @@ public class ActivityOrderService {
       case DISCOUNT -> (int)(((long)basePriceCents*pricingValue+5000)/10000);
     };
   }
-  private static PriceLine applyEarlyBird(PriceLine line,int quantity,Models.EarlyBirdOffer offer) {
+  private static PriceLine applyEarlyBird(PriceLine line, Models.EarlyBirdOffer offer) {
     int standalone=earlyBirdPrice(line.unitPriceCents(),offer.pricingMode(),offer.pricingValue());
     int charged=offer.stackMember()
         ? earlyBirdPrice(line.chargedUnitPriceCents(),offer.pricingMode(),offer.pricingValue())
         : Math.min(line.chargedUnitPriceCents(),standalone);
     int saving=offer.stackMember()?line.chargedUnitPriceCents()-charged
         :Math.max(0,line.unitPriceCents()-standalone)-(line.unitPriceCents()-line.chargedUnitPriceCents());
-    return new PriceLine(line.unitPriceCents(),quantity,charged,line.tierId(),line.tierName(),
+    return new PriceLine(line.unitPriceCents(),line.quantity(),charged,line.tierId(),line.tierName(),
         line.tierVersion(),line.pricingMode(),line.pricingValue(),
-        new EarlyBirdLine(standalone,Math.max(0,saving),offer.stackMember()));
+        new EarlyBirdLine(standalone,Math.max(0,saving),offer.stackMember()), line.priceOptionId(), line.priceOptionName());
   }
   private void verifyEarlyBirdQuote(Models.Activity activity,Quote quote) {
     var expected=activity.earlyBird();
@@ -149,7 +205,8 @@ public class ActivityOrderService {
         throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","早鸟优惠已变化，请重新确认");
       return;
     }
-    int eligible=Math.min(quote.count(),expected.remaining());
+    int paying = quote.lines().stream().filter(line -> line.unitPriceCents() > 0).mapToInt(PriceLine::quantity).sum();
+    int eligible=Math.min(paying,expected.remaining());
     if(actual==null||actual.participantLimit()!=expected.participantLimit()
         ||actual.remainingBeforeBooking()!=expected.remaining()||actual.eligibleParticipants()!=eligible
         ||actual.pricingMode()!=expected.pricingMode()||actual.pricingValue()!=expected.pricingValue()
@@ -158,6 +215,10 @@ public class ActivityOrderService {
       throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","早鸟优惠名额已变化，请重新确认");
   }
   public Order create(String activityId,String user,Models.RegistrationInput input,String key,int expectedTotalCents) {
+    return create(activityId, user, input, key, expectedTotalCents, null);
+  }
+  public Order create(String activityId, String user, Models.RegistrationInput input, String key,
+      int expectedTotalCents, String expectedQuoteToken) {
     return tx.execute(s->{
       lockBookingUser(user);
       String fingerprint=requestFingerprint(activityId,input);
@@ -166,9 +227,10 @@ public class ActivityOrderService {
         var order=get(previous.getFirst(),user);
         if(!order.activityId().equals(activityId)||!fingerprint.equals(db.queryForObject("SELECT request_fingerprint FROM activity_order WHERE id=?",String.class,order.id())))throw ApiException.conflict("IDEMPOTENCY_CONFLICT","请求标识已用于其他活动");return order;
       }
-      if(input==null||input.participants()==null)throw new ApiException(400,"PARTICIPANTS_REQUIRED","请填写参与人");
-      var preview=quoteLocked(activityId,user,input.participants().size());
-      if(preview.totalCents()!=expectedTotalCents)throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","报名价格已更新，请重新确认");
+      var ids = input.participants().stream().map(Models.ParticipantInput::priceOptionId).toList();
+      var preview = quoteLocked(activityId, user, ids.size(), ids);
+      if (preview.totalCents() != expectedTotalCents || !Objects.equals(preview.quoteToken(), expectedQuoteToken))
+        throw ApiException.conflict("ACTIVITY_PRICE_CHANGED", "报名价格已更新，请重新确认");
       return reserve(activityId,user,input,preview.quote(),key);
     });
   }
@@ -176,15 +238,26 @@ public class ActivityOrderService {
     return setPrice(id,price,version,actor,null);
   }
   public Models.Activity setPrice(String id,int price,long version,String actor,Models.EarlyBirdInput earlyBird) {
+    return setPrice(id, price, version, actor, earlyBird, null);
+  }
+  public Models.Activity setPrice(String id, int price, long version, String actor,
+      Models.EarlyBirdInput earlyBird, List<ActivityPriceOptionInput> priceOptions) {
     if(price<0||price>100000000)throw new ApiException(400,"INVALID_PRICE","活动价格超出范围");
-    return tx.execute(s->{var a=activities.lock(id);activities.checkVersion(a,version);
-      boolean hasHistory=activities.hasEnrollmentHistory(id,a.registeredCount());
-      if(hasHistory && ((a.priceCents()==0)!=(price==0)))
-        throw ApiException.conflict("ACTIVITY_HAS_REGISTRATIONS","活动已有报名记录，暂不能在免费与收费模式间直接切换；请使用「换时间重开一期」");
+    return tx.execute(s -> {
+      var a = activities.lock(id);
+      activities.checkVersion(a, version);
+      var options = priceOptions == null ? a.priceOptions() : normalizePriceOptions(a.priceOptions(), priceOptions);
+      if (priceOptions == null && !options.isEmpty() && price != a.priceCents())
+        throw ApiException.conflict("ACTIVITY_PRICE_OPTIONS_CONFIGURED", "请在活动报名档位中调整价格");
+      int minimum = options.stream().mapToInt(ActivityPriceOption::priceCents).min().orElse(price);
+      boolean hasPaidPrice = options.isEmpty() ? price > 0 : options.stream().anyMatch(option -> option.priceCents() > 0);
+      boolean usesOrders = price > 0 || !options.isEmpty();
+      if (a.usesActivityOrders() != usesOrders && activities.hasEnrollmentHistory(id, a.registeredCount()))
+        throw ApiException.conflict("ACTIVITY_HAS_REGISTRATIONS", "活动已有报名记录，暂不能切换报名方式，请使用「换时间重开一期」");
       var offer=earlyBird;
       if(offer==null&&a.earlyBird()!=null)offer=new Models.EarlyBirdInput(a.earlyBird().participantLimit(),
           a.earlyBird().pricingMode(),a.earlyBird().pricingValue(),a.earlyBird().stackMember());
-      if(price==0) {
+      if(!hasPaidPrice) {
         if(earlyBird!=null&&earlyBird.participantLimit()>0)throw new ApiException(400,"INVALID_EARLY_BIRD","免费活动不能开启早鸟优惠");
         offer=null;
       }
@@ -193,11 +266,37 @@ public class ActivityOrderService {
       String mode=offer==null?"REDUCTION":offer.pricingMode().name();
       int value=offer==null?0:offer.pricingValue();
       boolean stack=offer==null||offer.stackMember();
-      db.update("UPDATE activity SET price_cents=?,early_bird_participant_limit=?,early_bird_pricing_mode=?,early_bird_pricing_value=?,early_bird_stack_member=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-          price,limit,mode,value,stack,id);
+      db.update("""
+          UPDATE activity SET price_cents=?,price_options=?,early_bird_participant_limit=?,
+              early_bird_pricing_mode=?,early_bird_pricing_value=?,early_bird_stack_member=?,
+              version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?
+          """, minimum, activities.priceOptionsJson(options), limit, mode, value, stack, id);
+      if (priceOptions != null) pricePresets.remember(a.priceOptions(), options);
       activities.audit(actor,id,"ACTIVITY_PRICE_SET");
       if(earlyBird!=null)activities.audit(actor,id,"ACTIVITY_EARLY_BIRD_SET");
       return activities.get(id,true);});
+  }
+
+  private List<ActivityPriceOption> normalizePriceOptions(List<ActivityPriceOption> previous,
+      List<ActivityPriceOptionInput> input) {
+    if (input.size() > 30) throw new ApiException(400, "INVALID_ACTIVITY_PRICE_OPTION", "每个活动最多设置 30 个报名档位");
+    var existing = indexPriceOptions(previous);
+    var usedIds = new HashSet<String>();
+    var usedNames = new HashSet<String>();
+    var options = new ArrayList<ActivityPriceOption>();
+    for (var item : input) {
+      if (item == null || item.name() == null || item.name().isBlank() || item.name().length() > 40
+          || item.priceCents() == null || item.priceCents() < 0 || item.priceCents() > 100000000)
+        throw new ApiException(400, "INVALID_ACTIVITY_PRICE_OPTION", "请填写报名档位名称及有效价格");
+      if (!usedNames.add(ActivityPricePresetService.nameKey(item.name())))
+        throw new ApiException(400, "DUPLICATE_ACTIVITY_PRICE_OPTION", "同一活动的报名档位名称不能重复");
+      String optionId = item.id();
+      if (optionId == null) optionId = UUID.randomUUID().toString();
+      else if (!existing.containsKey(optionId) || !usedIds.add(optionId))
+        throw ApiException.conflict("INVALID_ACTIVITY_PRICE_OPTION", "报名档位已变化，请重新加载活动");
+      options.add(new ActivityPriceOption(optionId, item.name().strip(), item.priceCents()));
+    }
+    return options;
   }
   private void validateEarlyBird(Models.Activity activity,Models.EarlyBirdInput offer) {
     if(offer==null||offer.participantLimit()==0)return;
@@ -225,9 +324,10 @@ public class ActivityOrderService {
       var participants=activities.validatedParticipants(input,a);
       legal.requireCurrent(input.privacyVersion(),input.termsVersion());
       activities.requireRegistrationContact(user);
-      if(a.priceCents()<=0)throw ApiException.conflict("FREE_REGISTRATION_REQUIRED","免费活动请使用报名入口");
-      if(quote.count()!=participants.size()||quote.lines().stream().anyMatch(l->l.unitPriceCents()!=a.priceCents()))
-        throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","活动价格已更新，请重新确认");
+      if(!a.usesActivityOrders())throw ApiException.conflict("FREE_REGISTRATION_REQUIRED","免费活动请使用报名入口");
+      var optionIds = participants.stream().map(Models.ParticipantInput::priceOptionId).toList();
+      var selected = selectedPrices(a, participants.size(), optionIds);
+      verifySelectedPrices(selected, quote);
       verifyEarlyBirdQuote(a,quote);
       if(activities.own(activityId,user)!=null || db.queryForObject("SELECT COUNT(*) FROM activity_order WHERE activity_id=? AND user_id=? AND status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')",Integer.class,activityId,user)>0)
         throw ApiException.conflict("ALREADY_REGISTERED","已有有效报名或待付款订单");
@@ -247,13 +347,28 @@ public class ActivityOrderService {
           id,no,a.id(),a.title(),user,key,total==0?"CONFIRMED_FREE":"PENDING_PAYMENT",participants.size(),original,total,quoteJson,expiry,fingerprint,earlyBirdParticipants);
       for(int i=0;i<participants.size();i++) {
         var p=participants.get(i);
-        db.update("INSERT INTO activity_order_participant(id,order_id,participant_name,id_number,phone,position,boarding_point) VALUES(?,?,?,?,?,?,?)",
-            UUID.randomUUID().toString(),id,p.participantName(),identity.encrypt(p.idNumber()),p.phone(),i,p.boardingPoint());
+        db.update("""
+            INSERT INTO activity_order_participant(id,order_id,participant_name,id_number,phone,position,
+                boarding_point,price_option_name) VALUES(?,?,?,?,?,?,?,?)
+            """, UUID.randomUUID().toString(), id, p.participantName(), identity.encrypt(p.idNumber()),
+            p.phone(), i, p.boardingPoint(), selected.get(i).name());
       }
       db.update("UPDATE activity SET registered_count=registered_count+?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",participants.size(),activityId);
       legal.accept(user,input.privacyVersion(),input.termsVersion(),"REGISTRATION");
       activities.audit(user,id,"ACTIVITY_ORDER_CREATE");return get(id,user);
     });
+  }
+
+  private void verifySelectedPrices(List<ActivityPriceOption> selected, Quote quote) {
+    var expected = new HashMap<ActivityPriceOption, Integer>();
+    var quoted = new HashMap<ActivityPriceOption, Integer>();
+    for (var option : selected) expected.merge(option, 1, Integer::sum);
+    for (var line : quote.lines()) {
+      var option = new ActivityPriceOption(line.priceOptionId(), line.priceOptionName(), line.unitPriceCents());
+      quoted.merge(option, line.quantity(), Math::addExact);
+    }
+    if (!expected.equals(quoted))
+      throw ApiException.conflict("ACTIVITY_PRICE_CHANGED", "活动价格已更新，请重新确认");
   }
   public ShopModels.PaymentRequest prepay(String id,String user) {
     tx.executeWithoutResult(s->{var o=lock(id,user);requirePayable(o);

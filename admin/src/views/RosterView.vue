@@ -2,6 +2,7 @@
 import { computed, inject, ref, onMounted, onUnmounted, watch } from "vue";
 import { routeLocationKey } from "vue-router";
 import { request, errorMessage, currentUser } from "../api";
+import { activityUsesOrders } from "../activityPricing";
 import { displayDate } from "../forms";
 import AppIcon from "../components/AppIcon.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
@@ -10,6 +11,9 @@ import UiState from "../components/UiState.vue";
 import type { Activity, Registration, Page } from "../types";
 import { registrationTone } from "../statusTone";
 import { useRosterExport } from "../rosterExport";
+import { askConfirm } from "../confirm";
+import RosterCorrectionForm from "../components/RosterCorrectionForm.vue";
+import type { Participant } from "../types";
 const props = defineProps<{ scope?: { id: string; title?: string } }>();
 const route = inject(routeLocationKey, null),
   activityId = computed(() => props.scope?.id ?? String(route?.params.id ?? "")),
@@ -27,6 +31,39 @@ const route = inject(routeLocationKey, null),
   revealed = ref(new Set<string>()),
   revealTarget = ref<{ id: string; name: string } | null>(null);
 const searchDraft = ref("");
+const correction = ref<{ registration: Registration; person: Participant } | null>(null);
+const rosterNotice = ref("");
+const actionError = ref("");
+const cancelling = ref(false);
+const orderRoster = computed(() => activityUsesOrders(activity.value));
+const editable = computed(() => currentUser.value?.role === "ADMIN" && !orderRoster.value
+  && activity.value?.status === "PUBLISHED" && Date.parse(activity.value.endAt || "") > Date.now());
+function closeCorrection(saved = false) {
+  correction.value = null;
+  if (saved) rosterNotice.value = "参与人资料已更正";
+  void load();
+}
+async function cancelRegistration(item: Registration) {
+  if (busy.value || cancelling.value || !editable.value || item.version == null) return;
+  const scope = activityId.value;
+  const actor = currentUser.value;
+  if (!(await askConfirm({ title: "取消整笔报名？",
+    description: `将取消「${item.participants[0]?.participantName}」所在报名单，释放 ${item.participants.length} 个名额。`,
+    confirmLabel: "确认取消报名", danger: true,
+  })) || scope !== activityId.value || actor !== currentUser.value) return;
+  cancelling.value = true;
+  actionError.value = rosterNotice.value = "";
+  try {
+    await request(`/admin/activities/${encodeURIComponent(scope)}/registrations/${encodeURIComponent(item.id)}/cancel`,
+      { method: "POST", body: JSON.stringify({ version: item.version }) });
+    if (scope === activityId.value && actor === currentUser.value) rosterNotice.value = "报名已取消，名额已释放";
+  } catch (e) {
+    if (scope === activityId.value && actor === currentUser.value) actionError.value = e instanceof Error ? e.message : errorMessage(e);
+  } finally {
+    cancelling.value = false;
+    if (scope === activityId.value && actor === currentUser.value) void load();
+  }
+}
 const statusDraft = ref("");
 const filters = ref({ query: "", status: "" });
 function applyFilters() {
@@ -62,7 +99,7 @@ async function load() {
     });
     if (current !== generation) return;
     activity.value = details;
-    if (details.priceCents > 0) {
+    if (activityUsesOrders(details)) {
       data.value = { items: [], total: 0, page: 0, size: 20, hasMore: false };
       return;
     }
@@ -138,6 +175,8 @@ function maskIdNumber(idNumber: string) {
 }
 watch(currentUser, () => {
   generation++;
+  correction.value = null;
+  actionError.value = rosterNotice.value = "";
   controller?.abort();
   revealed.value.clear();
   revealTarget.value = null;
@@ -146,6 +185,8 @@ watch(currentUser, () => {
   activity.value = null;
 });
 watch(activityId, () => {
+  correction.value = null;
+  actionError.value = rosterNotice.value = "";
   if (page.value !== 0) page.value = 0;
   else void load();
 });
@@ -166,7 +207,7 @@ onUnmounted(() => {
         <h1 v-if="!scope">报名名单</h1>
         <p v-if="activity" class="muted">
           <template v-if="!scope">{{ activity.title }} · </template
-          >{{ activity.priceCents > 0 ? "名额占用 " : ""
+          >{{ orderRoster ? "名额占用 " : ""
           }}{{ activity.registeredCount }} / {{ activity.capacity }} 人
         </p>
       </div>
@@ -182,7 +223,7 @@ onUnmounted(() => {
           查看活动
         </RouterLink>
         <button
-          v-if="activity?.priceCents === 0 && currentUser?.role === 'ADMIN'"
+          v-if="activity && !orderRoster && currentUser?.role === 'ADMIN'"
           type="button"
           class="primary"
           :disabled="busy || exporting || !!error || !data.total"
@@ -193,7 +234,7 @@ onUnmounted(() => {
       </div>
     </section>
     <form
-      v-if="activity?.priceCents === 0"
+      v-if="activity && !orderRoster"
       class="list-filters"
       role="search"
       aria-label="筛选报名名单"
@@ -227,6 +268,8 @@ onUnmounted(() => {
       </button>
     </form>
     <p v-if="exportError" role="alert" class="error-box">{{ exportError }}</p>
+    <p v-if="actionError" role="alert" class="error-box">{{ actionError }}</p>
+    <p v-if="rosterNotice" role="status" class="success-box">{{ rosterNotice }}</p>
     <p v-if="data.items.length" class="privacy-note">
       报名资料仅用于活动核验与联系。请勿公开、截图或用于无关营销。
     </p>
@@ -235,15 +278,15 @@ onUnmounted(() => {
     </p>
     <UiState v-if="busy" kind="loading" compact>正在读取报名名单…</UiState>
     <div
-      v-else-if="activity && activity.priceCents > 0 && !error"
+      v-else-if="activity && orderRoster && !error"
       class="empty-state"
     >
-      <h2>收费活动名单在活动订单</h2>
+      <h2>{{ activity.priceOptions?.length ? '在活动订单查看报名名单' : '收费活动名单在活动订单' }}</h2>
       <p>前往活动订单，区分未付款与已确认的报名。</p>
       <RouterLink
         class="primary button"
         :to="{ path: '/activity-orders', query: { activityId: activity.id } }"
-        >查看此活动收费名单</RouterLink
+        >{{ activity.priceOptions?.length ? '查看此活动订单' : '查看此活动收费名单' }}</RouterLink
       >
     </div>
     <UiState v-else-if="!data.items.length && !error" compact>
@@ -274,6 +317,7 @@ onUnmounted(() => {
             <th scope="col" role="columnheader">联系方式</th>
             <th scope="col" role="columnheader">报名时间 / 北京时间</th>
             <th scope="col" role="columnheader">状态</th>
+            <th v-if="editable" scope="col" role="columnheader">操作</th>
           </tr>
         </thead>
         <tbody v-for="item in data.items" :key="item.id" role="rowgroup">
@@ -338,12 +382,20 @@ onUnmounted(() => {
                 >{{ item.status === "CONFIRMED" ? "已报名" : "已取消" }}</span
               >
             </td>
+            <td v-if="editable" role="cell" data-label="操作">
+              <template v-if="item.status === 'CONFIRMED' && item.version != null">
+                <button class="text-button" :disabled="busy || cancelling"
+                  @click="correction = { registration: item, person: participant }">更正参与人</button>
+                <button v-if="index === 0" class="text-button" :disabled="busy || cancelling"
+                  @click="cancelRegistration(item)">取消整单报名</button>
+              </template>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
     <PaginationBar
-      v-if="activity && activity.priceCents === 0"
+      v-if="activity && !orderRoster"
       :page="page"
       :page-size="data.size"
       :total="data.total"
@@ -352,6 +404,9 @@ onUnmounted(() => {
       label="名单分页"
       @change="(next) => (page = next)"
     />
+    <RosterCorrectionForm v-if="correction && activity" :activity="activity" :version="correction.registration.version"
+      :path="`/admin/activities/${encodeURIComponent(activity.id)}/registrations/${encodeURIComponent(correction.registration.id)}`"
+      :person="correction.person" @saved="closeCorrection(true)" @close="closeCorrection()" />
     <ConfirmDialog
       v-if="revealTarget"
       title="查看参加者资料？"

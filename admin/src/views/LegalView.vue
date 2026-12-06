@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DeleteRecordButton from "../components/DeleteRecordButton.vue";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { useSaveShortcut } from "../saveShortcut";
 import { displayDate } from "../forms";
@@ -339,6 +340,10 @@ useForegroundRefresh(() => {
             >
               保存草稿
             </button>
+            <DeleteRecordButton v-if="state.draft.title || state.draft.content" kind="协议草稿" label="删除草稿"
+              :name="state.draft.title" :path="`/admin/legal/${kind}/draft`" :version="state.draft.revision"
+              :description="`将清空《${state.draft.title}》的草稿。已发布版本和同意记录继续保留。`"
+              :disabled="busy || loading || dirty || conflict" @deleted="load()" @refresh="reload()" />
             <button
               v-if="conflict"
               type="button"

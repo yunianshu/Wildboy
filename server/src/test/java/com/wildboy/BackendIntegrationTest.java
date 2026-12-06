@@ -157,6 +157,184 @@ class BackendIntegrationTest {
   }
 
   @Test
+  void catalogDeletionChecksLinksVersionsAndOrderHistory() throws Exception {
+    String admin = bearer(auth.user("fixture:catalog-admin", "Admin", "ADMIN"));
+    var draft = activities.create(input(4), "fixture");
+    String path = "/api/v1/admin/activities/" + draft.id();
+    mvc.perform(delete(path).param("version","0").header("Authorization",bearer(user()))).andExpect(status().isForbidden());
+    mvc.perform(delete(path).param("version","9").header("Authorization",admin)).andExpect(status().isConflict());
+
+    db.update("UPDATE home_page_settings SET config_json=jsonb_set(config_json::jsonb,'{activities,featuredActivityIds}',jsonb_build_array(?::text))::text WHERE id=1", draft.id());
+    mvc.perform(delete(path).param("version","0").header("Authorization",admin))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECORD_IN_USE"));
+    db.update("UPDATE home_page_settings SET config_json=jsonb_set(config_json::jsonb,'{activities,featuredActivityIds}','[]')::text WHERE id=1");
+    db.update("INSERT INTO rich_content(entity_type,entity_id) VALUES ('activity',?)", draft.id());
+    mvc.perform(delete(path).param("version","0").header("Authorization",admin)).andExpect(status().isNoContent());
+    mvc.perform(get(path).header("Authorization",admin)).andExpect(status().isNotFound());
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM rich_content WHERE entity_id=?",Integer.class,draft.id())).isZero();
+
+    var category = json.readTree(mvc.perform(post("/api/v1/admin/shop/categories").header("Authorization",admin)
+        .contentType("application/json").content("{\"name\":\"删除测试\",\"sortOrder\":3}")).andReturn().getResponse().getContentAsByteArray());
+    var gear = shop.createProduct(new ShopModels.ProductInput("测试装备","测试装备说明","/assets/equipment.jpg",
+        category.get("id").asText(),100,100,3,ShopModels.ProductStatus.OFF_SHELF,null), "fixture");
+    String categoryPath = "/api/v1/admin/shop/categories/" + gear.categoryId();
+    mvc.perform(delete(categoryPath).param("version","0").header("Authorization",admin)).andExpect(status().isConflict());
+    mvc.perform(delete("/api/v1/admin/shop/products/"+gear.id()).param("version","0").header("Authorization",admin))
+        .andExpect(status().isNoContent());
+    mvc.perform(delete(categoryPath).param("version","0").header("Authorization",admin)).andExpect(status().isNoContent());
+
+    var product = product(100, 3);
+    var order = shop.createOrder(user().id(), orderInput(product.id(), 1));
+    mvc.perform(post("/api/v1/admin/orders/"+order.id()+"/cancel").header("Authorization",admin)
+        .contentType("application/json").content("{\"version\":"+order.version()+"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+    assertThat(shop.product(product.id(),true).stock()).isEqualTo(3);
+    db.update("UPDATE product SET status='OFF_SHELF' WHERE id=?",product.id());
+    mvc.perform(delete("/api/v1/admin/shop/products/"+product.id()).header("Authorization",admin)
+            .param("version",Long.toString(shop.product(product.id(),true).version())))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECORD_IN_USE"));
+    assertThat(shop.order(order.id(), null, true).items()).hasSize(1);
+  }
+
+  @Test
+  void draftAndRegistrationMaintenancePreservePublishedHistoryAndIdentity() throws Exception {
+    String admin = bearer(auth.user("fixture:roster-admin", "Admin", "ADMIN"));
+    var activity = publish(3);
+    var owner = user();
+    var registration = activities.register(activity.id(), owner.id(), registrationInput("张小山","13800000000")).registration();
+    var participant = registration.participants().getFirst();
+    String path = "/api/v1/admin/activities/"+activity.id()+"/registrations/"+registration.id();
+    String storedIdentity = db.queryForObject("SELECT id_number FROM registration_participant WHERE id=?",String.class,participant.id());
+    mvc.perform(put(path+"/participants/"+participant.id()).header("Authorization",admin)
+        .contentType("application/json").content("{\"version\":0,\"participantName\":\"张晓山\"}")).andExpect(status().isNoContent());
+    assertThat(db.queryForObject("SELECT id_number FROM registration_participant WHERE id=?",String.class,participant.id())).isEqualTo(storedIdentity);
+    assertThat(activities.own(activity.id(),owner.id()).participants().getFirst().participantName()).isEqualTo("张晓山");
+    mvc.perform(post(path+"/cancel").header("Authorization",admin).contentType("application/json")
+        .content("{\"version\":0}")).andExpect(status().isConflict());
+    mvc.perform(post(path+"/cancel").header("Authorization",admin).contentType("application/json")
+        .content("{\"version\":1}")).andExpect(status().isNoContent());
+    assertThat(activities.get(activity.id(),true).registeredCount()).isZero();
+    assertThat(db.queryForObject("SELECT status FROM registration WHERE id=?",String.class,registration.id())).isEqualTo("CANCELLED");
+    var cancelled = activities.cancel(activity.id(), activities.get(activity.id(),true).version(), "fixture");
+    mvc.perform(delete("/api/v1/admin/activities/"+activity.id()).header("Authorization",admin)
+        .param("version",Long.toString(cancelled.version()))).andExpect(status().isConflict());
+
+    var state = legal.admin(LegalModels.Kind.TERMS);
+    mvc.perform(delete("/api/v1/admin/legal/TERMS/draft").header("Authorization",admin)
+        .param("version",Long.toString(state.draft().revision()))).andExpect(status().isNoContent());
+    assertThat(legal.admin(LegalModels.Kind.TERMS).draft().content()).isEmpty();
+    assertThat(legal.current().terms()).isEqualTo(state.published());
+    assertThat(legal.consentState(owner.id()).requiresConsent()).isFalse();
+  }
+
+  @Test
+  void categoriesTiersAndArticlesCanBeRemovedWithoutDanglingChildren() throws Exception {
+    String admin = bearer(auth.user("fixture:collection-admin", "Admin", "ADMIN"));
+    String root = "/api/v1/admin/";
+    String id = UUID.randomUUID().toString();
+    db.update("INSERT INTO activity_category(id,name,sort_order) VALUES(?,'测试分类',9)",id);
+    mvc.perform(delete(root+"activity-categories/"+id).header("Authorization",admin).param("version","0"))
+        .andExpect(status().isNoContent());
+    mvc.perform(delete(root+"activity-categories/WEEKLY").header("Authorization",admin).param("version","0"))
+        .andExpect(status().isConflict());
+    db.update("INSERT INTO membership_tier(id,name) VALUES(?,'测试等级')",id);
+    db.update("INSERT INTO membership_pricing_rule(tier_id,scope,pricing_mode,pricing_value) VALUES(?,'SHOP','DISCOUNT',9000)",id);
+    var member = user();
+    db.update("UPDATE app_user SET customer_type='MEMBER',membership_tier_id=? WHERE id=?",id,member.id());
+    mvc.perform(delete(root+"membership/tiers/"+id).header("Authorization",admin).param("version","0"))
+        .andExpect(status().isConflict());
+    db.update("UPDATE app_user SET customer_type='GUEST',membership_tier_id=NULL WHERE id=?",member.id());
+    mvc.perform(delete(root+"membership/tiers/"+id).header("Authorization",admin).param("version","0"))
+        .andExpect(status().isNoContent());
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM membership_pricing_rule WHERE tier_id=?",Integer.class,id)).isZero();
+    db.update("INSERT INTO article(id,title) VALUES(?,'待删草稿')",id);
+    mvc.perform(delete(root+"articles/"+id).header("Authorization",admin).param("version","0"))
+        .andExpect(status().isNoContent());
+    mvc.perform(get(root+"articles/"+id).header("Authorization",admin)).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void adminCanCorrectOnlyVerifiedLoginProfilesAndCannotCreateOrDeleteAccounts() throws Exception {
+    var operator = auth.user("fixture:user-admin", "Admin", "ADMIN");
+    String admin = bearer(operator);
+    var login = auth.finishWechat("verified-profile-fixture", 1L, 1L);
+    String owner = "Bearer " + login.token();
+    String id = login.user().id();
+    String root = "/api/v1/admin/users";
+    String path = root + "/" + id;
+    mvc.perform(put("/api/v1/me/profile").header("Authorization", owner).contentType("application/json")
+        .content(json.writeValueAsBytes(new UserModels.ProfileInput("张小山","13800000000",1L,1L))))
+        .andExpect(status().isOk());
+    var initial = mvc.perform(get(path).header("Authorization",admin)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.user.wechatVerified").value(true)).andReturn();
+    long version = json.readTree(initial.getResponse().getContentAsByteArray()).at("/user/profileVersion").longValue();
+    String changes = json.writeValueAsString(Map.of("nickname","新的昵称","phone","13900000001","version",version));
+    mvc.perform(put(path).header("Authorization",owner).contentType("application/json").content(changes))
+        .andExpect(status().isForbidden());
+    mvc.perform(put(path).header("Authorization",admin).contentType("application/json").content(changes))
+        .andExpect(status().isNoContent());
+    mvc.perform(get(path).header("Authorization",admin)).andExpect(jsonPath("$.user.phone").value("139****0001"))
+        .andExpect(jsonPath("$.user.realName").value("张**")).andExpect(jsonPath("$.user.profileVersion").value(version+1));
+    mvc.perform(put(path).header("Authorization",admin).contentType("application/json").content(changes))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
+    var saved = auth.byId(id);
+    assertThat(saved.realName()).isEqualTo("张小山");
+    assertThat(saved.nickname()).isEqualTo("新的昵称");
+    assertThat(saved.phone()).isEqualTo("13900000001");
+    assertThat(db.queryForObject("SELECT actor_id FROM audit_event WHERE entity_id=? AND action='ADMIN_USER_EDIT'",String.class,id))
+        .isEqualTo(operator.id());
+
+    var unverified = auth.user("wechat:unverified-fixture","旧用户","USER");
+    for (String protectedId : List.of(unverified.id(), operator.id()))
+      mvc.perform(put(root + "/" + protectedId).header("Authorization",admin).contentType("application/json").content(changes))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACCOUNT_PROTECTED"));
+    mvc.perform(post(root).header("Authorization",admin).contentType("application/json").content(changes))
+        .andExpect(status().isMethodNotAllowed()).andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+    mvc.perform(delete(path).header("Authorization",admin)).andExpect(status().isMethodNotAllowed());
+  }
+
+  @Test
+  void selfServiceGroupCanBeCorrectedAndCancelledWithBothParticipantsRetained() throws Exception {
+    var operator = auth.user("fixture:roster-operator","Admin","ADMIN");
+    String admin = bearer(operator);
+    var login = auth.finishWechat("group-owner-fixture",1L,1L);
+    String owner = "Bearer " + login.token();
+    mvc.perform(put("/api/v1/me/profile").header("Authorization",owner).contentType("application/json")
+        .content(json.writeValueAsBytes(new UserModels.ProfileInput("报名用户","13800000000",1L,1L))))
+        .andExpect(status().isOk());
+    var activity = publish(2);
+    String resource = "/activities/"+activity.id()+"/registrations";
+    String adminList = "/api/v1/admin"+resource;
+    var participants = List.of(new ParticipantInput("参与甲","11010519491231002X","13800000000"),
+        new ParticipantInput("参与乙","110105194912310038","13800000001"));
+    byte[] body = json.writeValueAsBytes(new RegistrationInput(participants,1L,1L));
+    mvc.perform(post(adminList).header("Authorization",admin).contentType("application/json").content(body))
+        .andExpect(status().isMethodNotAllowed());
+    mvc.perform(post("/api/v1"+resource).header("Authorization",owner).contentType("application/json").content(body))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.participants.length()").value(2));
+    var group = activities.own(activity.id(),login.user().id());
+    String groupPath = adminList+"/"+group.id();
+    String correctionPath = groupPath+"/participants/"+group.participants().get(1).id();
+    String correction = json.writeValueAsString(Map.of("participantName","参与丙","version",group.version()));
+    mvc.perform(put(correctionPath).header("Authorization",owner).contentType("application/json").content(correction))
+        .andExpect(status().isForbidden());
+    mvc.perform(put(correctionPath).header("Authorization",admin).contentType("application/json").content(correction))
+        .andExpect(status().isNoContent());
+    byte[] latestVersion = json.writeValueAsBytes(new VersionInput(group.version()+1));
+    mvc.perform(post(groupPath+"/cancel").header("Authorization",admin).contentType("application/json").content(latestVersion))
+        .andExpect(status().isNoContent());
+    mvc.perform(post(groupPath+"/cancel").header("Authorization",admin).contentType("application/json").content(latestVersion))
+        .andExpect(status().isConflict());
+    assertThat(activities.get(activity.id(),true).registeredCount()).isZero();
+    mvc.perform(get(adminList).header("Authorization",admin).param("status","CANCELLED"))
+        .andExpect(jsonPath("$.items[0].id").value(group.id()))
+        .andExpect(jsonPath("$.items[0].participants[0].participantName").value("参与甲"))
+        .andExpect(jsonPath("$.items[0].participants[1].participantName").value("参与丙"));
+    assertThat(db.queryForObject("SELECT actor_id FROM audit_event WHERE entity_id=? AND action='ADMIN_UNREGISTER'",
+        String.class,group.id())).isEqualTo(operator.id());
+  }
+
+  @Test
   void identitiesAreEncryptedMaskedAndExplicitlyAudited() throws Exception {
     Activity a = publish(3);
     User owner = user();
@@ -264,7 +442,9 @@ class BackendIntegrationTest {
     mvc.perform(
             post(path).header("Authorization", token).contentType("application/json").content(body))
         .andExpect(status().isCreated());
-    assertThat(db.queryForObject("SELECT COUNT(*) FROM registration", Integer.class)).isEqualTo(1);
+    mvc.perform(get("/api/v1/me/registrations").header("Authorization",token).param("status","CANCELLED"))
+        .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].participants[0].participantName").value("QA private"));
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM registration WHERE status='CONFIRMED'", Integer.class)).isOne();
   }
 
   @Test

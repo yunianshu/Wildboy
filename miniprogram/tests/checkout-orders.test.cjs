@@ -307,7 +307,7 @@ test("orders new status filter wins over slower old page response", async () => 
     return new Promise((resolve) => (release = resolve));
   };
   const first = p.load();
-  p.select({ currentTarget: { dataset: { code: "PAID" } } });
+  p.select({ detail: { code: "PAID" } });
   await flush();
   release({ items: [{ ...baseOrder, id: "stale" }], page: 0, hasMore: false });
   await first;

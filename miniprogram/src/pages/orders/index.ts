@@ -83,8 +83,8 @@ Page({
   onReachBottom() {
     void this.load(false);
   },
-  select(event: WechatMiniprogram.TouchEvent) {
-    const selected = event.currentTarget.dataset.code || "";
+  select(event: WechatMiniprogram.CustomEvent<{ code: string }>) {
+    const selected = event.detail.code;
     if (
       !this.data.filters.some((item) => item.code === selected) ||
       selected === this.data.selected ||

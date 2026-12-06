@@ -31,6 +31,11 @@ Page({
     page: 0,
     hasMore: true,
     status: "",
+    filters: [
+      { code: "", name: "全部" },
+      { code: "CONFIRMED", name: "已报名" },
+      { code: "CANCELLED", name: "已取消" },
+    ],
     total: 0,
   },
   onShow() {
@@ -61,13 +66,9 @@ Page({
   signIn() {
     wx.navigateTo({ url: "/pages/login/index" });
   },
-  select(e: WechatMiniprogram.TouchEvent) {
-    const status = e.currentTarget.dataset.status;
-    if (
-      !["", "CONFIRMED", "CANCELLED"].includes(status) ||
-      status === this.data.status
-    )
-      return;
+  select(e: WechatMiniprogram.CustomEvent<{ code: string }>) {
+    const status = e.detail.code;
+    if (status === this.data.status || !this.data.filters.some(item => item.code === status)) return;
     this.setData({ status });
     void this.load(true);
   },

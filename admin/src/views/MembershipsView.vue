@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DeleteRecordButton from "../components/DeleteRecordButton.vue";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { readListSearch, rememberListSearch } from "../listSearchContext";
 import PaginationBar from "../components/PaginationBar.vue";
@@ -562,6 +563,9 @@ useForegroundRefresh(() => {
                 >
                   编辑等级
                 </button>
+                <DeleteRecordButton kind="会员等级" :name="t.name"
+                  :path="'/admin/membership/tiers/' + encodeURIComponent(t.id)" :version="t.version"
+                  :disabled="busy || loading" @deleted="load(page)" @refresh="load(page)" />
               </td>
             </tr>
           </tbody>

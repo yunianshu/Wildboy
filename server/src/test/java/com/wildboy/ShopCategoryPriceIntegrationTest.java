@@ -104,7 +104,11 @@ class ShopCategoryPriceIntegrationTest {
     mvc.perform(put("/api/v1/admin/shop/categories/missing").header("Authorization",adminToken).contentType("application/json")
         .content("{\"name\":\"Missing\",\"sortOrder\":1,\"version\":0}"))
         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("CATEGORY_NOT_FOUND"));
-    mvc.perform(delete("/api/v1/admin/shop/categories/"+made.id()).header("Authorization",adminToken)).andExpect(status().isMethodNotAllowed());
+    String path = "/api/v1/admin/shop/categories/"+made.id();
+    mvc.perform(delete(path).header("Authorization",adminToken)).andExpect(status().isBadRequest());
+    mvc.perform(delete(path).param("version","1").header("Authorization",ownerToken)).andExpect(status().isForbidden());
+    mvc.perform(delete(path).param("version","0").header("Authorization",adminToken)).andExpect(status().isConflict());
+    mvc.perform(delete(path).param("version","1").header("Authorization",adminToken)).andExpect(status().isNoContent());
   }
 
   @Test void categoryValidationRejectsBlankControlCharactersOutOfRangeAndDecimalOrdering() throws Exception {

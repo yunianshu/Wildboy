@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DeleteRecordButton from "../components/DeleteRecordButton.vue";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { askConfirm } from "../confirm";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
@@ -330,6 +331,9 @@ useForegroundRefresh(() => {
               >
                 编辑分类
               </button>
+              <DeleteRecordButton v-if="category.id !== 'uncategorized'" kind="商品分类" :name="category.name"
+                :path="'/admin/shop/categories/' + encodeURIComponent(category.id)" :version="category.version"
+                :disabled="loading || busy" @deleted="load()" @refresh="load()" />
             </td>
           </tr>
         </tbody>

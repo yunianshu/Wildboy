@@ -16,6 +16,11 @@ public class RefundController {
   RefundModels.Refund request(@PathVariable String id,@AuthenticationPrincipal Models.User user,@Valid @RequestBody RefundModels.RequestInput in){return refunds.request(id,user.id(),in.reason());}
   @GetMapping("/orders/{id}/refund")
   Object own(@PathVariable String id,@AuthenticationPrincipal Models.User user){var result=refunds.own(id,user.id());return result==null?com.fasterxml.jackson.databind.node.NullNode.getInstance():result;}
+  @PostMapping("/admin/orders/{id}/refund")
+  RefundModels.Refund adminRequest(@PathVariable String id, @AuthenticationPrincipal Models.User actor,
+      @Valid @RequestBody RefundModels.AdminRequestInput input) {
+    return refunds.adminRequest(id, input.version(), input.reason(), actor.id());
+  }
   @GetMapping("/me/refunds")
   Models.Page<RefundModels.Refund> mine(@AuthenticationPrincipal Models.User user,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return refunds.list(user.id(),page,size);}
   @GetMapping("/admin/refunds")

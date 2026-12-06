@@ -4,6 +4,7 @@ import static com.wildboy.LegalModels.*;
 
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,6 +38,12 @@ public class LegalController {
       @Valid @RequestBody DraftInput in,
       @AuthenticationPrincipal Models.User user) {
     return legal.save(kind, in, user.id());
+  }
+
+  @DeleteMapping("/admin/legal/{kind}/draft")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void deleteDraft(@PathVariable Kind kind, @RequestParam long version, @AuthenticationPrincipal Models.User user) {
+    legal.clearDraft(kind, version, user.id());
   }
 
   @PostMapping("/admin/legal/{kind}/publish")

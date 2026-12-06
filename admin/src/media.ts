@@ -34,6 +34,7 @@ export const mediaFilterTabs: {
 }[] = [{ value: "ALL", label: "全部" }, ...mediaCategoryOptions];
 
 export interface MediaAsset {
+  video?: boolean;
   id: string;
   filename: string;
   url: string;
@@ -67,12 +68,14 @@ export interface MediaReferenceCheck {
 }
 
 export function listAdminMedia(params: {
+  includeVideos?: boolean;
   category?: MediaCategoryFilter;
   q?: string;
   page?: number;
   size?: number;
 } = {}) {
   const search = new URLSearchParams();
+  if (params.includeVideos) search.set("includeVideos", "true");
   if (params.category && params.category !== "ALL") {
     search.set("category", params.category);
   }

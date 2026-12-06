@@ -32,11 +32,9 @@ button.section-tab::after {
   border: 0;
 }
 .section-tab-list-fill {
-  display: flex;
-  width: 100%;
-}
-.section-tab-list-fill button.section-tab {
-  flex: 1 1 0;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(max-content, 1fr);
 }
 /* The selected tab and the panel's top edge share one green surface. */
 .section-tab-list button.section-tab-pressed {

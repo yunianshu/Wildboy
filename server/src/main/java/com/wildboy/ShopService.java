@@ -637,8 +637,21 @@ public class ShopService {
   }
 
   public Order cancelOrder(String id, String userId) {
+    return cancelOrder(id, userId, null, userId);
+  }
+
+  public Order adminCancelOrder(String id, long version, String actor) {
+    return cancelOrder(id, null, version, actor);
+  }
+
+  private Order cancelOrder(String id, String userId, Long version, String actor) {
     // 独立事务提交缺席探测记录；支付结果待核对时保留库存并提示稍后再试。
-    Order order = transactions.execute(status -> closePending(lockOrder(id, userId, false), userId, "ORDER_CANCEL"));
+    Order order = transactions.execute(status -> {
+      Order current = lockOrder(id, userId, userId == null);
+      if (version != null && current.version() != version)
+        throw ApiException.conflict("STALE_VERSION", "订单已变化，请刷新后核对");
+      return closePending(current, actor, userId == null ? "ADMIN_ORDER_CANCEL" : "ORDER_CANCEL");
+    });
     if (order.status().equals("PENDING_PAYMENT"))
       throw ApiException.conflict("PAYMENT_UNCERTAIN", "支付结果待核对，库存保留，请稍后重试");
     return order;

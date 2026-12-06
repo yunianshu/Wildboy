@@ -48,13 +48,16 @@ public class ActivityCopyService {
     if(!deadline.isAfter(OffsetDateTime.now()))throw new ApiException(400,"INVALID_DATES","新活动的报名截止时间已过，请调整开始时间");
     return new ActivityInput(a.title(),a.category(),a.coverUrl(),a.galleryUrls(),a.summary(),a.description(),a.location(),a.meetingPoint(),start,start.plusSeconds(duration),deadline,a.capacity(),a.priceCents(),null,a.identityRequired(),a.boardingPoints(),a.navigationPoints(),a.precautions(),a.categoryId(),a.routeDetails(),a.recommendedGearUrls());
   }
-  private Activity createDraft(ActivityInput input,String actor) {
+  private Activity createDraft(ActivityInput input, Activity source, String actor) {
     // Copy the server-owned source price without
     // relaxing the public creation DTO or publishing a copied activity automatically.
     if(input.priceCents()<0 || input.priceCents()>100000000)throw new ApiException(400,"INVALID_PRICE","来源活动价格超出范围");
     var draft=activities.insertDraft(input,actor);
-    if(input.priceCents()==0)return draft;
-    db.update("UPDATE activity SET price_cents=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",input.priceCents(),draft.id());
+    if (!source.usesActivityOrders()) return draft;
+    var options = source.priceOptions().stream()
+        .map(option -> new ActivityPriceOption(UUID.randomUUID().toString(), option.name(), option.priceCents())).toList();
+    db.update("UPDATE activity SET price_cents=?,price_options=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        input.priceCents(), activities.priceOptionsJson(options), draft.id());
     return activities.get(draft.id(),true);
   }
   private void copyEarlyBird(Activity source, String target) {
@@ -70,8 +73,16 @@ public class ActivityCopyService {
     // rounds nanoseconds when persisting timestamps, while shifted() truncates them.
     var start=input.startAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     var old=db.queryForList("SELECT source_id,start_at,activity_id FROM activity_copy_request WHERE actor_id=? AND request_id=?",actor,input.requestId());
-    if(!old.isEmpty()) { var row=old.getFirst();var at=((java.sql.Timestamp)row.get("start_at")).toInstant();if(!sourceId.equals(row.get("source_id"))||!start.toInstant().equals(at))throw ApiException.conflict("REQUEST_CONFLICT","请求号已用于其他复制操作");return activities.get((String)row.get("activity_id"),true); }
-    Activity source=activities.get(sourceId,true);activities.checkVersion(source,input.version());var a=createDraft(shifted(snapshot(source),start),actor);
+    if (!old.isEmpty()) {
+      var row = old.getFirst();
+      var at = ((java.sql.Timestamp) row.get("start_at")).toInstant();
+      if (!sourceId.equals(row.get("source_id")) || !start.toInstant().equals(at))
+        throw ApiException.conflict("REQUEST_CONFLICT", "请求号已用于其他复制操作");
+      if (row.get("activity_id") == null)
+        throw ApiException.conflict("COPY_DELETED", "上次复制的活动已删除，请重新发起复制");
+      return activities.get((String) row.get("activity_id"), true);
+    }
+    Activity source=activities.lock(sourceId);activities.checkVersion(source,input.version());var a=createDraft(shifted(snapshot(source),start),source,actor);
     copyEarlyBird(source,a.id());
     a=activities.get(a.id(),true);
     db.update("INSERT INTO activity_copy_request(actor_id,request_id,source_id,start_at,activity_id) VALUES (?,?,?,?,?)",actor,input.requestId(),sourceId,start,a.id());copyRich(a.id(),rich(source.id()));activities.audit(actor,a.id(),"ACTIVITY_COPY");

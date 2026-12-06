@@ -18,6 +18,58 @@ test('early-bird quotes expose allocated slots, combined savings and invalid sna
   assert.equal(activityOrders.validActivityQuote({...early,quote:{...early.quote,earlyBird:null}},2),false);
 });
 test('paid registration submits immutable quoted amount separately and does not claim free signup success',async()=>{const p=signup();await p.submit();const sent=calls.find(c=>c.p==='/activities/a-1/orders');assert.equal(sent.d.expectedTotalCents,800);assert.equal(sent.d.registration.participants.length,1);assert.equal(sent.d.registration.termsVersion,2);assert.match(sent.d.requestKey,/^[0-9a-f-]{36}$/);assert.equal(calls.some(c=>c.p.endsWith('/registrations')),false);assert.equal(p.data.success,false);assert.deepEqual(nav,['/pages/activity-orders/index?id=ao-1']);assert.equal(payments,0);});
+test('signup quotes and submits the price option selected for each participant', async () => {
+  const p = signup();
+  const options = [
+    { id: 'volunteer', name: '志愿者', priceCents: 0 },
+    { id: 'light', name: '轻装', priceCents: 20000 },
+    { id: 'heavy', name: '重装', priceCents: 30000 },
+  ];
+  p.data.activity = { ...p.data.activity, priceCents: 0, priceOptions: options };
+  p.data.priceOptionChoices = ['请选择报名档位', '志愿者 · 免费', '轻装 · ¥200.00', '重装 · ¥300.00'];
+  await p.refreshQuote();
+  assert.equal(p.data.quote, null);
+  assert.deepEqual(calls, []);
+
+  const optionQuote = (selected) => {
+    const lines = selected.map(({ id, name, priceCents }) => ({
+      priceOptionId: id, priceOptionName: name, unitPriceCents: priceCents, chargedUnitPriceCents: priceCents, quantity: 1,
+    }));
+    const total = selected.reduce((amount, option) => amount + option.priceCents, 0);
+    return { participants: selected.length, totalCents: total, originalTotalCents: total, currency: 'CNY',
+      quoteToken: 'a'.repeat(64), quote: { lines, policyVersion: 'configured' } };
+  };
+  const olderQuote = deferred();
+  const mixed = optionQuote([options[1], options[2]]);
+  respond = async (url, method, body) => {
+    if (url.endsWith('/quote')) {
+      assert.equal(method, 'POST');
+      if (body.priceOptionIds.length === 1) return olderQuote.promise;
+      assert.deepEqual(body.priceOptionIds, ['light', 'heavy']);
+      return mixed;
+    }
+    if (url.includes('/by-request/')) throw new api.ApiError('missing', 404, 'NOT_FOUND');
+    return order;
+  };
+  const choice = (value, index) => ({ detail: { value }, currentTarget: { dataset: { index } } });
+  p.choosePriceOption(choice('2', 0));
+  p.addParticipant();
+  p.data.participantDraft = { participantName: '同行者', phone: '13900000000', idNumber: '' };
+  p.choosePriceOption(choice('3'));
+  p.confirmParticipant();
+  await new Promise(setImmediate);
+  olderQuote.resolve(optionQuote([options[1]]));
+  await new Promise(setImmediate);
+  assert.equal(p.data.quote.totalCents, 50000);
+  assert.match(p.data.quoteLines[1].label, /重装.*300\.00/);
+  assert.equal(activityOrders.validActivityQuote(mixed, 2, ['volunteer', 'heavy']), false);
+
+  await p.submit();
+  const payload = calls.find(({ p }) => p.endsWith('/orders')).d;
+  assert.deepEqual(payload.registration.participants.map(({ priceOptionId }) => priceOptionId), ['light', 'heavy']);
+  assert.equal(payload.expectedQuoteToken, mixed.quoteToken);
+  assert.equal(payload.expectedTotalCents, 50000);
+});
 test('paid registration rejects absent or cross-account quote without writing free registrations',async()=>{const p=signup();p.data.quote=null;await p.submit();assert.equal(calls.length,0);p.data.quote=quote;p.data.quoteSession=0;await p.submit();assert.equal(calls.length,0);});
 test('activity price changes refresh quote and require explicit resubmission',async()=>{const p=signup();respond=async(p)=>{if(p.includes('/by-request/'))throw new api.ApiError('missing',404,'NOT_FOUND');if(p.endsWith('/orders'))throw new api.ApiError('changed',409,'ACTIVITY_PRICE_CHANGED');return {...quote,totalCents:700,quote:{...quote.quote,lines:[{...quote.quote.lines[0],chargedUnitPriceCents:700}]}};};await p.submit();assert.equal(p.data.quote.totalCents,700);assert.match(p.data.fieldError,/重新提交/);assert.equal(calls.filter(x=>x.m==='POST').length,1);assert.equal(nav.length,0);});
 test('lost activity create response recovers original key before resending, never duplicate payment',async()=>{const p=signup();let first,created=false;respond=async(path,m,d)=>{if(path.includes('/by-request/')){if(created)return order;throw new api.ApiError('missing',404,'NOT_FOUND');}if(path.endsWith('/orders')){first=d.requestKey;created=true;throw new Error('lost response');}};await p.submit();await p.submit();assert.equal(calls.filter(x=>x.p==='/activities/a-1/orders').length,1);assert.ok(calls.some(x=>x.p===`/activity-orders/by-request/${first}`));assert.equal(nav.length,1);assert.equal(payments,0);});
@@ -89,6 +141,33 @@ test('a late access failure from the prior account cannot clear newly loaded ord
   await pending;
   assert.deepEqual(p.data.items.map(item => item.id), ["new-order"]);
   assert.equal(p.data.loggedIn, true);
+});
+
+test('switching status keeps the activity-order tab strip mounted; reselecting only clears a deep link', async () => {
+  const p = page("activity-orders");
+  await p.load();
+  const signedInUpdates = [];
+  p.setData = function(update) {
+    if ("loggedIn" in update) signedInUpdates.push(update.loggedIn);
+    Object.assign(this.data, update);
+  };
+  respond = async () => ({ items: [], page: 0, hasMore: false });
+  const choosePaid = () => p.filterStatus({ detail: { code: "PAID" } });
+  choosePaid();
+  await new Promise(setImmediate);
+  assert.equal(p.data.status, "PAID");
+  assert.ok(calls.at(-1).p.endsWith("&status=PAID"));
+  assert.ok(signedInUpdates.length && signedInUpdates.every(Boolean));
+  const count = calls.length;
+  choosePaid();
+  assert.equal(calls.length, count);
+  p.data.selectedId = "opened-from-link";
+  choosePaid();
+  await new Promise(setImmediate);
+  assert.equal(p.data.selectedId, "");
+  assert.equal(calls.length, count + 1);
+  p.onHide();
+  assert.equal(p.data.loggedIn, false);
 });
 test('a paid activity loads own scoped active order and navigates there even when sold out', async () => {
   const p = page("detail");

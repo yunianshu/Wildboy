@@ -22,3 +22,52 @@ export function centeredFilterScroll(
   const clamp = (value: number) => Math.max(0, Math.min(maximum, value));
   return { target: clamp(desired), visualCurrent: clamp(visualCurrent) };
 }
+
+type ScrollHost = WechatMiniprogram.Page.TrivialInstance | WechatMiniprogram.Component.TrivialInstance;
+type TabStrip<Offset extends string> = { viewport: string; track: string; offset: Offset; vertical?: boolean };
+type NativeRect = HorizontalRect & { top: number; height: number };
+const pending = new WeakMap<ScrollHost, object>();
+
+export function cancelTabScroll(host: ScrollHost) {
+  pending.delete(host);
+}
+
+/** Measure the rendered selection. A new tap, drag or page exit supersedes this request. */
+export function centerSelectedTab<Offset extends string>(
+  host: ScrollHost & { data: Record<Offset, number> }, strip: TabStrip<Offset>, itemSelector: string,
+) {
+  if (typeof wx.createSelectorQuery !== "function") return;
+  const request = {};
+  pending.set(host, request);
+  const current = () => pending.get(host) === request;
+  const axisRect = (rect?: NativeRect | null) =>
+    rect && strip.vertical ? { left: rect.top, width: rect.height } : rect;
+
+  function measure() {
+    if (!current()) return;
+    try {
+      const query = wx.createSelectorQuery().in(host);
+      query.select(strip.viewport).boundingClientRect();
+      query.select(itemSelector).boundingClientRect();
+      query.select(strip.track).boundingClientRect();
+      query.exec(rects => {
+        if (!current() || !Array.isArray(rects)) return;
+        const position = centeredFilterScroll(axisRect(rects[0]), axisRect(rects[1]), axisRect(rects[2]));
+        if (!position) return;
+        const { target, visualCurrent } = position;
+        const sameCommand = Math.abs(host.data[strip.offset] - target) <= 0.5;
+        if (!sameCommand) {
+          host.setData({ [strip.offset]: target });
+        } else if (Math.abs(visualCurrent - target) > 0.5) {
+          // After a manual drag the binding still holds the old target. Flush the
+          // actual position before sending it again, or the renderer coalesces it.
+          host.setData({ [strip.offset]: visualCurrent }, () => {
+            if (current()) host.setData({ [strip.offset]: target });
+          });
+        }
+      });
+    } catch (_) { /* A missing native view must not interrupt selection. */ }
+  }
+  if (typeof wx.nextTick === "function") wx.nextTick(measure);
+  else measure();
+}

@@ -1,4 +1,4 @@
-import { Activity, Category, EarlyBirdOffer, ParticipantInput } from "./models";
+import { Activity, ActivityPriceOption, Category, EarlyBirdOffer, ParticipantInput } from "./models";
 export function earlyBirdLabel(offer?: EarlyBirdOffer | null) {
   if (!offer) return "";
   const benefit = offer.pricingMode === "DISCOUNT"
@@ -72,7 +72,7 @@ export function registrationState(
   if (!Number.isSafeInteger(a.priceCents) || a.priceCents < 0) return { enabled: false, label: "价格待核对" };
   if (a.registeredCount >= a.capacity)
     return { enabled: false, label: "名额已满" };
-  return { enabled: true, label: a.priceCents > 0 ? "报名并确认费用" : "免费报名" };
+  return { enabled: true, label: a.priceOptions?.length ? "选择报名档位" : a.priceCents > 0 ? "报名并确认费用" : "免费报名" };
 }
 export function validIdNumber(value: string): boolean {
   const id = value.trim().toUpperCase();
@@ -105,6 +105,7 @@ export function validateParticipants(
   consent: boolean,
   identityRequired = true,
   boardingPoints: string[] = [],
+  priceOptions: Pick<ActivityPriceOption, "id">[] = [],
 ): string {
   if (!participants.length) return "请至少添加一位参与人";
   const idNumbers = new Set<string>();
@@ -124,6 +125,8 @@ export function validateParticipants(
       return `请填写${label}的有效中国大陆手机号`;
     if (boardingPoints.length && !boardingPoints.includes(participant.boardingPoint ?? ""))
       return `请选择${label}的上车地点`;
+    if (priceOptions.length && !priceOptions.some((option) => option.id === participant.priceOptionId))
+      return `请选择${label}的报名档位`;
   }
   if (!consent) return "请先阅读并同意报名信息使用说明";
   return "";
@@ -149,13 +152,27 @@ export function boardingChoiceLabel(a: Activity, name: string) {
   const point = a.navigationPoints?.find((p) => p.kind === "BOARDING" && p.label === name);
   return point?.boardingPointLabel?.trim() || point?.displayName?.trim() || point?.address?.trim() || name;
 }
+export function activityUsesOrders(activity?: Pick<Activity, "priceCents" | "priceOptions"> | null) {
+  return !!activity && (activity.priceCents > 0 || !!activity.priceOptions?.length);
+}
 export function activityView(a: Activity) {
   const meetingPoint = a.meetingPoint === "示例集合点"
     ? a.navigationPoints?.find((p) => p.kind === "MEETING" && p.address?.trim() && p.address.trim() !== a.meetingPoint)?.address.trim() || ""
     : a.meetingPoint;
   const price = priceText(a.priceCents);
+  const priceOptions = (a.priceOptions ?? []).map((option) => ({
+    ...option,
+    priceLabel: option.priceCents === 0 ? "免费" : `${priceText(option.priceCents)} / 人`,
+  }));
+  const highestPrice = priceOptions.length ? Math.max(...priceOptions.map((option) => option.priceCents)) : a.priceCents;
+  const priceLabel = highestPrice > a.priceCents
+    ? `${a.priceCents === 0 ? "免费" : price}–${priceText(highestPrice)} / 人`
+    : a.priceCents === 0 ? "免费参与" : price ? `${price} / 人` : "价格待确认";
   return {
     ...a,
+    priceOptions,
+    usesActivityOrders: activityUsesOrders(a),
+    hasPaidPrice: highestPrice > 0,
     meetingPoint,
     showMeeting: !!meetingPoint && !(a.boardingPoints || []).some((name) => boardingAddress(a, name).slice(0, 200) === meetingPoint),
     canCancel:
@@ -164,7 +181,7 @@ export function activityView(a: Activity) {
       Date.parse(a.startAt) > Date.now(),
     categoryName: a.categoryName || categoryName(a.category),
     dateText: dateLabel(a.startAt),
-    priceLabel: a.priceCents === 0 ? "免费参与" : price ? `${price} / 人` : "价格待确认",
+    priceLabel,
     earlyBirdLabel: earlyBirdLabel(a.earlyBird),
     earlyBirdStackLabel: a.earlyBird ? (a.earlyBird.stackMember ? "可与会员优惠叠加" : "与会员优惠取较低价") : "",
     available: Math.max(0, a.capacity - a.registeredCount),

@@ -66,7 +66,7 @@ public class NotificationService {
           SELECT r.user_id FROM registration r JOIN registration_participant p ON p.registration_id=r.id
           WHERE r.activity_id=? AND r.status='CONFIRMED' AND p.boarding_point=ANY(?)
           UNION
-          SELECT o.user_id FROM activity_order o JOIN activity_order_participant p ON p.order_id=o.id
+          SELECT o.user_id FROM activity_order o JOIN activity_order_roster p ON p.order_id=o.id
           WHERE o.activity_id=? AND o.status IN ('PAID','CONFIRMED_FREE','REFUND_PENDING') AND p.boarding_point=ANY(?)
           """, String.class, activity.id(), labels, activity.id(), labels);
       for (String user : boarding) recipients.merge(user, BOARDING_CHANGE, (a, b) -> a | b);

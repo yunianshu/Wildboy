@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import DeleteRecordButton from "../components/DeleteRecordButton.vue";
 import "../styles/catalog-split.css";
 import { useForegroundRefresh } from "../foregroundRefresh";
+import { activityPriceLabel, activityUsesOrders } from "../activityPricing";
 import { computed, inject, ref, onMounted, onUnmounted, watch } from "vue";
 import { routeLocationKey, routerKey } from "vue-router";
 import { request, errorMessage } from "../api";
@@ -212,6 +214,10 @@ function scheduleSearch() {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(applyFilters, 300);
 }
+function afterDelete() {
+  if (page.value > 0 && result.value.items.length === 1) page.value--;
+  else void load();
+}
 function selectCategory(id: string) {
   if (id === category.value) return;
   category.value = id;
@@ -367,9 +373,7 @@ useForegroundRefresh(() => {
             </td>
             <td data-label="价格" class="activity-price">
               {{
-                item.priceCents > 0
-                  ? `¥${(item.priceCents / 100).toFixed(2)}`
-                  : "免费"
+                activityPriceLabel(item)
               }}<small v-if="item.earlyBird" class="activity-early-bird">{{
                 earlyBirdLabel(item.earlyBird)
               }}</small>
@@ -378,7 +382,7 @@ useForegroundRefresh(() => {
               <span class="activity-capacity"
                 >{{ item.registeredCount }} / {{ item.capacity }} 人</span
               ><small
-                v-if="item.priceCents > 0 && item.pendingPaymentCount"
+                v-if="activityUsesOrders(item) && item.pendingPaymentCount"
                 class="activity-pending"
                 >待支付 {{ item.pendingPaymentCount }} 人</small
               >
@@ -409,7 +413,7 @@ useForegroundRefresh(() => {
               >
                 复制活动</button
               ><button
-                v-if="item.priceCents > 0"
+                v-if="activityUsesOrders(item)"
                 type="button"
                 class="table-action button-link"
                 aria-haspopup="dialog"
@@ -437,6 +441,9 @@ useForegroundRefresh(() => {
               >
                 预览
               </button>
+              <DeleteRecordButton v-if="item.status !== 'PUBLISHED'" kind="活动" :name="item.title"
+                :path="'/admin/activities/' + encodeURIComponent(item.id)" :version="item.version" :disabled="busy"
+                @deleted="afterDelete" @refresh="load(true)" />
             </td>
           </tr>
         </tbody>

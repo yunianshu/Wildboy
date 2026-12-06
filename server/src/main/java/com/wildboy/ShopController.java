@@ -111,6 +111,12 @@ public class ShopController {
     return shop.orders(null, status, page, size, query, awaitingShipment);
   }
 
+  @PostMapping("/admin/orders/{id}/cancel")
+  Order adminCancel(@PathVariable String id, @AuthenticationPrincipal Models.User user,
+      @Valid @RequestBody Models.VersionInput input) {
+    return shop.adminCancelOrder(id, input.version(), user.id());
+  }
+
   @PostMapping("/admin/orders/{id}/ship")
   Order ship(
       @PathVariable String id,

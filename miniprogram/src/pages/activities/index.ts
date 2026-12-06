@@ -13,15 +13,17 @@ import { syncTabBar } from "../../utils/tab-bar";
 import { resetTabSwipe, tabSwipeHandlers } from "../../utils/tab-swipe";
 import { enterPage } from "../../utils/page-motion";
 import { measureCapsuleHeader } from "../../utils/capsule-header";
-import { centeredFilterScroll } from "../../utils/filter-scroll";
+import { cancelTabScroll, centerSelectedTab } from "../../utils/filter-scroll";
 
 const epoch = new RequestEpoch();
 const SEARCH_DEBOUNCE_MS = 250;
 
-/** Sub-pixel slack: an already-framed category must never restart its animation. */
-const FILTER_CENTER_TOLERANCE = 0.5;
-
-type FilterRect = { top: number; height: number } | null | undefined;
+const categoryRail = {
+  viewport: "#activity-filters-viewport",
+  track: "#activity-filters-track",
+  offset: "filterScrollTop",
+  vertical: true,
+} as const;
 const shanghaiDay = (value: string) => Math.floor((Date.parse(value) + 8 * 3600000) / 86400000);
 function catalogActivity(activity: Activity) {
   const days = shanghaiDay(activity.endAt) - shanghaiDay(activity.startAt) + 1;
@@ -32,11 +34,6 @@ function catalogActivity(activity: Activity) {
     departureLabel,
     durationLabel: Number.isFinite(days) && days > 0 && Date.parse(activity.endAt) >= Date.parse(activity.startAt) ? days + "天" : "",
   };
-}
-const filterOffset = (rect: FilterRect) => rect ? { left: rect.top, width: rect.height } : rect;
-
-function withinTolerance(a: number, b: number): boolean {
-  return Math.abs(a - b) <= FILTER_CENTER_TOLERANCE;
 }
 
 Page({
@@ -59,11 +56,8 @@ Page({
     hasMore: true,
     filterScrollTop: 0,
   },
-  // Guard for the category strip: one counter invalidates pending native
-  // queries, late renderer callbacks and staged animation commits together.
   _loaded: false,
   _searchTimer: null as ReturnType<typeof setTimeout> | null,
-  filterEpoch: 0,
   categoryEpoch: 0,
   filterActive: true,
   onLoad() {
@@ -79,13 +73,9 @@ Page({
       this._loaded = false;
       wx.removeStorageSync("wildboy-category");
       const selected = this.data.categories.some(c => c.code === category) ? category : "";
-      this.filterEpoch++;
-      // Consume the stored selection before measuring so the strip frames the
-      // restored category, not the one rendered before hiding.
-      this.setData({ selected, searchInput: "", searchTitle: "" }, () => this.revealSelectedFilter());
-    } else {
-      this.revealSelectedFilter();
+      this.setData({ selected, searchInput: "", searchTitle: "" });
     }
+    this.revealSelectedFilter();
     if (!this._loaded) void this.load(true);
     void this.loadCategoryCatalog();
   },
@@ -100,8 +90,10 @@ Page({
       const first = !this.data.categoryCatalogReady;
       const selected = this.data.selected;
       const changed = JSON.stringify(catalog) !== JSON.stringify(this.data.categories.map(({ code, name }) => ({ code, name })));
-      this.setData({ categories: catalog, categoryCatalogReady: true }, changed ? () => this.revealSelectedFilter() : undefined);
-      if (first && selected) void this.load(true);
+      const removed = !!selected && !catalog.some(category => category.code === selected);
+      this.setData({ categories: catalog, categoryCatalogReady: true, selected: removed ? "" : selected });
+      if (changed) this.revealSelectedFilter();
+      if (removed || (first && selected)) void this.load(true);
     } catch (_) { /* built-in tabs stay available for older APIs or an offline request */ }
   },
   onHide() {
@@ -109,22 +101,19 @@ Page({
     resetTabSwipe(this);
     this.filterActive = false;
     this.categoryEpoch++;
-    this.filterEpoch++;
+    cancelTabScroll(this);
   },
   onUnload() {
     this.cancelSearchTimer();
     resetTabSwipe(this);
     this.filterActive = false;
     this.categoryEpoch++;
-    this.filterEpoch++;
+    cancelTabScroll(this);
     epoch.invalidate();
   },
   onResize() {
     this.setData({ headerLayout: measureCapsuleHeader("activity-search") });
-    // A rotated viewport invalidates the old geometry: re-frame the strip
-    // in place, never reload the listing. The frame only exists on the full
-    // page instance, not on bare geometry-only hosts.
-    if (typeof this.revealSelectedFilter === "function") this.revealSelectedFilter();
+    this.revealSelectedFilter();
   },
   onPullDownRefresh() {
     void this.load(true).finally(() => wx.stopPullDownRefresh());
@@ -148,56 +137,17 @@ Page({
       this.revealSelectedFilter();
       return;
     }
-    this.filterEpoch++;
-    this.setData({ selected: v, searchInput: "", searchTitle: "" }, () => this.revealSelectedFilter());
+    this.setData({ selected: v, searchInput: "", searchTitle: "" });
+    this.revealSelectedFilter();
     void this.load(true);
   },
   onFilterTouchStart() {
     resetTabSwipe(this);
-    // A native drag takes over the strip: pending queries and staged
-    // animation commits are void so the finger never fights a setData.
-    this.filterEpoch++;
+    cancelTabScroll(this);
   },
   revealSelectedFilter() {
     if (!this.filterActive) return;
-    const token = ++this.filterEpoch;
-    try {
-      // Visual-frame measurement only: the viewport, the selected item and the
-      // content track share the animated translation, so their difference is
-      // stable even while a native scroll offset still describes an old frame.
-      wx.createSelectorQuery()
-        .in(this)
-        .select("#activity-filters-viewport")
-        .boundingClientRect()
-        .select("#activity-category-" + (this.data.selected || "all"))
-        .boundingClientRect()
-        .select("#activity-filters-track")
-        .boundingClientRect()
-        .exec(results => {
-          if (!this.filterActive || token !== this.filterEpoch) return;
-          const rects = (Array.isArray(results) ? results : []) as FilterRect[];
-          this.applyMeasuredPosition(rects[0], rects[1], rects[2]);
-        });
-    } catch (e) {
-      // A native query outage must never break the page or invent a position.
-    }
-  },
-  applyMeasuredPosition(viewport: FilterRect, item: FilterRect, track: FilterRect) {
-    const position = centeredFilterScroll(filterOffset(viewport), filterOffset(item), filterOffset(track));
-    if (!position) return;
-    const { target, visualCurrent } = position;
-    if (withinTolerance(target, visualCurrent)) {
-      // The category is already framed on screen; only the recorded offset can
-      // lag behind the visual truth, so one commit syncs it without moving.
-      if (!withinTolerance(target, this.data.filterScrollTop)) {
-        this.setData({ filterScrollTop: target });
-      }
-      return;
-    }
-    // Two-stage commit: first record the measured visual frame so the bound
-    // scroll-top matches reality, then frame the current selection.
-    this.setData({ filterScrollTop: visualCurrent });
-    this.setData({ filterScrollTop: target });
+    centerSelectedTab(this, categoryRail, "#activity-category-" + (this.data.selected || "all"));
   },
   openSearch() {
     this.setData({ searchOpen: true });
@@ -224,12 +174,12 @@ Page({
     const searchTitle = searchInput.trim();
     const categoryChanged = Boolean(searchTitle && this.data.selected);
     const changed = searchTitle !== this.data.searchTitle || categoryChanged;
-    if (categoryChanged) this.filterEpoch++;
     this.setData({
       searchInput,
       searchTitle,
       ...(categoryChanged ? { selected: "" } : {}),
-    }, categoryChanged ? () => this.revealSelectedFilter() : undefined);
+    });
+    if (categoryChanged) this.revealSelectedFilter();
     if (!changed) {
       if (!debounce && this._searchTimer !== null) void this.load(true);
       return;

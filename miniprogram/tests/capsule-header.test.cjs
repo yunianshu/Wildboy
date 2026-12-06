@@ -15,6 +15,7 @@ function source(relative) {
   }).outputText;
   const requireSource = request => {
     if (request.endsWith('/capsule-header')) return source('utils/capsule-header.ts');
+    if (request.endsWith('/filter-scroll')) return source('utils/filter-scroll.ts');
     if (request.endsWith('/domain')) return { categories: [], RequestEpoch: class {} };
     return {};
   };
@@ -103,7 +104,7 @@ test('all three real load/resize hooks update only header geometry without busin
   for (const name of ['activities', 'shop', 'mine']) {
     source(`pages/${name}/index.ts`);
     const definition = pageDefinition;
-    const p = { data: structuredClone(definition.data), setData(update) { Object.assign(this.data, update); },
+    const p = { ...definition, data: structuredClone(definition.data), setData(update) { Object.assign(this.data, update); },
       load() { throw new Error('geometry must not load business data'); },
       loadAdminCapability() { throw new Error('geometry must not load login state'); } };
     definition.onLoad.call(p);
@@ -142,7 +143,7 @@ test('desktop activity search stays in the capsule row and reserves the whole to
 test('activity page recalculates the measured left edge on desktop resize without changing the mobile layout', () => {
   const { capsuleHeaderLayout } = source('utils/capsule-header.ts');
   source('pages/activities/index.ts');
-  const p = { data: {}, setData(update) { Object.assign(this.data, update); } };
+  const p = { ...pageDefinition, data: structuredClone(pageDefinition.data), setData(update) { Object.assign(this.data, update); } };
   context.wx.getDeviceInfo = () => ({ platform: 'windows' });
   info = { windowWidth: 414, windowHeight: 780, statusBarHeight: 20 };
   menu = rect(290, 26, 118, 32);

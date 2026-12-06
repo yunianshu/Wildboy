@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { parsePastedRouteSteps, routeDetailsForm, routeDetailsPayload, routeRatingFields, routeStepLimit } from "../activityRouteDetails";
 import { activityStops } from "../boarding";
+import {
+  activityPriceOptionLimit,
+  activityUsesOrders,
+  parseActivityPriceCents,
+  type PriceOptionInput,
+} from "../activityPricing";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { useSaveShortcut } from "../saveShortcut";
 import { askConfirm } from "../confirm";
@@ -30,6 +36,7 @@ import {
   statuses,
   type Activity,
   type ActivityInput,
+  type ActivityPriceOption,
   type NavigationPoint,
 } from "../types";
 import { fromShanghaiInput, toShanghaiInput, validateActivity } from "../forms";
@@ -40,6 +47,7 @@ import {
   validateEarlyBird,
 } from "../earlyBird";
 import ActivityReopenModal from "../components/ActivityReopenModal.vue";
+import ActivityPricePresets from "../components/ActivityPricePresets.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import ImageUpload from "../components/ImageUpload.vue";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
@@ -189,6 +197,34 @@ const scheduleSummary = computed(() => {
 });
 // 封面与更多图片一律通过上传获得，不再提供 /assets/ 预设选图
 const priceYuan = ref("0.00");
+type PriceOptionDraft = { key: number; id?: string; name: string; yuan: string };
+const priceOptions = ref<PriceOptionDraft[]>([]);
+let priceOptionKey = 0;
+const priceOptionsBaseline = ref("[]");
+const priceOptionsSnapshot = computed(() => JSON.stringify(priceOptions.value.map(({ id, name, yuan }) => ({ id, name, yuan }))));
+const priceOptionsDirty = computed(() => priceOptionsBaseline.value !== priceOptionsSnapshot.value);
+const pricePresetsOpen = ref(false);
+const priceOptionNames = computed(() => priceOptions.value.map((option) => option.name.trim().toLowerCase()));
+const parsedPriceOptions = computed(() => priceOptions.value.map((option) => ({
+  id: option.id,
+  name: option.name.trim(),
+  priceCents: parseActivityPriceCents(option.yuan),
+})));
+const priceOptionError = computed(() => {
+  if (parsedPriceOptions.value.some((option) => !option.name || option.priceCents === null))
+    return "请填写每个档位的名称和每人价格。价格可为 0 元，最多两位小数。";
+  if (new Set(priceOptionNames.value).size !== priceOptionNames.value.length)
+    return "同一活动的档位名称不能重复。";
+  return "";
+});
+const priceOptionPayload = computed<PriceOptionInput[]>(() => priceOptionError.value ? [] :
+  parsedPriceOptions.value.map(({ id, name, priceCents }) => ({ id, name, priceCents: priceCents! })));
+const draftPriceCents = computed(() => priceOptions.value.length
+  ? priceOptionError.value ? null : Math.min(...priceOptionPayload.value.map((option) => option.priceCents))
+  : parseActivityPriceCents(priceYuan.value));
+const highestDraftPrice = computed(() => priceOptionPayload.value.length
+  ? Math.max(...priceOptionPayload.value.map((option) => option.priceCents))
+  : draftPriceCents.value);
 const earlyBird = reactive(earlyBirdForm());
 const earlyBirdBaseline = ref(JSON.stringify(earlyBird));
 const earlyBirdDirty = computed(
@@ -214,7 +250,7 @@ const sectionFields: Record<SectionId, readonly string[]> = {
     "meetingPoint",
     "boardingPoints",
   ],
-  pricing: ["capacity", "priceCents", "earlyBird"],
+  pricing: ["capacity", "priceCents", "priceOptions", "earlyBird"],
   detail: ["description", "routeDetails", "recommendedGearUrls", "precautions"],
   rich: [],
 };
@@ -236,18 +272,33 @@ const priceEditable = computed(
     !current.value ||
     current.value.status === "DRAFT" ||
     current.value.registeredCount === 0 ||
-    current.value.priceCents > 0,
+    activityUsesOrders(current.value),
 );
 const priceDirty = computed(
   () =>
     priceEditable.value &&
-    (!/^\d+(\.\d{1,2})?$/.test(priceYuan.value) ||
-      Math.round(Number(priceYuan.value) * 100) !==
-        (current.value?.priceCents ?? 0)),
+    !priceOptions.value.length &&
+    draftPriceCents.value !== (current.value?.priceCents ?? 0),
 );
 const pricingDirty = computed(
-  () => priceEditable.value && (priceDirty.value || earlyBirdDirty.value),
+  () => priceEditable.value && (priceDirty.value || priceOptionsDirty.value || earlyBirdDirty.value),
 );
+const canEditPriceOptions = computed(() => priceEditable.value && !saving.value && !conflict.value);
+const canAddPriceOption = computed(() => canEditPriceOptions.value && priceOptions.value.length < activityPriceOptionLimit);
+function addPriceOption() {
+  if (!canAddPriceOption.value) return;
+  const key = ++priceOptionKey;
+  priceOptions.value.push({ key, name: "", yuan: "" });
+  void nextTick(() => document.getElementById(`activity-price-option-${key}`)?.focus());
+}
+function selectPricePreset(preset: ActivityPriceOption) {
+  if (!canEditPriceOptions.value) return;
+  const index = priceOptionNames.value.indexOf(preset.name.toLowerCase());
+  const yuan = (preset.priceCents / 100).toFixed(2);
+  if (index >= 0) priceOptions.value[index].yuan = yuan;
+  else if (canAddPriceOption.value)
+    priceOptions.value.push({ key: ++priceOptionKey, name: preset.name, yuan });
+}
 const dirty = computed(() => metadataDirty.value || pricingDirty.value),
   readonly = computed(() => false);
 const identityLocked = computed(
@@ -255,8 +306,7 @@ const identityLocked = computed(
     identityLockedByServer.value || (current.value?.registeredCount ?? 0) > 0,
 );
 const previewEarlyBird = computed(() => {
-  const priceCents = parseDraftPrice(priceYuan.value);
-  if (validateEarlyBird(earlyBird, priceCents, Number(fields.capacity)))
+  if (validateEarlyBird(earlyBird, highestDraftPrice.value, Number(fields.capacity)))
     return null;
   const offer = earlyBirdPayload(earlyBird);
   if (!offer.participantLimit) return null;
@@ -265,7 +315,6 @@ const previewEarlyBird = computed(() => {
   return { ...offer, remaining: Math.max(0, offer.participantLimit - used) };
 });
 const previewActivity = computed<ActivityPreviewData>(() => {
-  const cents = parseDraftPrice(priceYuan.value.trim());
   return {
     id: id.value || undefined,
     title: fields.title,
@@ -286,7 +335,8 @@ const previewActivity = computed<ActivityPreviewData>(() => {
     endAt: fields.endAt,
     registrationDeadline: fields.registrationDeadline,
     capacity: Number(fields.capacity) || 0,
-    priceCents: cents,
+    priceCents: draftPriceCents.value,
+    priceOptions: priceOptionPayload.value,
     earlyBird: previewEarlyBird.value,
     registeredCount: current.value?.registeredCount ?? 0,
     pendingPaymentCount: current.value?.pendingPaymentCount ?? 0,
@@ -345,6 +395,10 @@ let alive = true;
 function assign(data: Activity) {
   current.value = data;
   priceYuan.value = (data.priceCents / 100).toFixed(2);
+  priceOptions.value = (data.priceOptions ?? []).map((option) => ({
+    key: ++priceOptionKey, id: option.id, name: option.name, yuan: (option.priceCents / 100).toFixed(2),
+  }));
+  priceOptionsBaseline.value = priceOptionsSnapshot.value;
   const stops = activityStops(data);
   Object.assign(fields, {
     title: data.title,
@@ -383,6 +437,7 @@ function canRefresh() {
     !loading.value &&
     !conflict.value &&
     !reopenOpen.value &&
+    !pricePresetsOpen.value &&
     !dialog.value
   );
 }
@@ -477,6 +532,15 @@ function writeError(e: unknown) {
 const requiresSavedSchedule = computed(
   () => !!current.value && current.value.status !== "DRAFT",
 );
+function validatePricing(): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (priceOptionError.value) result.priceOptions = priceOptionError.value;
+  else if (draftPriceCents.value === null)
+    result.priceCents = "价格需为 0–1000000 元，最多两位小数";
+  const offerError = validateEarlyBird(earlyBird, highestDraftPrice.value, Number(fields.capacity));
+  if (offerError) result.earlyBird = offerError;
+  return result;
+}
 async function save() {
   // 图文编辑器位于表单内，已保存活动的图文板块不触发活动信息保存。
   if (editSection.value === "rich" && id.value) return;
@@ -496,20 +560,11 @@ async function save() {
     return;
   }
   const draftContent = draftEditor?.dirty ? draftEditor.readContent() : null;
-  const priceCents = parseDraftPrice(priceYuan.value);
-  errors.value = validateActivity(
-    input(),
-    current.value?.registeredCount || 0,
-    requiresSavedSchedule.value,
-  );
-  if (pricingDirty.value && priceCents === null)
-    errors.value.priceCents = "价格需为 0–1000000 元，最多两位小数";
-  const earlyBirdError = validateEarlyBird(
-    earlyBird,
-    priceCents,
-    Number(fields.capacity),
-  );
-  if (earlyBirdError) errors.value.earlyBird = earlyBirdError;
+  const priceCents = draftPriceCents.value;
+  errors.value = {
+    ...validateActivity(input(), current.value?.registeredCount || 0, requiresSavedSchedule.value),
+    ...validatePricing(),
+  };
   if (Object.keys(errors.value).length) {
     editSection.value =
       sections.find(({ id }) => sectionErrorCount(id))?.id ?? "basic";
@@ -518,6 +573,8 @@ async function save() {
     return;
   }
   const pendingPrice = pricingDirty.value ? priceYuan.value : null;
+  const pendingPriceOptions = priceOptionsDirty.value ? priceOptionPayload.value : null;
+  const pendingPriceOptionsForm = priceOptions.value;
   const pendingEarlyBirdForm = { ...earlyBird };
   const pendingEarlyBird = earlyBirdDirty.value
     ? earlyBirdPayload(earlyBird)
@@ -554,14 +611,16 @@ async function save() {
     if (!alive || actor !== currentUser.value) return;
     assign(data);
     if (pendingPrice !== null) {
+      priceYuan.value = pendingPrice;
+      if (pendingPriceOptions !== null) priceOptions.value = pendingPriceOptionsForm;
+      Object.assign(earlyBird, pendingEarlyBirdForm);
       if (priceEditable.value) {
-        priceYuan.value = pendingPrice;
-        Object.assign(earlyBird, pendingEarlyBirdForm);
         try {
           const updated = await putDraftPrice(
             data,
             priceCents!,
             pendingEarlyBird,
+            pendingPriceOptions,
           );
           if (!alive || actor !== currentUser.value) return;
           assign(updated);
@@ -650,15 +709,11 @@ async function save() {
     if (alive) saving.value = false;
   }
 }
-function parseDraftPrice(value: string) {
-  if (!/^\d+(\.\d{1,2})?$/.test(value)) return null;
-  const cents = Math.round(Number(value) * 100);
-  return cents >= 0 && cents <= 100000000 ? cents : null;
-}
 function putDraftPrice(
   activity: Activity,
   priceCents: number,
-  offer: ReturnType<typeof earlyBirdPayload> | null = null,
+  offer: ReturnType<typeof earlyBirdPayload> | null,
+  options: PriceOptionInput[] | null,
 ) {
   return request<Activity>(
     "/admin/activities/" + encodeURIComponent(activity.id) + "/price",
@@ -668,6 +723,7 @@ function putDraftPrice(
         priceCents,
         version: activity.version,
         ...(offer ? { earlyBird: offer } : {}),
+        ...(options !== null ? { priceOptions: options } : {}),
       }),
     },
   );
@@ -679,29 +735,21 @@ async function savePrice() {
     error.value = "请先保存活动信息，再设置报名价格。";
     return;
   }
-  const priceCents = parseDraftPrice(priceYuan.value);
-  if (priceCents === null) {
-    errors.value.priceCents = "价格需为 0–1000000 元，最多两位小数";
-    error.value = "价格需为 0–1000000 元，最多两位小数。";
-    return;
-  }
-  errors.value = {};
-  const earlyBirdError = validateEarlyBird(
-    earlyBird,
-    priceCents,
-    Number(fields.capacity),
-  );
-  if (earlyBirdError) {
-    errors.value.earlyBird = earlyBirdError;
-    error.value = earlyBirdError;
+  const priceCents = draftPriceCents.value;
+  errors.value = validatePricing();
+  const issue = Object.values(errors.value)[0];
+  if (issue || priceCents === null) {
+    error.value = issue;
+    revealEditorError();
     return;
   }
   const offer = earlyBirdDirty.value ? earlyBirdPayload(earlyBird) : null;
+  const options = priceOptionsDirty.value ? priceOptionPayload.value : null;
   saving.value = true;
   error.value = "";
   success.value = "";
   try {
-    const updated = await putDraftPrice(current.value, priceCents, offer);
+    const updated = await putDraftPrice(current.value, priceCents, offer, options);
     if (!alive) return;
     assign(updated);
     success.value =
@@ -830,6 +878,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
   }
 }
 function saveFromShortcut() {
+  if (pricePresetsOpen.value) return;
   if (editSection.value === "rich" && id.value)
     void contentEditor.value?.save();
   else void save();
@@ -1297,7 +1346,7 @@ useForegroundRefresh(() => {
                     {{ current.capacity }}</strong
                   ></span
                 >
-                <span v-if="current.priceCents > 0"
+                <span v-if="activityUsesOrders(current)"
                   ><small>已确认</small
                   ><strong>{{
                     current.confirmedCount ??
@@ -1305,7 +1354,7 @@ useForegroundRefresh(() => {
                   }}</strong></span
                 >
                 <span
-                  v-if="current.priceCents > 0 && current.pendingPaymentCount"
+                  v-if="activityUsesOrders(current) && current.pendingPaymentCount"
                   ><small>待支付</small
                   ><strong>{{ current.pendingPaymentCount }}</strong></span
                 >
@@ -1349,12 +1398,16 @@ useForegroundRefresh(() => {
                   </span>
                 </label>
               </fieldset>
-              <div class="pricing-base-grid">
-                <label class="pricing-price-field">
-                  <span class="pricing-field-label"
-                    >报名原价 <span class="required-mark">*</span></span
-                  >
-                  <span class="pricing-price-input">
+              <div class="pricing-base-grid" :class="{ 'pricing-base-grid-options': priceOptions.length }">
+                <div class="pricing-price-field">
+                  <div class="pricing-option-toolbar">
+                    <span class="pricing-field-label">{{ priceOptions.length ? '报名档位' : '报名原价' }}</span>
+                    <div class="pricing-option-actions">
+                      <button type="button" class="secondary" aria-haspopup="dialog" :disabled="saving" @click="pricePresetsOpen = true">历史价格</button>
+                      <button type="button" class="secondary" :disabled="!canAddPriceOption" @click="addPriceOption()">新增档位</button>
+                    </div>
+                  </div>
+                  <label v-if="!priceOptions.length" class="pricing-price-input">
                     <span aria-hidden="true">¥</span>
                     <input
                       v-model="priceYuan"
@@ -1365,18 +1418,29 @@ useForegroundRefresh(() => {
                       :disabled="saving || conflict || !priceEditable"
                     />
                     <span>元 / 人</span>
-                  </span>
-                  <small class="field-hint"
-                    >0
-                    元为免费活动。已有报名记录时，不能直接切换免费与收费。</small
-                  >
-                  <small class="field-error">{{ errors.priceCents }}</small>
-                </label>
+                  </label>
+                  <fieldset v-else class="pricing-option-fields" aria-label="报名档位" :disabled="saving || conflict || !priceEditable">
+                    <div v-for="(option, index) in priceOptions" :key="option.key" class="pricing-option-row">
+                      <label>
+                        档位名称
+                        <input :id="`activity-price-option-${option.key}`" v-model="option.name" :aria-label="`档位 ${index + 1} 名称`" maxlength="40" placeholder="如轻装或重装" />
+                      </label>
+                      <label>
+                        每人价格（元）
+                        <input v-model="option.yuan" :aria-label="`档位 ${index + 1} 每人价格`" maxlength="10" inputmode="decimal" placeholder="0.00" />
+                      </label>
+                      <button type="button" class="ghost danger-link" :aria-label="`移除档位 ${option.name.trim() || index + 1}`" @click="priceOptions.splice(index, 1)">移除</button>
+                    </div>
+                  </fieldset>
+                  <small class="field-hint">{{ priceOptions.length
+                    ? '每位参与人选择一个档位。保存过的档位可从历史价格再次选用。'
+                    : '0 元为免费活动。需要分别定价时，可添加轻装、重装等档位。' }}</small>
+                  <small v-if="priceOptions.length === activityPriceOptionLimit" class="field-hint">每个活动最多设置 {{ activityPriceOptionLimit }} 个档位。</small>
+                  <small class="field-error">{{ errors.priceOptions || errors.priceCents }}</small>
+                </div>
                 <div class="pricing-policy-note">
-                  <strong>会员价格无需重复设置</strong>
-                  <p>
-                    会员优惠仍按会员等级及多人范围计算。这里只决定早鸟是否与其叠加。
-                  </p>
+                  <strong>会员优惠</strong>
+                  <p>按参与人所选档位的原价、报名账号的会员等级和多人优惠范围计算。</p>
                 </div>
               </div>
               <fieldset
@@ -1487,7 +1551,7 @@ useForegroundRefresh(() => {
               <div class="pricing-actions">
                 <div class="pricing-records">
                   <RouterLink
-                    v-if="current && current.priceCents > 0"
+                    v-if="current && activityUsesOrders(current)"
                     class="secondary button"
                     :to="{
                       path: '/activity-orders',
@@ -1925,6 +1989,13 @@ useForegroundRefresh(() => {
     @close="reopenOpen = false"
     @created="handleReopened"
   />
+  <ActivityPricePresets
+    v-if="pricePresetsOpen"
+    :draft-options="parsedPriceOptions"
+    :editable="canEditPriceOptions"
+    @close="pricePresetsOpen = false"
+    @select="selectPricePreset"
+  />
   <FormModal
     v-if="rosterOpen && current"
     placement="right"
@@ -2345,6 +2416,9 @@ useForegroundRefresh(() => {
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   gap: 16px;
 }
+.pricing-base-grid-options {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
 .pricing-price-field {
   min-width: 0;
   margin: 0;
@@ -2354,9 +2428,42 @@ useForegroundRefresh(() => {
   background: var(--rf-surface-subtle);
 }
 .pricing-field-label {
-  display: block;
-  margin-bottom: 10px;
   font-weight: 600;
+}
+.pricing-option-toolbar,
+.pricing-option-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pricing-option-toolbar {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.pricing-option-fields {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pricing-option-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.pricing-option-row label,
+.pricing-price-input {
+  margin: 0;
+}
+.pricing-option-row input {
+  min-width: 0;
+}
+.pricing-option-row button {
+  white-space: nowrap;
 }
 .pricing-price-input {
   display: flex;

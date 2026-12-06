@@ -18,6 +18,7 @@ function source(relative) {
   const requireSource = request => {
     if (request.endsWith('/tab-bar')) return source('utils/tab-bar.ts');
     if (request.endsWith('/tab-swipe')) return source('utils/tab-swipe.ts');
+    if (request.endsWith('/filter-scroll')) return source('utils/filter-scroll.ts');
     if (request.endsWith('/capsule-header')) return source('utils/capsule-header.ts');
     // Only onShow is exercised on real page definitions; business effects are replaced below.
     if (request.endsWith('/domain')) return { categories: [], RequestEpoch: class {} };

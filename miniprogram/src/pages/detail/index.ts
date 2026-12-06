@@ -237,7 +237,7 @@ Page({
       });
       if (signedIn && isSessionCurrent(session)) {
         try {
-          if (a.priceCents > 0) {
+          if (facts.usesActivityOrders) {
             const orders = await request<PageResult<ActivityOrder>>(
               `/me/activity-orders?page=0&size=20&activityId=${a.id}`,
             );
@@ -449,7 +449,7 @@ Page({
     void this.loadAttendees();
   },
   activityOrders() {
-    if (this.data.registrationSyncing || !this.data.activity?.priceCents || !this.data.id) return;
+    if (this.data.registrationSyncing || !this.data.activity?.usesActivityOrders || !this.data.id) return;
     const orderId = safeId(this.data.activeOrder?.id);
     wx.navigateTo({
       url: `/pages/activity-orders/index?activityId=${this.data.id}${orderId ? "&id=" + orderId : ""}`,

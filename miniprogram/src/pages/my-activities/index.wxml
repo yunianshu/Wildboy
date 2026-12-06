@@ -1,14 +1,6 @@
 <view class="page my-activities page-motion {{pageMotionClass}}">
-  <view class="section-tabs" aria-label="我的活动分类">
-    <view class="section-tab-list section-tab-list-fill">
-      <button class="section-tab {{tab === 'records' ? 'section-tab-current' : ''}}"
-        hover-class="section-tab-pressed"
-        data-tab="records" bindtap="select" aria-label="报名记录{{tab === 'records' ? '，已选中' : ''}}">报名记录</button>
-      <button class="section-tab {{tab === 'messages' ? 'section-tab-current' : ''}}"
-        hover-class="section-tab-pressed"
-        data-tab="messages" bindtap="select" aria-label="活动消息{{tab === 'messages' ? '，已选中' : ''}}">活动消息</button>
-    </view>
-  </view>
+  <section-tabs class="section-tabs" items="{{tabs}}" selected="{{tab}}" label="我的活动分类" fill="{{true}}"
+    disabled="{{busy}}" bind:select="select" />
   <view class="section-tab-panel">
     <ui-state wx:if="{{!loggedIn}}" kind="empty">
       登录后查看我的活动<button class="primary ui-button ui-button-block" bindtap="signIn">微信登录</button>

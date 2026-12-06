@@ -22,6 +22,9 @@ const revealed = ref(new Set<string>());
 const revealTarget = ref<Order | null>(null);
 const detailed = ref(new Set<string>());
 const shipping = ref<Order | null>(null);
+const adjustment = ref<{ order: Order; action: "cancel" | "refund" } | null>(null);
+const refundReason = ref("");
+const adjustmentError = ref("");
 type ShipmentAction = "ship" | "correct" | "signature";
 const shipmentAction = ref<ShipmentAction>("ship");
 const shipmentTitles = { ship: "确认订单已发货", correct: "更正物流信息", signature: "登记快递签收" };
@@ -78,6 +81,8 @@ function clear() {
   revealTarget.value = null;
   detailed.value.clear();
   shipping.value = null;
+  adjustment.value = null;
+  refundReason.value = adjustmentError.value = "";
   shippingError.value = "";
   shippingConflictId.value = "";
   signedAt.value = shipCompany.value = shipTracking.value = "";
@@ -103,6 +108,35 @@ function canShip(order: Order) {
     !order.reconciliationRequired &&
     (order.status === "PAID" || order.status === "CONFIRMED_FREE")
   );
+}
+function openAdjustment(order: Order, action: "cancel" | "refund") {
+  if (busy.value) return;
+  adjustment.value = { order, action };
+  refundReason.value = adjustmentError.value = notice.value = "";
+}
+async function submitAdjustment() {
+  if (!adjustment.value || busy.value) return;
+  const { order, action } = adjustment.value;
+  const body = { version: order.version, ...(action === "refund" ? { reason: refundReason.value.trim() } : {}) };
+  if (action === "refund" && !body.reason) return;
+  const n = generation;
+  busy.value = true;
+  adjustmentError.value = "";
+  try {
+    const result = await request<{ status: string }>(`/admin/orders/${encodeURIComponent(order.id)}/${action}`, {
+      method: "POST", body: JSON.stringify(body),
+    });
+    if (n !== generation) return;
+    adjustment.value = null;
+    notice.value = action === "refund" ? "退款申请已登记，请到退款管理核对处理进度。"
+      : result.status === "CANCELLED" ? "订单已取消，商品库存已恢复。"
+      : "已核对到付款记录，请按最新状态处理订单。";
+    await load();
+  } catch (e) {
+    if (n === generation) adjustmentError.value = e instanceof Error ? e.message : errorMessage(e);
+  } finally {
+    if (n === generation) busy.value = false;
+  }
 }
 function maskPhone(phone: string) {
   return phone.length > 7
@@ -242,7 +276,7 @@ watch(
 );
 onUnmounted(clear);
 useForegroundRefresh(() => {
-  if (!busy.value && !shipping.value && !revealed.value.size && !revealTarget.value)
+  if (!busy.value && !shipping.value && !adjustment.value && !revealed.value.size && !revealTarget.value)
     void load();
 });
 </script>
@@ -376,6 +410,10 @@ useForegroundRefresh(() => {
         </p>
         <div class="action-row">
           <button v-if="order.shippingCorrectionAllowed" class="text-button" @click="openShipping(order, 'correct')">更正物流</button>
+          <button v-if="order.status === 'PENDING_PAYMENT' || order.status === 'CONFIRMED_FREE'" class="text-button"
+            :disabled="busy" @click="openAdjustment(order, 'cancel')">取消订单</button>
+          <button v-if="order.status === 'PAID' && order.paymentTransactionId" class="text-button"
+            :disabled="busy" @click="openAdjustment(order, 'refund')">申请退款</button>
           <button v-if="canRecordSignature(order)" class="text-button" @click="openShipping(order, 'signature')">
             {{ order.deliverySignedAt ? "更正签收时间" : "登记快递签收" }}
           </button>
@@ -522,6 +560,23 @@ useForegroundRefresh(() => {
           {{ shipmentSubmit[shipmentAction] }}
         </button>
       </div>
+    </FormModal>
+    <FormModal v-if="adjustment" :title="adjustment.action === 'refund' ? '申请装备退款' : '取消装备订单'"
+      :busy="busy" size="sm" @close="!busy && (adjustment = null, load())">
+      <form class="modal-form" @submit.prevent="submitAdjustment">
+        <p>订单号 {{ adjustment.order.orderNo }} · {{ money(adjustment.order.totalCents) }}</p>
+        <label v-if="adjustment.action === 'refund'">退款原因
+          <textarea v-model="refundReason" required maxlength="200" :disabled="busy" />
+        </label>
+        <p v-else>确认关单后将释放这笔订单占用的库存。</p>
+        <p v-if="adjustmentError" class="error-box" role="alert">{{ adjustmentError }}</p>
+        <div class="dialog-actions">
+          <button type="button" :disabled="busy" @click="adjustment = null; load()">返回订单</button>
+          <button class="primary" :disabled="busy || (adjustment.action === 'refund' && !refundReason.trim())">
+            {{ adjustment.action === "refund" ? "提交退款申请" : "确认取消订单" }}
+          </button>
+        </div>
+      </form>
     </FormModal>
   </main>
 </template>

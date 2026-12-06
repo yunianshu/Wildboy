@@ -2,38 +2,8 @@
   <view class="title">我的活动订单</view>
   <view class="muted page-intro">收费活动的报名订单在此支付、核对与退款；免费活动记录在“报名记录”。</view>
   <ui-state wx:if="{{!loggedIn}}" kind="empty">登录后查看自己的活动订单<button class="primary ui-button ui-button-block" bindtap="login">微信登录</button></ui-state>
-  <view wx:if="{{loggedIn}}" class="section-tabs activity-order-tabs" aria-label="订单状态">
-    <view class="section-tab-list section-tab-list-fill">
-      <button
-        class="section-tab {{status === '' ? 'section-tab-current' : ''}}"
-        data-status=""
-        bindtap="filterStatus"
-        hover-class="section-tab-pressed"
-        aria-label="全部{{status === '' ? '，已选中' : ''}}"
-      >全部</button>
-      <button
-        class="section-tab {{status === 'PENDING_PAYMENT' ? 'section-tab-current' : ''}}"
-        data-status="PENDING_PAYMENT"
-        bindtap="filterStatus"
-        hover-class="section-tab-pressed"
-        aria-label="待付款{{status === 'PENDING_PAYMENT' ? '，已选中' : ''}}"
-      >待付款</button>
-      <button
-        class="section-tab {{status === 'PAID' ? 'section-tab-current' : ''}}"
-        data-status="PAID"
-        bindtap="filterStatus"
-        hover-class="section-tab-pressed"
-        aria-label="已付款{{status === 'PAID' ? '，已选中' : ''}}"
-      >已付款</button>
-      <button
-        class="section-tab {{status === 'REFUND_PENDING' ? 'section-tab-current' : ''}}"
-        data-status="REFUND_PENDING"
-        bindtap="filterStatus"
-        hover-class="section-tab-pressed"
-        aria-label="退款中{{status === 'REFUND_PENDING' ? '，已选中' : ''}}"
-      >退款中</button>
-    </view>
-  </view>
+  <section-tabs wx:if="{{loggedIn}}" class="section-tabs activity-order-tabs" items="{{filters}}" selected="{{status}}"
+    label="订单状态" fill="{{true}}" disabled="{{!!busyId}}" bind:select="filterStatus" />
   <view class="{{loggedIn ? 'section-tab-panel' : ''}}">
     <ui-state wx:if="{{loading}}" kind="loading">正在加载活动订单…</ui-state>
     <ui-state wx:if="{{loggedIn && error && !items.length}}" kind="error">
@@ -67,6 +37,7 @@
       <view wx:if="{{participantsId === item.id}}" class="expand-panel">
         <view wx:for="{{participants}}" wx:for-item="person" wx:key="id" class="participant-row">
           <text class="participant-name">{{person.participantName}}</text>
+          <text wx:if="{{person.priceOptionName}}" class="muted small">报名档位 {{person.priceOptionName}}</text>
           <text class="muted small">{{person.phone}}</text>
           <text wx:if="{{person.boardingPoint}}" class="muted small">上车地点 {{person.boardingPointLabel || person.boardingPoint}}</text>
           <text wx:if="{{person.idNumber}}" class="muted small">证件 {{person.idNumber}}</text>

@@ -66,6 +66,14 @@ public class RefundService {
     if(r.version()!=version)throw ApiException.conflict("STALE_VERSION","退款申请已更新，请刷新");
   }
   public Refund request(String orderId,String user,String reason) {
+    return request(orderId, user, reason, null, user);
+  }
+
+  public Refund adminRequest(String orderId, long version, String reason, String actor) {
+    return request(orderId, null, reason, version, actor);
+  }
+
+  private Refund request(String orderId, String user, String reason, Long version, String actor) {
     String clean=reason==null?"":reason.trim();
     if(clean.isEmpty()||clean.length()>200)throw new ApiException(400,"INVALID_REFUND_REASON","请填写退款原因");
     return tx.execute(s->{
@@ -73,12 +81,14 @@ public class RefundService {
       // 进行中的申请幂等返回；被拒/已关闭的申请允许重新发起（微信关闭的退款单无法继续）。
       var previous=db.query(SELECT+"WHERE r.order_id=? AND r.status NOT IN ('REJECTED','CLOSED')",mapper,orderId);
       if(!previous.isEmpty())return previous.getFirst();
+      if (version != null && order.version() != version)
+        throw ApiException.conflict("STALE_VERSION", "订单已变化，请刷新后核对");
       if(!order.status().equals("PAID") || order.paymentTransactionId()==null)
         throw ApiException.conflict("REFUND_NOT_ELIGIBLE","仅已付款未发货订单可申请在线退款，已发货请联系客服");
       String id=UUID.randomUUID().toString();
-      db.update("INSERT INTO refund_request(id,order_id,user_id,out_refund_no,amount_cents,reason,status) VALUES(?,?,?,?,?,?,'REQUESTED')",id,orderId,user,UUID.randomUUID().toString().replace("-",""),order.totalCents(),clean);
+      db.update("INSERT INTO refund_request(id,order_id,user_id,out_refund_no,amount_cents,reason,status) VALUES(?,?,?,?,?,?,'REQUESTED')",id,orderId,order.userId(),UUID.randomUUID().toString().replace("-",""),order.totalCents(),clean);
       db.update("UPDATE shop_order SET version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",orderId);
-      activities.audit(user,id,"REFUND_REQUEST");return get(id);
+      activities.audit(actor,id,user == null ? "ADMIN_REFUND_REQUEST" : "REFUND_REQUEST");return get(id);
     });
   }
   public Refund reject(String id,long version,String note,String actor) {

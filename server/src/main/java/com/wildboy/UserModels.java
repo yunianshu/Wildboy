@@ -19,6 +19,10 @@ public final class UserModels {
 
   public record RoleInput(@NotNull Role role, @NotNull @Min(0) Long version) {}
 
+  public record AdminProfileInput(@NotBlank @Size(max=80) String nickname,
+      @Size(max=40) String realName, @Pattern(regexp="1[3-9][0-9]{9}") String phone,
+      @NotNull @Min(0) Long version) {}
+
   public enum ProfileStatus {
     COMPLETE,
     INCOMPLETE
@@ -50,7 +54,7 @@ public final class UserModels {
       boolean wechatVerified,
       boolean canChangeRole,
       String roleChangeBlockReason,
-      long version) {}
+      long version, long profileVersion) {}
 
   public record AdminRegistration(String id,String activityId,String activityTitle,String status,
       OffsetDateTime createdAt,List<Models.Participant> participants,RegistrationSource source,String orderStatus) {}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DeleteRecordButton from "../components/DeleteRecordButton.vue";
 import "../styles/catalog-split.css";
 import { useForegroundRefresh } from "../foregroundRefresh";
 import {
@@ -603,6 +604,9 @@ useForegroundRefresh(() => {
                       >
                         预览
                       </button>
+                      <DeleteRecordButton v-if="product.status === 'OFF_SHELF'" kind="商品" :name="product.name"
+                        :path="'/admin/shop/products/' + encodeURIComponent(product.id)" :version="product.version"
+                        :disabled="busy" @deleted="load(); loadCategories()" @refresh="load()" />
                     </div>
                   </td>
                 </tr>

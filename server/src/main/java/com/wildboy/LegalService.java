@@ -113,6 +113,17 @@ public class LegalService {
   }
 
   @Transactional
+  public void clearDraft(Kind kind, long revision, String actor) {
+    int changed = db.update("""
+        UPDATE legal_document_state SET draft_title='', draft_content='', draft_contact='',
+            draft_revision=draft_revision+1, updated_at=CURRENT_TIMESTAMP
+        WHERE kind=? AND draft_revision=?
+        """, kind.name(), revision);
+    if (changed == 0) throw ApiException.conflict("STALE_VERSION", "草稿已被修改，请刷新后重试");
+    audit(actor, kind, "LEGAL_DRAFT_DELETE");
+  }
+
+  @Transactional
   public Document publish(Kind kind, long revision, String actor) {
     var row =
         db.queryForMap("SELECT * FROM legal_document_state WHERE kind=? FOR UPDATE", kind.name());
