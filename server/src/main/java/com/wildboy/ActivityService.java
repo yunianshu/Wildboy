@@ -19,6 +19,7 @@ public class ActivityService {
   final LegalService legal;
   final IdentityProtection identity;
   @org.springframework.beans.factory.annotation.Autowired NotificationService notifications;
+  @org.springframework.beans.factory.annotation.Autowired WechatShortLinkService shortLinks;
 
   public ActivityService(JdbcTemplate db, ObjectMapper json, LegalService legal, IdentityProtection identity) {
     this.db = db;
@@ -776,6 +777,13 @@ public class ActivityService {
         id);
     audit(actor, id, "ACTIVITY_REOPEN_DRAFT");
     return get(id, true);
+  }
+
+  /** 「小程序链接」指向线上版的详情页；未公开（如草稿）的活动与详情页一样返回 404。 */
+  public ShareLink shareLink(String id) {
+    Activity activity = get(id, false);
+    String title = WechatNotificationGateway.shortText(activity.title().trim());
+    return new ShareLink(shortLinks.permanentLink("pages/detail/index?id=" + activity.id(), title), title);
   }
 
   public AttendeeSummary publicAttendees(String id) {

@@ -119,7 +119,7 @@
           <image class="action-icon-img" src="/assets/icons-slate/home.svg" mode="aspectFit" aria-hidden="{{true}}" />
           <text class="action-icon-label">首页</text>
         </button>
-        <button open-type="share" class="action-icon-btn" hover-class="action-icon-btn-pressed" aria-label="分享活动">
+        <button class="action-icon-btn" hover-class="action-icon-btn-pressed" bindtap="openShareSheet" aria-label="分享活动">
           <image class="action-icon-img" src="/assets/icons-slate/share.svg" mode="aspectFit" aria-hidden="{{true}}" />
           <text class="action-icon-label">分享</text>
         </button>
@@ -176,5 +176,25 @@
         </view>
       </view>
     </scroll-view>
+  </view>
+</view>
+
+<view wx:if="{{shareSheetOpen}}" class="nav-sheet-mask" catchtap="closeShareSheet" catchtouchmove="keepShareSheet">
+  <view class="nav-sheet share-sheet" catchtap="keepShareSheet" aria-role="dialog" aria-modal="true" aria-label="分享给好友">
+    <view class="nav-sheet-head">
+      <text class="nav-sheet-title">分享给好友</text>
+    </view>
+    <view class="share-options">
+      <button open-type="share" class="share-option" hover-class="action-pressed" bindtap="closeShareSheet" aria-label="微信转发给好友">
+        <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/share.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+        <text class="share-option-label">分享</text>
+      </button>
+      <button class="share-option" hover-class="action-pressed" bindtap="copyShareLink" aria-label="复制小程序链接">
+        <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/link.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+        <text class="share-option-label">{{shareLinkBusy ? '生成中…' : '小程序链接'}}</text>
+      </button>
+    </view>
+    <view class="share-hint">小程序链接可粘贴到聊天，好友点击直接打开</view>
+    <button class="secondary ui-button ui-button-block" hover-class="button-hover" bindtap="closeShareSheet">取消</button>
   </view>
 </view>

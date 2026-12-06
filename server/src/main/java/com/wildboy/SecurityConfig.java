@@ -55,6 +55,7 @@ public class SecurityConfig {
                         "/api/v1/activities",
                         "/api/v1/activities/*",
                         "/api/v1/activities/*/attendees",
+                        "/api/v1/activities/*/share-link",
                         "/api/v1/shop/products",
                         "/api/v1/shop/products/*",
                         "/api/v1/shop/categories",

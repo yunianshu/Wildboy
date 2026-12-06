@@ -65,6 +65,11 @@ public class ApiController {
     return activities.publicAttendees(id);
   }
 
+  @GetMapping("/activities/{id}/share-link")
+  ShareLink shareLink(@PathVariable String id) {
+    return activities.shareLink(id);
+  }
+
   @GetMapping("/me/registrations")
   Page<Registration> mine(
       @AuthenticationPrincipal User user,

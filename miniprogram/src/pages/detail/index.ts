@@ -165,6 +165,8 @@ Page({
     departureTime: "",
     deadline: "",
     cancelling: false,
+    shareSheetOpen: false,
+    shareLinkBusy: false,
   },
   onLoad(options) {
     const id = safeId(options.id);
@@ -189,6 +191,7 @@ Page({
     this.setData({
       cancelling: false,
       navPickerOpen: false,
+      shareSheetOpen: false,
     });
   },
   onUnload() {
@@ -541,6 +544,44 @@ Page({
   },
   goHome() {
     wx.switchTab({ url: "/pages/home/index" });
+  },
+  // 底栏「分享」先打开面板：原生转发之外，还能复制可粘贴到聊天的小程序链接。
+  openShareSheet() {
+    this.setData({ shareSheetOpen: true });
+  },
+  closeShareSheet() {
+    this.setData({ shareSheetOpen: false });
+  },
+  keepShareSheet() {},
+  // 小程序链接是 #小程序:// 短链，只能由服务端向微信换取；粘贴到聊天即可打开本活动。
+  async copyShareLink() {
+    const id = this.data.id;
+    if (this.data.shareLinkBusy || !id) return;
+    this.setData({ shareLinkBusy: true });
+    let link = "";
+    try {
+      const result = await request<{ link?: string }>(`/activities/${id}/share-link`);
+      const candidate = result?.link ?? "";
+      link = /^#小程序:\/\//.test(candidate) ? candidate : "";
+    } catch (_) {
+      // 接口或微信暂不可用：不写剪贴板，提示改用「分享」。
+    } finally {
+      this.setData({ shareLinkBusy: false });
+    }
+    if (!link) {
+      wx.showToast({ title: "链接暂时无法生成，请点「分享」转发", icon: "none", duration: 2500 });
+      return;
+    }
+    wx.setClipboardData({
+      data: link,
+      success: () => {
+        this.setData({ shareSheetOpen: false });
+        wx.showToast({ title: "链接已复制，粘贴给好友即可打开", icon: "none", duration: 2500 });
+      },
+      fail: () => {
+        wx.showToast({ title: "复制失败，请重试", icon: "none", duration: 2500 });
+      },
+    });
   },
   onShareAppMessage() {
     return {

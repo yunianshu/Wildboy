@@ -311,6 +311,58 @@
   font-weight: 600;
   color: var(--rf-ink);
 }
+/* Share Bottom Sheet: options sit in one row so posters and H5 links can join later. */
+.share-sheet {
+  gap: 16px;
+}
+.share-options {
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+}
+.share-sheet button.share-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 96px;
+  min-width: 96px;
+  min-height: 88px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--rf-ink);
+  font-weight: 400;
+  line-height: 1;
+}
+.share-option-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--rf-soft);
+}
+.share-option-img {
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+.share-option-label {
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--rf-ink);
+  white-space: nowrap;
+}
+.share-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--rf-muted);
+  text-align: center;
+}
 @keyframes nav-mask-in {
   from { opacity: 0; }
   to { opacity: 1; }

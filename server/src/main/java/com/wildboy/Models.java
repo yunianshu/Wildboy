@@ -104,6 +104,9 @@ public final class Models {
       @JsonDeserialize(using = StrictIntegerDeserializer.class) @NotNull @Min(4) @Max(12)
       Integer avatarsPerRow) {}
 
+  /** 活动页「小程序链接」：link 是 #小程序:// 短链，title 是生成时使用的活动标题（最多 20 字）。 */
+  public record ShareLink(String link, String title) {}
+
   public enum EarlyBirdPricingMode { REDUCTION, DISCOUNT }
 
   public record ActivityPriceOption(String id, String name, int priceCents) {}

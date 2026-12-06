@@ -8,6 +8,7 @@ Home: {banners:[{id,title,subtitle,imageUrl,activityId}],categories:[{code,name}
 GET /home public
 GET /activities?category=&page=0&size=10 public published only
 GET /activities/{id} public published/cancelled
+GET /activities/{id}/share-link public -> {link,title}; link is a permanent #小程序:// Short Link issued by WeChat, generated once per activity and title (title <= 20 chars); 404 for unpublished activities, 502 SHORT_LINK_UNAVAILABLE when WeChat cannot issue one.
 POST /auth/wechat {code,privacyVersion,termsVersion} -> {token,user:{id,nickname,role}}; actual server code2session only, no trusting openid from client.
 POST /auth/dev-login {role:USER|ADMIN,privacyVersion?,termsVersion?} -> same; explicitly dev/test-only disabled prod, admin protected by dev environment.
 GET /me -> {id,nickname,role}
