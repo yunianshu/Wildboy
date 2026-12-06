@@ -228,14 +228,14 @@ test("returning from a native map keeps the paid signup button steady during ref
   assert.equal(p.data.showSignupLoading, true);
   resolveOrders(emptyOrders);
   await waitForActivitySearch();
-  assert.equal(p.data.activity.label, "报名并确认费用");
+  assert.equal(p.data.activity.label, "立即报名");
   assert.equal(p.data.showSignupLoading, false);
   const before = p.setData.mock.callCount();
   p.openAllNavPicker();
   assert.equal(wx.openLocation.mock.calls[0].arguments[0].latitude, point.latitude);
   p.onShow();
   await waitForActivitySearch();
-  assert.equal(p.data.activity.label, "报名并确认费用");
+  assert.equal(p.data.activity.label, "立即报名");
   assert.equal(p.data.registrationSyncing, true);
   p.register();
   assert.deepEqual(navigations, []);

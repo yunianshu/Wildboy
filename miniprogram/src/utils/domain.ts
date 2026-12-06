@@ -73,7 +73,7 @@ export function registrationState(
   if (!Number.isSafeInteger(a.priceCents) || a.priceCents < 0) return { enabled: false, label: "价格待核对" };
   if (a.registeredCount >= a.capacity)
     return { enabled: false, label: "名额已满" };
-  return { enabled: true, label: a.priceOptions?.length ? "选择报名档位" : a.priceCents > 0 ? "报名并确认费用" : "免费报名" };
+  return { enabled: true, label: a.priceOptions?.length ? "选择报名档位" : a.priceCents > 0 ? "立即报名" : "免费报名" };
 }
 export function validIdNumber(value: string): boolean {
   const id = value.trim().toUpperCase();

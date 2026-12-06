@@ -29,7 +29,7 @@ test("dates display Asia/Shanghai independent of host zone", () => {
 test("registration preserves free flow and opens valid published paid activities", () => {
   assert.equal(d.registrationState(a, now).enabled, true);
   assert.equal(d.registrationState(a, now).label, "免费报名");
-  assert.deepEqual(d.registrationState({...a,priceCents:100},now), {enabled:true,label:"报名并确认费用"});
+  assert.deepEqual(d.registrationState({...a,priceCents:100},now), {enabled:true,label:"立即报名"});
   for (const overrides of [
     { status: "DRAFT" },
     { status: "CANCELLED" },
