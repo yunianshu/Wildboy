@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>时间与地点 · 三种排版</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; color: #20372c; background: white; font: 14px/1.5 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; min-height: 58px; padding: 7px clamp(14px,3vw,48px); border-bottom: 1px solid #cbd8ca; }
+    h1 { font-size: 16px; line-height: 1.4; margin: 0; }
+    [role=tablist] { display: flex; padding: 3px; gap: 2px; border: 1px solid #d1ddcf; border-radius: 9px; background: #f4f7f2; }
+    [role=tab], .open { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; border-radius: 6px; color: #3a5242; text-decoration: none; font-size: 14px; }
+    [role=tab] { padding: 4px 15px; gap: 7px; }
+    [role=tab] span { font-size: 12px; font-weight: 700; font-family: system-ui, sans-serif; }
+    [role=tab][aria-selected=true] { color: #fff; background: #236c48; font-weight: 650; }
+    [role=tab]:hover:not([aria-selected=true]), .open:hover { background: #e2eddf; }
+    .open { gap: 6px; padding: 2px 8px; }
+    .open svg { width: 16px; height: 16px; }
+    a:focus-visible { outline: 3px solid #357c51; outline-offset: 2px; }
+    main, section, iframe { width: 100%; height: 100%; min-height: 0; }
+    main { flex: 1; overflow: hidden; }
+    section[hidden] { display: none; }
+    iframe { display: block; border: 0; }
+    @media (max-width: 695px) {
+      header { display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 8px 12px; }
+      [role=tablist] { grid-column: 1/-1; grid-row: 2; }
+      [role=tab] { flex: 1; font-size: 13px; padding: 3px 5px; gap: 4px; }
+      .open { grid-column: 2; grid-row: 1; min-height: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>时间与地点 · 排版对比</h1>
+    <nav role="tablist" aria-label="排版方案">
+      <a role="tab" href="design-demos/dir-1.html" id="tab-a" aria-controls="panel-a" aria-selected="true" data-key="a"><span>A</span>一屏录入</a>
+      <a role="tab" href="design-demos/dir-2.html" id="tab-b" aria-controls="panel-b" aria-selected="false" data-key="b"><span>B</span>跨月排期</a>
+      <a role="tab" href="design-demos/dir-3.html" id="tab-c" aria-controls="panel-c" aria-selected="false" data-key="c"><span>C</span>行程核对</a>
+    </nav>
+    <a class="open" href="design-demos/dir-1.html" target="_blank" rel="noopener">单独打开<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5h6v6m0-6-9 9M9 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/></svg></a>
+  </header>
+  <main>
+    <section role="tabpanel" id="panel-a" aria-labelledby="tab-a"><iframe title="A 一屏录入" src="design-demos/dir-1.html"></iframe></section>
+    <section role="tabpanel" id="panel-b" aria-labelledby="tab-b" hidden><iframe title="B 跨月排期" src="design-demos/dir-2.html" loading="lazy"></iframe></section>
+    <section role="tabpanel" id="panel-c" aria-labelledby="tab-c" hidden><iframe title="C 行程核对" src="design-demos/dir-3.html" loading="lazy"></iframe></section>
+  </main>
+  <script>
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const separate = document.querySelector('.open');
+    function select(key) {
+      const active = tabs.find(tab => tab.dataset.key === key) || tabs[0];
+      for (const tab of tabs) {
+        const selected = tab === active;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
+      }
+      separate.href = active.href;
+    }
+    function visit(tab) {
+      select(tab.dataset.key);
+      if (location.hash.slice(1) !== tab.dataset.key) location.hash = tab.dataset.key;
+    }
+    for (const [index, tab] of tabs.entries()) {
+      tab.addEventListener('click', event => {
+        if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+        event.preventDefault();
+        visit(tab);
+      });
+      tab.addEventListener('keydown', event => {
+        let next;
+        if (event.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
+        if (event.key === 'ArrowLeft') next = tabs[(index + tabs.length - 1) % tabs.length];
+        if (event.key === 'Home') next = tabs[0];
+        if (event.key === 'End') next = tabs[tabs.length - 1];
+        if (next) { event.preventDefault(); next.focus(); visit(next); }
+      });
+    }
+    window.addEventListener('hashchange', () => select(location.hash.slice(1)));
+    select(location.hash.slice(1));
+  </script>
+</body>
+</html>

@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>时间与地点 · 行程核对</title>
+<style>
+  :root {
+    font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
+    color: #20372c;
+    background: #f3f5f0;
+    font-synthesis: none;
+    --sheet: #fff;
+    --ink: #20372c;
+    --muted: #596a60;
+    --line: #dbe3da;
+    --brand: #247a52;
+    --wash: #eaf4e7;
+    --cover: #204c38;
+    --cover-muted: #c0d5c3;
+    --leaf: #c9e5b1;
+    --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+    --number: "Segoe UI", Arial, "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  button, input { font: inherit; }
+  button { cursor: pointer; }
+  .schedule-workspace { width: min(1312px, calc(100% - 88px)); margin: 41px auto 24px; }
+  .schedule-workspace .ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+  .schedule-workspace button:focus-visible, .schedule-workspace input:focus-visible { outline: 3px solid #247a52; outline-offset: 3px; }
+  .page-heading { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 18px; row-gap: 8px; margin-bottom: 24px; }
+  .page-heading h1 { margin: 0; font-size: 36px; line-height: 1.28; font-weight: 680; letter-spacing: .015em; }
+  .page-heading p { grid-column: 1; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .reopen-action { align-self: center; grid-column: 2; grid-row: 1 / 3; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; gap: 9px; padding: 0 15px; color: #285a40; border: 1px solid #bccfbd; border-radius: 7px; background: #fff; font-size: 14px; font-weight: 600; }
+  .reopen-action:hover { background: var(--wash); border-color: #82a38a; }
+  .reopen-action .ico { width: 16px; height: 16px; }
+  .schedule-sheet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); border-radius: 15px; background: var(--sheet); border: 1px solid #d7dfd5; box-shadow: 0 9px 33px -24px #34493b45; }
+  .itinerary-preview { min-width: 0; padding: 33px 35px 33px; color: #f7fbf4; background: var(--cover); border-radius: 14px 0 0 14px; }
+  .preview-mast { display: flex; align-items: center; gap: 9px; font-size: 15px; line-height: 22px; font-weight: 580; letter-spacing: .04em; color: #e0edde; }
+  .preview-mast .ico, .preview-toggle .ico { width: 19px; height: 19px; }
+  .preview-toggle { display: none; }
+  .preview-coverline { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; padding: 29px 0 28px; }
+  .preview-destination { min-width: 0; margin: 0; color: #f2f7e9; font-family: var(--serif); font-size: clamp(58px, 5.1vw, 76px); line-height: 1.18; letter-spacing: .035em; font-weight: 550; overflow-wrap: anywhere; }
+  .preview-destination[data-length="medium"] { font-size: 39px; line-height: 1.4; }
+  .preview-destination[data-length="long"] { font-size: 25px; line-height: 1.55; }
+  .duration-note { min-width: max-content; text-align: right; margin: 0 0 3px; }
+  .duration-note dt { color: var(--cover-muted); font-size: 12px; }
+  .duration-note dd { margin: 3px 0 0; color: var(--leaf); line-height: 1.18; white-space: nowrap; }
+  .duration-note .amount { font: 28px/1.14 Georgia, "Times New Roman", serif; font-variant-numeric: tabular-nums; }
+  .duration-note .unit { font-family: var(--number); font-size: 13px; margin-left: 4px; }
+  .duration-note .unit + .amount { margin-left: 5px; }
+  .timeline { list-style: none; margin: 0; padding: 30px 0; border-block: 1px solid #71907b; }
+  .timeline li { position: relative; padding: 0 0 39px 24px; }
+  .timeline li:last-child { padding-bottom: 0; }
+  .timeline li::before { content: ""; position: absolute; left: 5px; top: 10px; width: 1px; bottom: -10px; background: #678e72; }
+  .timeline li:last-child::before { display: none; }
+  .timeline-marker { position: absolute; left: 1px; top: 6px; width: 9px; height: 9px; border: 1.5px solid #a4c7a4; border-radius: 50%; background: var(--cover); }
+  .timeline [data-step="start"] .timeline-marker { background: var(--leaf); border-color: var(--leaf); box-shadow: 0 0 0 4px var(--cover), 0 0 0 5px #72947c; }
+  .timeline-label { color: var(--cover-muted); font-size: 13px; line-height: 21px; }
+  .timeline-values { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .timeline-date { white-space: nowrap; font: 26px/1.22 Georgia, "Times New Roman", var(--serif); letter-spacing: -.018em; }
+  .timeline-weekday { font-size: 13px; color: #d1e0d2; white-space: nowrap; }
+  .timeline-time { margin-left: auto; white-space: nowrap; font: 22px/1.2 var(--number); letter-spacing: .005em; }
+  .timeline-values .pending { font: 14px/1.6 var(--number); color: var(--cover-muted); }
+  .preview-boarding { padding-top: 26px; }
+  .preview-boarding-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .preview-boarding-title h3 { margin: 0; font-weight: 600; font-size: 17px; }
+  .preview-boarding-title span { color: var(--cover-muted); font-size: 13px; }
+  .preview-stations { list-style: none; padding: 0; margin: 15px 0 0; }
+  .preview-stations li { display: flex; align-items: flex-start; gap: 11px; margin-top: 15px; }
+  .preview-stations .station-glyph { line-height: 1; color: #cfe1c9; padding-top: 2px; }
+  .preview-stations .ico { width: 19px; height: 19px; }
+  .preview-stations strong { display: block; font-size: 16px; line-height: 1.5; font-weight: 550; }
+  .preview-stations small, .preview-empty { display: block; color: var(--cover-muted); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+  .preview-stations small { margin-top: 3px; }
+  .preview-empty { margin: 0; }
+  .preview-meeting { margin-top: 22px; color: #f4f8ee; overflow-wrap: anywhere; }
+  .preview-meeting strong { font-size: 13px; color: var(--cover-muted); }
+  .preview-meeting p { font-size: 15px; line-height: 1.7; margin: 5px 0 0; }
+  .schedule-editor { --label-width: 106px; padding: 28px 34px 24px; min-width: 0; }
+  .destination-line { display: grid; align-items: center; grid-template-columns: var(--label-width) minmax(0, 1fr); gap: 12px; padding-bottom: 21px; border-bottom: 1px solid var(--line); }
+  .destination-label, .editor-caption { display: flex; align-items: baseline; gap: 11px; }
+  .destination-label { flex-direction: column; align-items: flex-start; gap: 0; white-space: nowrap; }
+  .editor-caption h2, .destination-label strong { margin: 0; font-size: 20px; font-weight: 670; line-height: 1.5; }
+  .field-optionality, .selection-count { white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .text-entry, .station-search { display: flex; align-items: center; gap: 10px; min-width: 0; border: 1px solid #bfcdbf; border-radius: 6px; background: #fff; color: var(--muted); }
+  .text-entry { padding: 0 12px; }
+  .text-entry input, .station-search input { display: block; width: 100%; min-width: 0; height: 44px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 16px; }
+  .text-entry .ico { width: 17px; height: 17px; }
+  .text-entry output { flex: none; font: 12px/1 var(--number); font-variant-numeric: tabular-nums; color: #617265; }
+  .text-entry:focus-within, .station-search:focus-within, .native-field:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; border-color: var(--brand); }
+  .schedule-workspace .text-entry input:focus-visible, .schedule-workspace .station-search input:focus-visible, .schedule-workspace .native-field input:focus-visible { outline: 0; }
+  .time-group { padding: 21px 0 23px; border-bottom: 1px solid var(--line); }
+  .group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .timezone { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .timezone .ico { width: 14px; height: 14px; }
+  .time-grid { --tracks: var(--label-width) minmax(136px, 1.23fr) minmax(98px, .82fr) minmax(161px, 1.25fr); --gutter: 12px; margin-top: 15px; }
+  .time-headings, .time-entry { display: grid; grid-template-columns: var(--tracks); column-gap: var(--gutter); align-items: center; }
+  .time-headings { font-size: 12px; color: var(--muted); margin-bottom: 7px; padding-inline: 1px; }
+  .time-headings > :first-child { grid-column: 2; }
+  .time-entry + .time-entry { margin-top: 8px; }
+  .time-entry .time-label { font-weight: 580; font-size: 15px; white-space: nowrap; }
+  .native-field { position: relative; min-width: 0; background: #fff; border: 1px solid #c3d1c2; border-radius: 6px; }
+  .native-face { display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; height: 43px; padding: 0 11px; color: var(--ink); font: 16px/1.25 var(--number); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .native-face .ico { width: 16px; height: 16px; color: #607668; flex-shrink: 0; }
+  .native-face .is-empty { font: 14px/1.4 var(--number); color: var(--muted); }
+  .native-field input { position: absolute; inset: 0; width: 100%; min-width: 0; height: 100%; margin: 0; padding: 0 7px; border: 0; color: var(--ink); background: transparent; font: 15px/1.3 var(--number); opacity: 0; border-radius: inherit; }
+  .native-field:focus-within .native-face { visibility: hidden; }
+  .native-field input:focus { opacity: 1; }
+  .native-field input::-webkit-calendar-picker-indicator { opacity: .63; cursor: pointer; width: 16px; margin: 0; }
+  .presets { display: grid; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; align-items: center; border-radius: 6px; background: #f1f4ee; padding: 0 2px; }
+  .preset { background: transparent; color: #52645a; padding: 3px 0; min-width: 0; height: 44px; border: none; border-radius: 4px; font: 14px/1.2 var(--number); font-variant-numeric: tabular-nums; }
+  .preset span { display: grid; place-items: center; min-height: 33px; border: 1px solid transparent; border-radius: 4px; }
+  .preset[aria-pressed="true"] span { background: #e0ecdc; color: #205e3e; border-color: #b6cfaf; font-weight: 650; }
+  .preset:hover span { background: #e5ece2; color: #1e563a; }
+  .preset[aria-pressed="true"]:hover span { background: #d9e9d6; }
+  .schedule-feedback { margin: 10px 0 0; font-size: 14px; line-height: 1.6; color: #83502b; }
+  .boarding-group { padding-top: 21px; }
+  .selection-count { font-variant-numeric: tabular-nums; color: #326644; }
+  .station-search { padding: 0 10px; width: 170px; border-color: #ced9cc; }
+  .station-search .ico { width: 15px; height: 15px; }
+  .station-search input { height: 37px; font-size: 13px; }
+  .station-search input::placeholder, .text-entry input::placeholder { color: #657368; opacity: 1; }
+  .station-list { padding: 0; margin: 12px 0 0; list-style: none; border-block: 1px solid var(--line); }
+  .station-list li + li { border-top: 1px solid #e7ece5; }
+  .station-row { display: grid; grid-template-columns: 19px minmax(150px, .77fr) minmax(0, 1.83fr); align-items: center; column-gap: 12px; min-height: 46px; padding: 6px 10px; cursor: pointer; }
+  .station-row:hover { background: #f3f7f1; }
+  .station-row:has(input:checked) { background: var(--wash); }
+  .station-row input { appearance: none; position: relative; margin: 0; width: 18px; height: 18px; border: 1.5px solid #9baea0; border-radius: 4px; background: #fff; }
+  .station-row input:checked { background: var(--brand); border-color: var(--brand); }
+  .station-row input:checked::after { content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px; transform: rotate(45deg); border: solid white; border-width: 0 1.8px 1.8px 0; }
+  .station-name { color: var(--ink); font-size: 14px; line-height: 1.5; font-weight: 550; }
+  .station-kind { margin-left: 6px; font-size: 12px; line-height: 1.5; font-weight: 400; color: var(--muted); white-space: nowrap; }
+  .station-description { color: var(--muted); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+  .route-token { white-space: nowrap; }
+  .station-empty { padding: 14px 8px; margin: 0; color: var(--muted); font-size: 14px; }
+  .boarding-note { margin: 11px 0 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+  .meeting-group { margin-top: 16px; }
+  .meeting-group label { display: inline-block; margin-bottom: 7px; font-size: 14px; font-weight: 580; }
+  .schedule-workspace [hidden] { display: none !important; }
+
+  @media (max-width: 1190px) {
+    .schedule-workspace { width: calc(100% - 52px); margin-top: 32px; }
+    .schedule-sheet { grid-template-columns: minmax(0, .95fr) minmax(0, 2fr); }
+    .itinerary-preview { padding-inline: 25px; }
+    .schedule-editor { padding-inline: 25px; }
+    .destination-line { column-gap: 8px; }
+    .time-grid { --tracks: var(--label-width) minmax(124px, 1.13fr) minmax(87px, .82fr) minmax(141px, 1.2fr); --gutter: 8px; }
+    .timeline-date { font-size: 22px; }
+    .timeline-time { font-size: 19px; }
+    .timeline-values { gap: 6px; }
+    .station-row { grid-template-columns: 18px minmax(127px, .9fr) minmax(0, 1.5fr); column-gap: 9px; }
+  }
+  @media (min-width: 861px) and (max-width: 999px) {
+    .schedule-workspace { width: calc(100% - 32px); }
+    .itinerary-preview, .schedule-editor { padding-inline: 20px; }
+    .destination-line { column-gap: 6px; }
+    .time-grid { --tracks: var(--label-width) minmax(110px, 1.1fr) minmax(80px, .8fr) minmax(130px, 1fr); --gutter: 6px; }
+    .native-face { font-size: 14px; padding-inline: 8px; }
+    .preset { font-size: 13px; }
+    .duration-note .amount { font-size: 24px; }
+    .preview-destination { font-size: 55px; }
+    .timeline-date { font-size: 20px; }
+    .timeline-time { font-size: 17px; }
+    .timeline li { padding-left: 18px; }
+    .timeline-weekday { font-size: 12px; }
+  }
+  @media (max-width: 860px) {
+    .schedule-workspace { width: min(730px, calc(100% - 40px)); margin: 26px auto 28px; }
+    .page-heading { margin-bottom: 18px; }
+    .schedule-sheet { display: flex; flex-direction: column; border-radius: 12px; }
+    .itinerary-preview { padding: 0; border-radius: 11px 11px 0 0; }
+    .preview-mast { display: none; }
+    .preview-toggle { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 48px; padding: 4px 21px; border: none; border-radius: inherit; font-size: 14px; font-weight: 550; background: transparent; color: #f0f6ef; text-align: left; }
+    .preview-toggle:focus-visible { outline-color: var(--leaf) !important; outline-offset: -4px !important; }
+    .preview-toggle-state { margin-left: auto; display: flex; align-items: center; gap: 4px; color: #d4e7cc; font-size: 13px; }
+    .preview-toggle-state .ico { width: 15px; height: 15px; }
+    .preview-toggle[aria-expanded="true"] .preview-toggle-state .ico { transform: rotate(180deg); }
+    .preview-details { padding: 0 23px 24px; }
+    .itinerary-preview:not([data-open="true"]) .preview-details { display: none; }
+    .preview-coverline { padding: 8px 0 19px; }
+    .preview-destination { font-size: 57px; }
+    .timeline { padding: 20px 0; }
+    .timeline li { padding-bottom: 18px; }
+    .preview-boarding { padding-top: 18px; }
+    .schedule-editor { padding: 24px; }
+    .destination-line { column-gap: 7px; }
+    .time-grid { --tracks: var(--label-width) minmax(120px, 1.1fr) minmax(88px, .8fr) minmax(142px, 1.1fr); --gutter: 7px; }
+  }
+  @media (max-width: 580px) {
+    .schedule-workspace { width: calc(100% - 28px); margin: 19px auto 22px; }
+    .page-heading { gap: 6px 7px; margin-bottom: 15px; }
+    .page-heading h1 { font-size: 28px; }
+    .page-heading p { grid-column: 1 / -1; font-size: 13px; }
+    .reopen-action { grid-column: 2; grid-row: 1; min-height: 40px; padding-inline: 9px; gap: 6px; font-size: 13px; }
+    .preview-toggle { padding-inline: 16px; }
+    .schedule-editor { padding: 19px 15px 18px; }
+    .destination-line { grid-template-columns: 1fr; gap: 8px; padding-bottom: 17px; }
+    .editor-caption h2, .destination-label strong { font-size: 18px; }
+    .destination-label, .editor-caption { gap: 8px; }
+    .destination-label { flex-direction: row; align-items: baseline; }
+    .time-group { padding: 17px 0 16px; }
+    .time-grid { margin-top: 5px; }
+    .time-headings { display: none; }
+    .time-entry { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 5px 8px; padding-top: 5px; }
+    .time-entry + .time-entry { margin-top: 7px; border-top: 1px solid #e6ebe3; }
+    .time-entry .time-label { grid-column: 1 / -1; grid-row: 1; font-size: 14px; }
+    .time-entry .presets { grid-column: 1 / -1; grid-row: 1; justify-self: end; width: 156px; }
+    .time-entry .native-field { grid-row: 2; }
+    .time-entry .native-field.is-date { grid-column: 1; }
+    .time-entry .native-field.is-time { grid-column: 2; }
+    .preset { height: 40px; }
+    .preset span { min-height: 30px; }
+    .native-face { font-size: 16px; }
+    .boarding-group { padding-top: 17px; }
+    .station-search { width: min(42%, 152px); padding-inline: 8px; gap: 5px; }
+    .station-search input { height: 40px; font-size: 14px; }
+    .station-list { margin-top: 10px; }
+    .station-row { grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 1px 10px; padding: 9px 8px; }
+    .station-row input { grid-row: 1 / 3; align-self: center; }
+    .station-name { grid-column: 2; font-size: 15px; }
+    .station-description { grid-column: 2; }
+  }
+  @media (max-width: 350px) {
+    .schedule-workspace { width: calc(100% - 18px); }
+    .schedule-editor { padding-inline: 12px; }
+    .page-heading h1 { font-size: 25px; }
+    .time-entry .presets { width: 141px; }
+    .editor-caption { gap: 5px; }
+  }
+</style>
+<style>
+  #wb-reopen-dialog {
+    box-sizing: border-box; max-width: min(456px, calc(100vw - 28px)); width: 100%;
+    max-height: calc(100dvh - 32px); overflow: auto; padding: 0; margin: auto;
+    border: 1px solid #ccd9cc; border-radius: 14px; background: white; color: #223a2c;
+    box-shadow: 0 18px 72px #10271e2e; text-align: left;
+    font: 14px/1.5 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  }
+  #wb-reopen-dialog::backdrop { background: rgb(21 39 29 / 38%); }
+  #wb-reopen-dialog *, #wb-reopen-dialog *::before, #wb-reopen-dialog *::after { box-sizing: border-box; }
+  #wb-reopen-dialog [hidden] { display: none !important; }
+  #wb-reopen-dialog form, #wb-reopen-dialog .wb-result { display: grid; gap: 17px; margin: 0; padding: 26px; }
+  #wb-reopen-dialog h2 { margin: 0; padding: 0; font: 700 21px/1.4 "Microsoft YaHei", sans-serif; color: #20372c; letter-spacing: 0; }
+  #wb-reopen-dialog h2::before, #wb-reopen-dialog h2::after { display: none; }
+  #wb-reopen-dialog p, #wb-reopen-dialog dl, #wb-reopen-dialog dt, #wb-reopen-dialog dd { margin: 0; }
+  #wb-reopen-dialog .wb-sub { margin-top: 4px; line-height: 1.6; color: #54685c; }
+  #wb-reopen-dialog fieldset { display: block; min-width: 0; margin: 0; padding: 0; border: 0; color: inherit; background: none; }
+  #wb-reopen-dialog legend { margin: 0 0 7px; padding: 0; font-size: 14px; font-weight: 650; color: inherit; }
+  #wb-reopen-dialog .wb-input-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px; }
+  #wb-reopen-dialog .wb-input-row input { display: block; width: 100%; min-width: 0; appearance: auto; height: 44px; padding: 6px 10px; border: 1px solid #809885; border-radius: 7px; font: inherit; font-variant-numeric: tabular-nums; background: #fff; color: #20372c; }
+  #wb-reopen-dialog .wb-presets, #wb-reopen-dialog .wb-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+  #wb-reopen-dialog .wb-presets { margin-top: 8px; }
+  #wb-reopen-dialog button { all: unset; box-sizing: border-box; font: inherit; cursor: pointer; color: #294634; padding: 8px 14px; border: 1px solid #b9cabc; background: white; border-radius: 7px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+  #wb-reopen-dialog button:hover { background: #f2f6f1; }
+  #wb-reopen-dialog .wb-presets button { min-height: 32px; padding: 4px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #wb-reopen-dialog .wb-presets button[aria-pressed="true"] { background: #eaf4e7; color: #1c623f; border-color: #658b6c; font-weight: 650; }
+  #wb-reopen-dialog .wb-values { display: grid; gap: 7px; padding: 12px 14px; border-radius: 8px; background: #f3f7ef; }
+  #wb-reopen-dialog .wb-values div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; }
+  #wb-reopen-dialog .wb-values dt { color: #506459; }
+  #wb-reopen-dialog .wb-values dd { color: #223b2c; font-variant-numeric: tabular-nums; font-weight: 620; }
+  #wb-reopen-dialog .wb-publish { display: inline-flex; align-items: center; gap: 8px; flex-direction: row; width: max-content; height: auto; color: #263d2c; font-size: 14px; font-weight: 500; cursor: pointer; }
+  #wb-reopen-dialog .wb-publish input { position: static; appearance: auto; width: 17px; height: 17px; accent-color: #247a52; opacity: 1; margin: 0; clip-path: none; }
+  #wb-reopen-dialog .wb-actions { justify-content: flex-end; }
+  #wb-reopen-dialog button.wb-primary { background: #236c48; color: white; border-color: #236c48; font-weight: 650; }
+  #wb-reopen-dialog button.wb-primary:hover { background: #1b593b; }
+  #wb-reopen-dialog :focus-visible { outline: 3px solid #357c51; outline-offset: 2px; }
+  #wb-reopen-dialog .wb-error { color: #933d35; font-size: 14px; }
+  @media (max-width: 430px) {
+    #wb-reopen-dialog form, #wb-reopen-dialog .wb-result { padding: 18px; gap: 15px; }
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.3 12s3.65-6.6 9.7-6.6 9.7 6.6 9.7 6.6-3.65 6.6-9.7 6.6S2.3 12 2.3 12Z"/><circle cx="12" cy="12" r="2.65"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M20.2 10A8.1 8.1 0 0 0 6.8 5.7L3.8 8.5M3.8 3.9v4.8h4.8M3.8 14a8.1 8.1 0 0 0 13.4 4.3l3-2.8m0 4.6v-4.8h-4.8"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19.4 10c0 5-7.4 11-7.4 11S4.6 15 4.6 10a7.4 7.4 0 1 1 14.8 0Z"/><circle cx="12" cy="10" r="2.4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.4" y="5.2" width="17.2" height="15.8" rx="2.2"/><path d="M7.6 3v4.5M16.4 3v4.5M3.8 10h16.4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8"/><path d="M12 7v5l3.35 2.05"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.1" cy="10.1" r="6.35"/><path d="m15 15 5.3 5.3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6.2 9.3 5.8 5.6 5.8-5.6"/></symbol>
+</svg>
+<main class="schedule-workspace">
+  <header class="page-heading">
+    <h1>时间与地点</h1>
+    <p>草稿可暂不填时间，发布前须补齐三个时间。</p>
+    <button class="reopen-action" data-action="reopen" type="button"><svg aria-hidden="true" class="ico"><use href="#i-repeat"/></svg>换时间重开一期</button>
+  </header>
+  <div class="schedule-sheet">
+    <aside class="itinerary-preview" aria-label="报名行程预览" data-open="false">
+      <div class="preview-mast"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>报名行程预览</div>
+      <button class="preview-toggle" type="button" aria-expanded="false" aria-controls="preview-details">
+        <svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>报名行程预览
+        <span class="preview-toggle-state"><span id="toggle-label">展开</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></span>
+      </button>
+      <div class="preview-details" id="preview-details">
+        <div class="preview-coverline">
+          <h2 class="preview-destination" id="preview-destination">福清</h2>
+          <dl class="duration-note"><dt>活动历时</dt><dd id="duration-value"></dd></dl>
+        </div>
+        <ol class="timeline" id="timeline" aria-label="行程时间轴"></ol>
+        <section class="preview-boarding" aria-labelledby="preview-points-title">
+          <div class="preview-boarding-title"><h3 id="preview-points-title">上车地点</h3><span id="preview-count">1 处</span></div>
+          <ul class="preview-stations" id="preview-stations"></ul>
+          <div class="preview-meeting" id="preview-meeting" hidden><strong>具体集合地点</strong><p></p></div>
+        </section>
+      </div>
+    </aside>
+    <section class="schedule-editor" aria-label="编辑时间与地点">
+      <div class="destination-line">
+        <label for="destination" class="destination-label"><strong>活动目的地</strong><span class="field-optionality">选填</span></label>
+        <div class="text-entry">
+          <svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg>
+          <input type="text" id="destination" data-field="destination" maxlength="200" value="福清" placeholder="填写目的地">
+          <output for="destination" id="destination-count" aria-label="已用字数">2 / 200</output>
+        </div>
+      </div>
+      <section class="time-group" aria-labelledby="times-title">
+        <div class="group-head">
+          <div class="editor-caption"><h2 id="times-title">时间安排</h2></div>
+          <span class="timezone"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>北京时间</span>
+        </div>
+        <div class="time-grid">
+          <div class="time-headings" aria-hidden="true"><span>日期</span><span>时间</span><span>快捷时间</span></div>
+          <div id="time-entries"></div>
+        </div>
+        <p class="schedule-feedback" id="time-feedback" role="status" hidden></p>
+      </section>
+      <section class="boarding-group" aria-labelledby="boarding-title">
+        <div class="group-head">
+          <div class="editor-caption"><h2 id="boarding-title">上车地点</h2><output class="selection-count" id="selection-count">已选 1 处</output></div>
+          <label class="station-search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="station-search" aria-label="按站名、地址或线路搜索上车地点" placeholder="搜索站点"></label>
+        </div>
+        <ul class="station-list" id="station-list"></ul>
+        <p class="station-empty" id="station-empty" role="status" hidden>没有匹配的上车地点。</p>
+        <p class="boarding-note">可多选，报名时每人选择一处。站点由「上车点设置」维护。</p>
+        <div class="meeting-group" id="meeting-group" hidden>
+          <label for="meeting">具体集合地点</label>
+          <div class="text-entry">
+            <input type="text" id="meeting" data-field="meeting" maxlength="200" placeholder="填写具体集合地点">
+            <output for="meeting" id="meeting-count" aria-label="已用字数">0 / 200</output>
+          </div>
+        </div>
+      </section>
+    </section>
+  </div>
+</main>
+<script>
+  (() => {
+    'use strict';
+    const byId = id => document.getElementById(id);
+    const create = (tag, className, value) => {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      if (value !== undefined) element.textContent = value;
+      return element;
+    };
+    const icon = name => {
+      const namespace = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(namespace, 'svg');
+      const use = document.createElementNS(namespace, 'use');
+      svg.setAttribute('class', 'ico');
+      svg.setAttribute('aria-hidden', 'true');
+      use.setAttribute('href', '#i-' + name);
+      svg.append(use);
+      return svg;
+    };
+    const intervals = [
+      { key: 'start', label: '开始时间', dateLabel: '开始日期', preview: '活动开始', date: '2027-01-01', time: '09:00', presets: ['09:00', '14:00', '19:00'] },
+      { key: 'end', label: '结束时间', dateLabel: '结束日期', preview: '活动结束', date: '2027-01-02', time: '17:00', presets: ['12:00', '17:00', '21:00'] },
+      { key: 'deadline', label: '报名截止', dateLabel: '报名截止日期', preview: '报名截止', date: '2026-12-30', time: '18:00', presets: ['18:00', '20:00', '22:00'] }
+    ];
+    const points = [
+      { id: 'dongfang', name: '东芳山庄[公交站]', detail: '58路、126路、26路、91路、109路等12条线路' },
+      { id: 'kfc', name: '肯德基(城市广场店)', detail: '福建省厦门市湖里区嘉禾路468号' },
+      { id: 'shitang', name: '石塘[公交站]', detail: '890路、807路、841路、843路、855路等11条线路' },
+      { id: 'yunding', name: '云顶南路茂后[公交站]', detail: '47路' },
+      { id: 'chengnan', name: '城南[公交站]', detail: '690路、618路、631路、680路、615路等14条线路' }
+    ];
+    const rows = new Map();
+    const entries = new Map();
+    const stationChecks = new Map();
+    const weekdayFormatter = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', weekday: 'short' });
+    function nativeField(type, interval) {
+      const wrapper = create('div', 'native-field is-' + type);
+      const face = create('span', 'native-face');
+      face.setAttribute('aria-hidden', 'true');
+      const value = create('span');
+      face.append(value, icon(type === 'date' ? 'calendar' : 'clock'));
+      const input = create('input');
+      input.type = type;
+      input.id = interval.key + '-' + type;
+      input.dataset.field = input.id;
+      input.setAttribute('aria-label', type === 'date' ? interval.dateLabel : interval.key === 'deadline' ? '报名截止时间' : interval.label);
+      input.value = interval[type];
+      wrapper.append(face, input);
+      return { wrapper, input, value };
+    }
+    for (const interval of intervals) {
+      const row = create('div', 'time-entry');
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', interval.label);
+      const date = nativeField('date', interval);
+      const time = nativeField('time', interval);
+      const presets = create('div', 'presets');
+      presets.setAttribute('role', 'group');
+      presets.setAttribute('aria-label', interval.label + '快捷选择');
+      for (const choice of interval.presets) {
+        const button = create('button', 'preset');
+        button.type = 'button';
+        button.setAttribute('aria-label', interval.label + '设为 ' + choice);
+        button.dataset.choice = choice;
+        button.append(create('span', '', choice));
+        button.addEventListener('click', () => {
+          time.input.value = choice;
+          time.input.dispatchEvent(new Event('input', { bubbles: true }));
+          time.input.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        presets.append(button);
+      }
+      row.append(create('span', 'time-label', interval.label), date.wrapper, time.wrapper, presets);
+      byId('time-entries').append(row);
+      rows.set(interval.key, { date, time, presets });
+    }
+    for (const key of ['deadline', 'start', 'end']) {
+      const entry = create('li');
+      entry.dataset.step = key;
+      const marker = create('span', 'timeline-marker');
+      marker.setAttribute('aria-hidden', 'true');
+      const title = create('div', 'timeline-label', intervals.find(item => item.key === key).preview);
+      const values = create('div', 'timeline-values');
+      const date = create('time', 'timeline-date');
+      const weekday = create('span', 'timeline-weekday');
+      const time = create('time', 'timeline-time');
+      values.append(date, weekday, time);
+      entry.append(marker, title, values);
+      byId('timeline').append(entry);
+      entries.set(key, { date, weekday, time });
+    }
+    function timestamp(key) {
+      const { date, time } = rows.get(key);
+      if (!date.input.value || !time.input.value) return NaN;
+      return Date.parse(date.input.value + 'T' + time.input.value + '+08:00');
+    }
+    function showDuration(minutes) {
+      const output = byId('duration-value');
+      output.replaceChildren();
+      if (!Number.isFinite(minutes) || minutes < 0) {
+        output.append(create('span', 'amount', '—'));
+        return;
+      }
+      const hours = Math.floor(minutes / 60);
+      const remainder = minutes % 60;
+      if (hours || !remainder) output.append(create('span', 'amount', hours), create('span', 'unit', '小时'));
+      if (remainder) output.append(create('span', 'amount', remainder), create('span', 'unit', '分'));
+    }
+    function updateTimes() {
+      for (const key of rows.keys()) {
+        const { date, time, presets } = rows.get(key);
+        const entry = entries.get(key);
+        const day = date.input.value;
+        const hour = time.input.value;
+        date.value.textContent = day ? day.split('-').join(' / ') : '选择日期';
+        time.value.textContent = hour || '选择时间';
+        date.value.classList.toggle('is-empty', !day);
+        time.value.classList.toggle('is-empty', !hour);
+        entry.date.textContent = day ? day.split('-').join('.') : '待填日期';
+        entry.time.textContent = hour || '待填时间';
+        entry.date.classList.toggle('pending', !day);
+        entry.time.classList.toggle('pending', !hour);
+        const calendarDay = day ? new Date(day + 'T12:00:00+08:00') : null;
+        entry.weekday.textContent = calendarDay && Number.isFinite(calendarDay.getTime()) ? weekdayFormatter.format(calendarDay) : '';
+        if (day) entry.date.dateTime = day;
+        else entry.date.removeAttribute('datetime');
+        if (hour) entry.time.dateTime = hour;
+        else entry.time.removeAttribute('datetime');
+        for (const button of presets.children) button.setAttribute('aria-pressed', String(button.dataset.choice === hour));
+      }
+      const start = timestamp('start');
+      const end = timestamp('end');
+      const deadline = timestamp('deadline');
+      showDuration(Math.round((end - start) / 60000));
+      const feedback = [];
+      if (end < start) feedback.push('结束时间早于开始时间，请核对。');
+      if (deadline > start) feedback.push('报名截止晚于开始时间，请核对。');
+      byId('time-feedback').textContent = feedback.join(' ');
+      byId('time-feedback').hidden = feedback.length === 0;
+    }
+    function stationTitle(point) {
+      const title = create('span', 'station-name');
+      if (point.name.endsWith('[公交站]')) {
+        title.textContent = point.name.slice(0, -5);
+        title.append(create('span', 'station-kind', '公交站'));
+      } else {
+        title.textContent = point.name.replace('(', '（').replace(')', '）');
+      }
+      return title;
+    }
+    function pointDescription(point, tag, className) {
+      const description = create(tag, className);
+      const routeParts = point.detail.match(/\d+路、?|等\d+条线路/g);
+      if (!routeParts) {
+        description.textContent = point.detail;
+        return description;
+      }
+      for (const part of routeParts) {
+        if (description.childElementCount) description.append(create('wbr'));
+        description.append(create('span', 'route-token', part));
+      }
+      return description;
+    }
+    for (const point of points) {
+      const item = create('li');
+      const row = create('label', 'station-row');
+      const check = create('input');
+      check.type = 'checkbox';
+      check.value = point.id;
+      check.checked = point.id === 'kfc';
+      check.setAttribute('aria-label', point.name);
+      check.setAttribute('aria-describedby', 'detail-' + point.id);
+      const detail = pointDescription(point, 'span', 'station-description');
+      detail.id = 'detail-' + point.id;
+      row.append(check, stationTitle(point), detail);
+      item.append(row);
+      byId('station-list').append(item);
+      stationChecks.set(point.id, { check, item });
+    }
+    function updateStations() {
+      const selected = points.filter(point => stationChecks.get(point.id).check.checked);
+      byId('selection-count').textContent = '已选 ' + selected.length + ' 处';
+      byId('preview-count').textContent = selected.length + ' 处';
+      const preview = byId('preview-stations');
+      preview.replaceChildren();
+      for (const point of selected) {
+        const item = create('li');
+        const glyph = create('span', 'station-glyph');
+        glyph.append(icon('pin'));
+        const text = create('div');
+        const name = point.name.replace('[公交站]', '（公交站）').replace('(', '（').replace(')', '）');
+        text.append(create('strong', '', name), pointDescription(point, 'small', ''));
+        item.append(glyph, text);
+        preview.append(item);
+      }
+      if (selected.length === 0) preview.append(create('li', 'preview-empty', '尚未选择上车地点'));
+      const meeting = byId('meeting').value;
+      byId('meeting-group').hidden = selected.length > 0 && !meeting;
+      byId('meeting-count').textContent = meeting.length + ' / 200';
+      byId('preview-meeting').hidden = !meeting.trim();
+      byId('preview-meeting').querySelector('p').textContent = meeting.trim();
+    }
+    function updateDestination() {
+      const value = byId('destination').value;
+      const title = byId('preview-destination');
+      const visibleName = value.trim() || '活动行程';
+      title.textContent = visibleName;
+      title.dataset.length = visibleName.length > 12 ? 'long' : visibleName.length > 3 ? 'medium' : 'short';
+      byId('destination-count').textContent = value.length + ' / 200';
+    }
+    function searchPoints() {
+      const normalize = value => value.normalize('NFKC').toLocaleLowerCase().replace(/\s/g, '');
+      const query = normalize(byId('station-search').value);
+      let count = 0;
+      for (const point of points) {
+        const match = normalize(point.name + point.detail).includes(query);
+        stationChecks.get(point.id).item.hidden = !match;
+        if (match) count++;
+      }
+      byId('station-empty').hidden = count !== 0;
+      byId('station-list').hidden = count === 0;
+    }
+    for (const eventName of ['input', 'change']) {
+      byId('time-entries').addEventListener(eventName, updateTimes);
+      byId('destination').addEventListener(eventName, updateDestination);
+      byId('meeting').addEventListener(eventName, updateStations);
+    }
+    byId('station-list').addEventListener('change', updateStations);
+    byId('station-search').addEventListener('input', searchPoints);
+    const previewToggle = document.querySelector('.preview-toggle');
+    previewToggle.addEventListener('click', () => {
+      const open = previewToggle.getAttribute('aria-expanded') !== 'true';
+      document.querySelector('.itinerary-preview').dataset.open = String(open);
+      previewToggle.setAttribute('aria-expanded', String(open));
+      byId('toggle-label').textContent = open ? '收起' : '展开';
+    });
+    updateDestination();
+    updateTimes();
+    updateStations();
+  })();
+</script>
+<dialog id="wb-reopen-dialog" aria-labelledby="wb-reopen-title">
+  <form id="wb-reopen-form" novalidate>
+    <div>
+      <h2 id="wb-reopen-title">复制活动，开新一期</h2>
+      <p class="wb-sub">新一期沿用本期的活动时长和报名提前量。</p>
+    </div>
+    <fieldset>
+      <legend>新一期开始时间</legend>
+      <div class="wb-input-row">
+        <input type="date" required id="wb-new-date" aria-label="新一期开始日期">
+        <input type="time" required id="wb-new-time" aria-label="新一期开始时刻">
+      </div>
+      <div class="wb-presets" role="group" aria-label="新一期快捷时间">
+        <button type="button" data-wb-time="08:00">08:00</button>
+        <button type="button" data-wb-time="09:00">09:00</button>
+        <button type="button" data-wb-time="14:00">14:00</button>
+      </div>
+    </fieldset>
+    <dl class="wb-values">
+      <div><dt>结束时间</dt><dd id="wb-next-end"></dd></div>
+      <div><dt>报名截止</dt><dd id="wb-next-deadline"></dd></div>
+    </dl>
+    <label class="wb-publish"><input id="wb-new-publish" type="checkbox">立即发布新一期</label>
+    <p class="wb-error" id="wb-reopen-error" role="alert" hidden></p>
+    <div class="wb-actions">
+      <button type="button" data-wb-close>取消</button>
+      <button class="wb-primary" type="submit" id="wb-submit">预览草稿</button>
+    </div>
+  </form>
+  <div class="wb-result" id="wb-result" hidden>
+    <div>
+      <h2 id="wb-result-title" tabindex="-1">新一期草稿预览</h2>
+      <p class="wb-sub">本地原型预览</p>
+    </div>
+    <dl class="wb-values">
+      <div><dt>开始时间</dt><dd id="wb-result-start"></dd></div>
+      <div><dt>结束时间</dt><dd id="wb-result-end"></dd></div>
+      <div><dt>报名截止</dt><dd id="wb-result-deadline"></dd></div>
+    </dl>
+    <div class="wb-actions">
+      <button type="button" id="wb-back">调整时间</button>
+      <button type="button" class="wb-primary" data-wb-close>完成</button>
+    </div>
+  </div>
+</dialog>
+<script>
+(() => {
+  const dialog = document.getElementById('wb-reopen-dialog');
+  const form = dialog.querySelector('form');
+  const date = dialog.querySelector('#wb-new-date');
+  const clock = dialog.querySelector('#wb-new-time');
+  const publish = dialog.querySelector('#wb-new-publish');
+  const submit = dialog.querySelector('#wb-submit');
+  const error = dialog.querySelector('#wb-reopen-error');
+  const result = dialog.querySelector('#wb-result');
+  const resultTitle = dialog.querySelector('#wb-result-title');
+  const dayMs = 86400000;
+  let duration, lead, opener;
+
+  function localDateTime(ms) {
+    return new Date(ms + 8 * 3600000).toISOString().slice(0, 16);
+  }
+  function readable(ms) {
+    return Number.isFinite(ms) ? localDateTime(ms).replace('T', ' ') : '待补齐';
+  }
+  function epoch(day, time) {
+    return day && time ? Date.parse(day + 'T' + time + '+08:00') : NaN;
+  }
+  function readMoment(key) {
+    const dateField = document.querySelector('[data-field="' + key + '-date"]');
+    const timeField = document.querySelector('[data-field="' + key + '-time"]');
+    return epoch(dateField?.value, timeField?.value);
+  }
+  function write(id, ms) {
+    dialog.querySelector('#wb-' + id).textContent = readable(ms);
+  }
+  function render() {
+    const next = epoch(date.value, clock.value);
+    write('next-end', next + duration);
+    write('next-deadline', next - lead);
+    submit.textContent = publish.checked ? '预览发布' : '预览草稿';
+    dialog.querySelectorAll('[data-wb-time]').forEach(button => {
+      button.setAttribute('aria-pressed', String(clock.value === button.dataset.wbTime));
+    });
+    error.hidden = true;
+  }
+  function showEditor() {
+    result.hidden = true;
+    form.hidden = false;
+    dialog.setAttribute('aria-labelledby', 'wb-reopen-title');
+  }
+  function showError(message) {
+    error.textContent = message;
+    error.hidden = false;
+  }
+  document.addEventListener('click', event => {
+    const trigger = event.target.closest('[data-action="reopen"]');
+    if (!trigger || dialog.open) return;
+    opener = trigger;
+    const start = readMoment('start');
+    duration = readMoment('end') - start;
+    lead = start - readMoment('deadline');
+    const now = Date.now();
+    const earliest = now + Math.max(Number.isFinite(lead) ? lead : 0, 3600000);
+    const week = 7 * dayMs;
+    let suggestion = Number.isFinite(start) ? start : now + week;
+    if (suggestion <= earliest) suggestion += (Math.floor((earliest - suggestion) / week) + 1) * week;
+    const [newDay, newClock] = localDateTime(suggestion).split('T');
+    date.value = newDay;
+    clock.value = newClock;
+    publish.checked = false;
+    showEditor();
+    render();
+    dialog.showModal();
+    date.focus();
+  });
+  form.addEventListener('input', render);
+  dialog.querySelectorAll('[data-wb-time]').forEach(button => {
+    button.addEventListener('click', () => { clock.value = button.dataset.wbTime; render(); });
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const next = epoch(date.value, clock.value);
+    if (!Number.isFinite(next) || next <= Date.now()) {
+      showError('请选择未来的新出发时间。');
+      date.focus();
+      return;
+    }
+    if (!Number.isFinite(duration) || !Number.isFinite(lead) || duration < 0 || lead < 0) {
+      showError('请先在原活动中补齐时间，并核对三个节点的先后顺序。');
+      return;
+    }
+    write('result-start', next);
+    write('result-end', next + duration);
+    write('result-deadline', next - lead);
+    resultTitle.textContent = publish.checked ? '新一期发布预览' : '新一期草稿预览';
+    form.hidden = true;
+    result.hidden = false;
+    dialog.setAttribute('aria-labelledby', 'wb-result-title');
+    resultTitle.focus();
+  });
+  dialog.querySelector('#wb-back').addEventListener('click', () => { showEditor(); date.focus(); });
+  dialog.querySelectorAll('[data-wb-close]').forEach(button => button.addEventListener('click', () => dialog.close()));
+  dialog.addEventListener('close', () => opener?.focus());
+})();
+</script>
+</body>
+</html>
