@@ -4,7 +4,6 @@
   <block wx:elif="{{activity}}">
     <view class="article-cover-wrap">
       <image class="article-cover" src="{{activity.coverUrl}}" mode="widthFix" data-url="{{activity.coverUrl}}" bindtap="previewPhoto" aria-label="查看活动封面" />
-      <button open-type="share" class="share" aria-label="分享活动" hover-class="share-pressed"><image class="share-icon" src="/assets/icons-slate/share.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
     </view>
     <view class="article-head">
       <view class="article-title">{{activity.title}}</view>
@@ -114,12 +113,38 @@
       <view class="section-bar">注意事项</view>
       <text class="section-body signup-copy">{{activity.precautions}}</text>
     </view>
-    <view class="sticky-action">
-      <button wx:if="{{showSignupLoading}}" class="secondary" loading disabled>正在查询报名状态</button>
-      <button wx:elif="{{registrationError}}" class="secondary" bindtap="retry">重试报名状态查询</button>
-      <button wx:elif="{{registration && registration.status === 'CONFIRMED'}}" class="secondary" loading="{{cancelling}}" disabled="{{cancelling || !activity.canCancel}}" bindtap="cancel">{{activity.status === 'CANCELLED' ? '活动已取消' : (!activity.canCancel ? '已报名 · 已过取消截止时间' : '已报名 · 取消报名')}}</button>
-      <button wx:elif="{{activeOrder}}" class="primary" bindtap="activityOrders">{{activeOrderText}} · 查看订单</button>
-      <button wx:else class="primary" disabled="{{!activity.enabled}}" bindtap="register">{{activity.label}}</button>
+    <view class="sticky-action detail-action-bar">
+      <view class="action-shortcuts">
+        <button class="action-icon-btn" hover-class="action-icon-btn-pressed" bindtap="goHome" aria-label="返回首页">
+          <image class="action-icon-img" src="/assets/icons-slate/home.svg" mode="aspectFit" aria-hidden="{{true}}" />
+          <text class="action-icon-label">首页</text>
+        </button>
+        <button open-type="share" class="action-icon-btn" hover-class="action-icon-btn-pressed" aria-label="分享活动">
+          <image class="action-icon-img" src="/assets/icons-slate/share.svg" mode="aspectFit" aria-hidden="{{true}}" />
+          <text class="action-icon-label">分享</text>
+        </button>
+        <button
+          open-type="contact"
+          session-from="{{consultSessionFrom}}"
+          show-message-card="{{true}}"
+          send-message-title="{{activity.title || 'Wildboy 活动咨询'}}"
+          send-message-path="/pages/detail/index?id={{id}}"
+          send-message-img="{{activity.coverUrl}}"
+          class="action-icon-btn"
+          hover-class="action-icon-btn-pressed"
+          aria-label="咨询客服"
+        >
+          <image class="action-icon-img" src="/assets/icons-slate/consult.svg" mode="aspectFit" aria-hidden="{{true}}" />
+          <text class="action-icon-label">咨询</text>
+        </button>
+      </view>
+      <view class="action-cta">
+        <button wx:if="{{showSignupLoading}}" class="secondary" loading disabled>正在查询报名状态</button>
+        <button wx:elif="{{registrationError}}" class="secondary" bindtap="retry">重试报名状态查询</button>
+        <button wx:elif="{{registration && registration.status === 'CONFIRMED'}}" class="secondary" loading="{{cancelling}}" disabled="{{cancelling || !activity.canCancel}}" bindtap="cancel">{{activity.status === 'CANCELLED' ? '活动已取消' : (!activity.canCancel ? '已报名 · 已过取消截止时间' : '已报名 · 取消报名')}}</button>
+        <button wx:elif="{{activeOrder}}" class="primary" bindtap="activityOrders">{{activeOrderText}} · 查看订单</button>
+        <button wx:else class="primary" disabled="{{!activity.enabled}}" bindtap="register">{{activity.label}}</button>
+      </view>
     </view>
   </block>
 </view>

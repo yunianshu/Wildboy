@@ -1,6 +1,5 @@
 @import "../../styles/slate-theme.wxss";
 @import "../../styles/user-flow.wxss";
-@import "../../styles/cover-share.wxss";
 .article-page { padding-bottom: calc(110px + env(safe-area-inset-bottom)); background: var(--rf-bg); }
 /* Native navigation stays above this cover; do not position into its capsule area. */
 .article-cover-wrap { position: relative; }
@@ -30,7 +29,72 @@
 .registration-count { margin-bottom: 8px; font-weight: 600; color: var(--rf-primary-text); }
 .participant-line { padding: 4px 0; }
 .article-page > .notice { margin: 12px 16px 0; padding: 12px; }
-.article-page .sticky-action button { width: 100%; }
+.article-page .detail-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: var(--rf-surface);
+  border-top: 1px solid var(--rf-line);
+}
+.article-page .action-shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.article-page button.action-icon-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 46px !important;
+  min-width: 44px !important;
+  max-width: 48px;
+  min-height: 44px;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rf-ink);
+  font-weight: 400;
+  line-height: 1;
+}
+.article-page button.action-icon-btn::after {
+  border: 0;
+}
+.article-page .action-icon-btn-pressed {
+  background: var(--rf-soft) !important;
+}
+.article-page .action-icon-img {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+.article-page .action-icon-label {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--rf-ink);
+}
+.article-page .action-cta {
+  flex: 1;
+  min-width: 0;
+}
+.article-page .action-cta button {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 15px;
+  line-height: 44px;
+  min-height: 44px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .section-bar-row {
   display: flex;

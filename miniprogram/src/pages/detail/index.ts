@@ -136,6 +136,7 @@ Page({
   data: {
     pageMotionClass: "",
     id: "",
+    consultSessionFrom: "activity",
     contentBlocks: [] as ContentBlock[],
     contentError: "",
     activity: null as ReturnType<typeof activityView> | null,
@@ -167,7 +168,7 @@ Page({
   },
   onLoad(options) {
     const id = safeId(options.id);
-    this.setData({ id });
+    this.setData({ id, consultSessionFrom: id ? `activity:${id}` : "activity" });
     if (!id) this.setData({ loading: false, error: "活动链接无效" });
   },
   onShow() {
@@ -537,6 +538,9 @@ Page({
     const urls = this.data.activity?.recommendedGearUrls ?? [];
     const current = event.currentTarget.dataset.url;
     if (urls.includes(current)) wx.previewImage({ current, urls });
+  },
+  goHome() {
+    wx.switchTab({ url: "/pages/home/index" });
   },
   onShareAppMessage() {
     return {
