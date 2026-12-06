@@ -24,6 +24,9 @@ mvn spring-boot:run
 ```
 配置名可见 `server/.env.example`。不要将真实 `.env` 或凭据提交到 GitHub。生产不启用 dev profile。通过 HTTPS 反向代理发布，并限制 API 请求体、连接和登录请求频率。
 
+### 调用微信服务端接口
+向 `api.weixin.qq.com` 发请求的 RestClient 统一经 `WechatApiClients.create` 创建，不要各自 `RestClient.builder()`。请求体必须按定长（`Content-Length`）发送：JDK 的 HttpClient 默认把请求体按 chunked 分块发送，微信对分块传输的 POST 直接回 HTTP 412 且没有响应体，表现为取令牌成功（GET）而所有带请求体的 POST 失败。没有请求体的 GET 不受影响。本机若开着会改写请求的代理工具则复现不出来，回归测试见 `WechatApiClientsTest`。
+
 ### 管理员密码
 `ADMIN_PASSWORD_HASH` 是 BCrypt hash，建议 cost 12；不是明文密码。可在受信任本地环境通过 Spring Security `BCryptPasswordEncoder(12).encode(password)` 生成，将 hash 放在部署环境变量。密码不要作为命令行参数或写进 shell 历史。已有 Python bcrypt 环境可执行以下交互式脚本，仅输出 hash：
 ```

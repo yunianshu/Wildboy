@@ -1,14 +1,11 @@
 package com.wildboy;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.net.http.HttpClient;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -55,10 +52,7 @@ public class WechatOrderCenterService {
       @Value("${wildboy.shipping.enabled:false}") boolean enabled) {
     this.gateway = gateway;
     this.enabled = enabled;
-    var f = new JdkClientHttpRequestFactory(
-        HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-    f.setReadTimeout(Duration.ofSeconds(8));
-    client = RestClient.builder().baseUrl("https://api.weixin.qq.com").requestFactory(f).build();
+    client = WechatApiClients.create("https://api.weixin.qq.com");
   }
 
   String configuredAppId() { return gateway.appId; }

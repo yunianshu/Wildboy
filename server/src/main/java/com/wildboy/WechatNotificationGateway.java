@@ -1,12 +1,10 @@
 package com.wildboy;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.net.http.HttpClient;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -20,8 +18,7 @@ public class WechatNotificationGateway {
       @Value("${wildboy.notifications.title-key:thing1}")String titleKey,@Value("${wildboy.notifications.time-key:time2}")String timeKey,
       @Value("${wildboy.notifications.detail-key:thing3}")String detailKey,@Value("${wildboy.notifications.state:formal}")String state) {
     this.appId=appId;this.secret=secret;this.enabled=enabled;this.template=template;this.titleKey=titleKey;this.timeKey=timeKey;this.detailKey=detailKey;this.state=state;
-    var f=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());f.setReadTimeout(Duration.ofSeconds(8));
-    client=RestClient.builder().baseUrl("https://api.weixin.qq.com").requestFactory(f).build();
+    client=WechatApiClients.create("https://api.weixin.qq.com");
   }
   public boolean ready(){return enabled&&!appId.isBlank()&&!secret.isBlank()&&!template.isBlank()&&titleKey.matches("thing[0-9]+")&&timeKey.matches("time[0-9]+")&&detailKey.matches("thing[0-9]+")&&!titleKey.equals(detailKey)&&Set.of("formal","trial","developer").contains(state);}
   /** 凭据类错误（40001/40014/42001）后作废缓存 token，供订单中心等同源调用方复用。 */

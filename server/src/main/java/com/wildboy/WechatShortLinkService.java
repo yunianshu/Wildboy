@@ -1,17 +1,17 @@
 package com.wildboy;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -27,6 +27,7 @@ public class WechatShortLinkService {
   static final String SHORT_LINK_UNAVAILABLE = "SHORT_LINK_UNAVAILABLE";
   static final Duration RETRY_COOLDOWN = Duration.ofSeconds(30);
   private static final Set<Integer> CREDENTIAL_ERRORS = Set.of(40001, 40014, 42001);
+  private static final Pattern ERR_CODE = Pattern.compile("\"errcode\":(-?\\d+)");
 
   private final WechatNotificationGateway gateway;
   private final RestClient client;
@@ -36,11 +37,7 @@ public class WechatShortLinkService {
 
   public WechatShortLinkService(WechatNotificationGateway gateway) {
     this.gateway = gateway;
-    var f =
-        new JdkClientHttpRequestFactory(
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-    f.setReadTimeout(Duration.ofSeconds(8));
-    client = RestClient.builder().baseUrl("https://api.weixin.qq.com").requestFactory(f).build();
+    client = WechatApiClients.create("https://api.weixin.qq.com");
   }
 
   /**
@@ -88,12 +85,25 @@ public class WechatShortLinkService {
       // 令牌失效只需作废缓存、下次重取，不必让调用方等冷却。
       if (CREDENTIAL_ERRORS.contains(code)) gateway.invalidateToken();
       else failedAt.put(key, clock.instant());
+    } catch (HttpStatusCodeException e) {
+      // 个别错误微信回 4xx，且可能没有响应体。响应体里没有 access_token（它在请求地址里），可以记录。
+      String body = excerpt(e.getResponseBodyAsString());
+      log.warn("小程序链接生成被拒 status={} body={}", e.getStatusCode().value(), body);
+      var match = ERR_CODE.matcher(body);
+      int code = match.find() ? Integer.parseInt(match.group(1)) : -1;
+      if (CREDENTIAL_ERRORS.contains(code)) gateway.invalidateToken();
+      else failedAt.put(key, clock.instant());
     } catch (RuntimeException e) {
       // 微信把 access_token 放在查询串里，异常信息可能带出令牌，所以只记录异常类型。
       log.warn("小程序链接生成异常 error={}", e.getClass().getSimpleName());
       failedAt.put(key, clock.instant());
     }
     throw unavailable();
+  }
+
+  private static String excerpt(String body) {
+    String flat = body == null ? "" : body.strip().replaceAll("\\s+", " ");
+    return flat.length() <= 200 ? flat : flat.substring(0, 200) + "…";
   }
 
   private static ApiException unavailable() {

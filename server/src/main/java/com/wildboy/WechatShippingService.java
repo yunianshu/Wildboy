@@ -1,7 +1,6 @@
 package com.wildboy;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,7 +15,6 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -66,10 +64,7 @@ public class WechatShippingService {
     this.auth = auth;
     this.orders = orders;
     this.enabled = enabled;
-    var f = new JdkClientHttpRequestFactory(
-        HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-    f.setReadTimeout(Duration.ofSeconds(8));
-    client = RestClient.builder().baseUrl("https://api.weixin.qq.com").requestFactory(f).build();
+    client = WechatApiClients.create("https://api.weixin.qq.com");
   }
 
   /** 商城实物订单发货上报（logistics_type=1 实体物流）；非微信支付订单（免支付）无交易记录，跳过。 */

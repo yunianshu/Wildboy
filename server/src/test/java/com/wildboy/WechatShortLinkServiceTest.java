@@ -5,6 +5,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import java.time.Clock;
@@ -15,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -122,6 +124,43 @@ class WechatShortLinkServiceTest {
     assertEquals(2, requests.get());
 
     // 令牌失效不用等冷却：下一次点击重新取令牌并成功，共 4 个请求。
+    assertEquals(LINK, service.permanentLink(PAGE, "周末徒步"));
+    assertEquals(4, requests.get());
+    wechat.verify();
+  }
+
+  @Test
+  void anHttpErrorWithoutABodyCoolsDownBeforeRetrying() {
+    expectAccessToken();
+    wechat.expect(requestTo(WECHAT + "/wxa/genwxashortlink?access_token=" + TOKEN))
+        .andRespond(withStatus(HttpStatus.PRECONDITION_FAILED));
+    expectShortLink("周末徒步", LINK);
+
+    // 个别错误微信回 4xx 且没有响应体（如请求体被拒时的 412）。
+    assertUnavailable(() -> service.permanentLink(PAGE, "周末徒步"));
+    assertEquals(2, requests.get());
+    assertUnavailable(() -> service.permanentLink(PAGE, "周末徒步"));
+    assertEquals(2, requests.get());
+
+    clock.advance(WechatShortLinkService.RETRY_COOLDOWN.plusSeconds(1));
+    assertEquals(LINK, service.permanentLink(PAGE, "周末徒步"));
+    assertEquals(3, requests.get());
+    wechat.verify();
+  }
+
+  @Test
+  void anHttpCredentialErrorInvalidatesTheTokenWithoutACooldown() {
+    expectAccessToken();
+    wechat.expect(requestTo(WECHAT + "/wxa/genwxashortlink?access_token=" + TOKEN))
+        .andRespond(withStatus(HttpStatus.UNAUTHORIZED)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body("{\"errcode\":42001,\"errmsg\":\"access_token expired\"}"));
+    expectAccessToken();
+    expectShortLink("周末徒步", LINK);
+
+    assertUnavailable(() -> service.permanentLink(PAGE, "周末徒步"));
+    assertEquals(2, requests.get());
+
     assertEquals(LINK, service.permanentLink(PAGE, "周末徒步"));
     assertEquals(4, requests.get());
     wechat.verify();
