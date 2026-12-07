@@ -150,6 +150,7 @@ export interface AuthResult {
 export interface Product {
   sizes?: string[];
   colors?: string[];
+  colorImages?: Record<string, string>;
   galleryUrls?: string[];
   id: string;
   name: string;

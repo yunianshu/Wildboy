@@ -1,6 +1,6 @@
 {
   "name": "wildboy-admin",
-  "version": "1.0.54",
+  "version": "1.0.55",
   "description": "Wildboy outdoor activity administration",
   "directories": {
     "test": "tests"

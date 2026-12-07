@@ -9,7 +9,7 @@ import ConfirmDialog from "../components/ConfirmDialog.vue";
 import FormModal from "../components/FormModal.vue";
 import ProductGallery from "../components/ProductGallery.vue";
 import ProductOptions from "../components/ProductOptions.vue";
-import { productColors } from "../product-options";
+import { configuredColorImages, productColors } from "../product-options";
 import { parseProductPriceCents, productPriceInput } from "../product-price";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
 import ProductDetailPreview, {
@@ -75,6 +75,7 @@ const form = ref({
   imageUrl: "",
   sizes: [] as string[],
   colorsText: "",
+    colorImages: {} as Record<string, string>,
   galleryUrls: [] as string[],
   categoryId: "",
   priceYuan: "99.00",
@@ -100,6 +101,7 @@ function syncFormFromProduct(p: Product) {
     imageUrl: p.imageUrl,
     sizes: [...(p.sizes || [])],
     colorsText: (p.colors || []).join("\n"),
+    colorImages: { ...p.colorImages },
     galleryUrls: [...(p.galleryUrls || [])],
     categoryId: p.categoryId ?? "",
     priceYuan: (p.priceCents / 100).toFixed(2),
@@ -287,6 +289,7 @@ function validateBasicPayload(): (ProductInput & { version: number }) | null {
     imageUrl,
     sizes: form.value.sizes,
     colors: productColors(form.value.colorsText),
+    colorImages: configuredColorImages(form.value.colorsText, form.value.colorImages, [imageUrl, ...form.value.galleryUrls]),
     galleryUrls: form.value.galleryUrls,
     categoryId: form.value.categoryId,
     ...productPriceInput(priceCents, product.value.priceCents),
@@ -636,7 +639,7 @@ onUnmounted(() => {
                 :disabled="basicBusy"
               />
             </label>
-            <ProductOptions class="product-purchase-options" v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" :disabled="basicBusy" />
+            <ProductOptions class="product-purchase-options" v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="basicBusy" />
           </div>
           <ProductGallery :key="productId" v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="basicBusy" @busy="galleryBusy = $event" />
         </form>

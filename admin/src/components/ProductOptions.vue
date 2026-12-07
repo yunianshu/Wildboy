@@ -1,8 +1,22 @@
 <script setup lang="ts">
-import { PRODUCT_SIZES } from "../product-options";
-defineProps<{ disabled?: boolean }>();
+import { computed } from "vue";
+import { PRODUCT_SIZES, productColors } from "../product-options";
+const props = defineProps<{ disabled?: boolean; pictures?: string[] }>();
 const sizes = defineModel<string[]>("sizes", { required: true });
 const colorsText = defineModel<string>("colorsText", { required: true });
+const colorImages = defineModel<Record<string, string>>("colorImages", { default: () => ({}) });
+const colors = computed(() => productColors(colorsText.value));
+const images = computed(() => [...new Set((props.pictures || []).filter(Boolean))]);
+function currentImage(color: string) {
+  return images.value.includes(colorImages.value[color]) ? colorImages.value[color] : "";
+}
+function selectImage(color: string, event: Event) {
+  const url = (event.target as HTMLSelectElement).value;
+  const next = { ...colorImages.value };
+  if (url) Object.defineProperty(next, color, { value: url, enumerable: true, configurable: true, writable: true });
+  else delete next[color];
+  colorImages.value = next;
+}
 </script>
 <template>
   <fieldset class="full-field product-options" :disabled="disabled">
@@ -26,6 +40,18 @@ const colorsText = defineModel<string>("colorsText", { required: true });
         />
       </label>
     </div>
+    <details v-if="colors.length && images.length" class="color-image-list">
+      <summary>颜色配图（可选）</summary>
+      <small class="muted">可从商品图片中选择；不选时只显示颜色名称。</small>
+      <label v-for="color in colors" :key="color" class="color-image-control">
+        <span>{{ color }}</span>
+        <select :aria-label="color + '配图'" :value="currentImage(color)" @change="selectImage(color, $event)">
+          <option value="">不显示图片</option>
+          <option v-for="(url, index) in images" :key="url" :value="url">{{ index === 0 ? '商品封面' : '商品图片 ' + (index + 1) }}</option>
+        </select>
+        <img v-if="currentImage(color)" :src="currentImage(color)" alt="" referrerpolicy="no-referrer" />
+      </label>
+    </details>
     <small class="muted"
       >未设置的选项不会在小程序显示。各选项共用商品价格和库存。</small
     >
@@ -93,4 +119,8 @@ const colorsText = defineModel<string>("colorsText", { required: true });
 .product-purchase-options .color-field textarea {
   margin: 0;
 }
+.color-image-list { display: grid; gap: 8px; margin: 4px 0; }
+.color-image-list summary { cursor: pointer; font-size: 13px; }
+.color-image-control { display: grid; align-items: center; grid-template-columns: minmax(70px, 1fr) minmax(132px, 2fr) 36px; gap: 8px; margin-top: 8px; }
+.color-image-control img { width: 36px; height: 36px; border-radius: 5px; object-fit: cover; }
 </style>

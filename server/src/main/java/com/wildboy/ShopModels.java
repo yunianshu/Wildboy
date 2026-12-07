@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 public final class ShopModels {
   public enum ProductStatus {
@@ -35,7 +36,7 @@ public final class ShopModels {
       long version,
       OffsetDateTime createdAt,
       OffsetDateTime updatedAt,
-      List<String> sizes, List<String> colors, List<String> galleryUrls) {}
+      List<String> sizes, List<String> colors, List<String> galleryUrls, Map<String, String> colorImages) {}
 
   public record ProductInput(
       @NotBlank @Size(max = 120) String name,
@@ -49,7 +50,14 @@ public final class ShopModels {
       Long version,
       @Size(max = 5) List<@NotBlank @Size(max = 3) String> sizes,
       @Size(max = 20) List<@NotBlank @Size(max = 32) String> colors,
-      @Size(max = 8) List<@NotBlank @Size(max = 2048) String> galleryUrls) {
+      @Size(max = 8) List<@NotBlank @Size(max = 2048) String> galleryUrls,
+      @Size(max = 20) Map<@NotBlank @Size(max = 32) String, @NotBlank @Size(max = 2048) String> colorImages) {
+    public ProductInput(String name, String description, String imageUrl, String categoryId, int priceCents,
+        Integer originalPriceCents, int stock, ProductStatus status, Long version, List<String> sizes,
+        List<String> colors, List<String> galleryUrls) {
+      this(name, description, imageUrl, categoryId, priceCents, originalPriceCents, stock, status, version,
+          sizes, colors, galleryUrls, null);
+    }
     public ProductInput(String name, String description, String imageUrl, String categoryId, int priceCents,
         Integer originalPriceCents, int stock, ProductStatus status, Long version) {
       this(name, description, imageUrl, categoryId, priceCents, originalPriceCents, stock, status, version, null, null, null);

@@ -33,15 +33,7 @@
         <view wx:if="{{contentError}}" class="muted" bindtap="loadRichContent">{{contentError}} · 重试</view>
       </block>
       <view class="notice">价格与库存以下单确认为准。</view>
-      <view wx:if="{{product.sizes.length}}" class="product-options" aria-label="商品规格">
-        <view class="section-title small-title">规格</view>
-        <view class="option-list"><button wx:for="{{product.sizes}}" wx:key="*this" class="product-option {{selectedSize === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedSize === item ? '，已选' : ''}}" data-kind="size" data-value="{{item}}" bindtap="selectOption"><text class="product-option-label">{{item}}</text></button></view>
-      </view>
-      <view wx:if="{{product.colors.length}}" class="product-options" aria-label="商品颜色">
-        <view class="section-title small-title">颜色</view>
-        <view class="option-list"><button wx:for="{{product.colors}}" wx:key="*this" class="product-option {{selectedColor === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedColor === item ? '，已选' : ''}}" data-kind="color" data-value="{{item}}" bindtap="selectOption"><text class="product-option-label">{{item}}</text></button></view>
-      </view>
-      <view class="quantity-row"><view><view class="section-title small-title">购买数量</view><view class="muted">单种商品最多 99 件</view></view><view class="stepper"><button data-delta="-1" bindtap="changeQuantity" disabled="{{quantity <= 1}}" aria-label="减少购买数量"><image class="step-icon" src="/assets/icons-slate/minus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button><text>{{quantity}}</text><button data-delta="1" bindtap="changeQuantity" disabled="{{quantity >= product.stock || quantity >= 99}}" aria-label="增加购买数量"><image class="step-icon" src="/assets/icons-slate/plus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button></view></view>
+      <template wx:if="{{!product.sizes.length && !product.colors.length}}" is="quantity-controls" data="{{quantity: quantity, stock: product.stock}}"/>
     </view>
     <view class="sticky-action purchase-bar">
       <button
@@ -59,5 +51,43 @@
         <text>咨询</text>
       </button>
       <view class="purchase-total"><text>{{memberTotalText ? '优惠后合计' : '合计'}}</text><text class="amount-strong">{{memberTotalText || totalText}}</text></view><button class="primary" disabled="{{!product.stock}}" bindtap="buy">{{product.stock ? '立即购买' : '暂时售罄'}}</button></view>
+    <view wx:if="{{purchaseSheetOpen}}" class="purchase-sheet-layer">
+      <view class="purchase-sheet-mask" catchtap="closePurchaseSheet" catchtouchmove="keepPurchasePageStill" />
+      <view class="purchase-sheet" aria-role="dialog" aria-label="选择商品选项">
+        <view class="purchase-sheet-head" catchtouchmove="keepPurchasePageStill">
+          <text class="purchase-sheet-title">选择商品选项</text>
+          <button class="purchase-sheet-close" bindtap="closePurchaseSheet" aria-label="关闭商品选项">
+            <image src="/assets/icons-slate/close.svg" mode="aspectFit" aria-hidden="{{true}}" />
+          </button>
+        </view>
+        <scroll-view class="purchase-sheet-scroll" scroll-y="{{true}}" enhanced="{{true}}" bounces="{{false}}" show-scrollbar="{{false}}">
+          <view class="purchase-sheet-controls">
+            <view class="purchase-sheet-summary">
+              <view class="purchase-sheet-meta">
+                <text class="price">{{memberPriceText || priceText}}</text>
+                <text wx:if="{{originalPriceText}}" class="original-price">{{originalPriceText}}</text>
+                <text class="stock">库存 {{product.stock}} 件</text>
+              </view>
+              <template is="quantity-controls" data="{{quantity: quantity, stock: product.stock, compact: true}}"/>
+            </view>
+            <view wx:if="{{product.colors.length}}" class="product-options" aria-label="商品颜色">
+              <view class="section-title small-title">颜色</view>
+              <view class="option-list"><button wx:for="{{product.colors}}" wx:key="*this" class="product-option {{selectedColor === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedColor === item ? '，已选' : ''}}" data-kind="color" data-value="{{item}}" bindtap="selectOption"><image wx:if="{{colorPictureRows[index].image}}" class="product-option-image" src="{{colorPictureRows[index].image}}" mode="aspectFit" data-index="{{index}}" data-url="{{colorPictureRows[index].image}}" binderror="hideColorImage" aria-hidden="{{true}}" /><text class="product-option-label">{{item}}</text></button></view>
+            </view>
+            <view wx:if="{{product.sizes.length}}" class="product-options" aria-label="商品规格">
+              <view class="section-title small-title">规格</view>
+              <view class="option-list purchase-sizes"><button wx:for="{{product.sizes}}" wx:key="*this" class="product-option {{selectedSize === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedSize === item ? '，已选' : ''}}" data-kind="size" data-value="{{item}}" bindtap="selectOption"><text class="product-option-label">{{item}}</text></button></view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="purchase-sheet-footer" catchtouchmove="keepPurchasePageStill">
+          <button class="primary purchase-next" disabled="{{!product.stock || (product.sizes.length && !selectedSize) || (product.colors.length && !selectedColor)}}" bindtap="confirmPurchaseOptions">下一步 · {{memberTotalText || totalText}}</button>
+        </view>
+      </view>
+    </view>
   </block>
 </view>
+
+<template name="quantity-controls">
+  <view class="quantity-row {{compact ? 'quantity-compact' : ''}}" aria-label="购买数量"><view wx:if="{{!compact}}"><view class="section-title small-title">购买数量</view><view class="muted">单种商品最多 99 件</view></view><view class="stepper"><button data-delta="-1" bindtap="changeQuantity" disabled="{{quantity <= 1}}" aria-label="减少购买数量"><image class="step-icon" src="/assets/icons-slate/minus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button><text>{{quantity}}</text><button data-delta="1" bindtap="changeQuantity" disabled="{{quantity >= stock || quantity >= 99}}" aria-label="增加购买数量"><image class="step-icon" src="/assets/icons-slate/plus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button></view></view>
+</template>

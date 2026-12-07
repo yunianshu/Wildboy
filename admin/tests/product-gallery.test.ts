@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import ProductGallery from "../src/components/ProductGallery.vue";
 import ProductOptions from "../src/components/ProductOptions.vue";
 import ImageUpload from "../src/components/ImageUpload.vue";
-import { productColors } from "../src/product-options";
+import { configuredColorImages, productColors } from "../src/product-options";
 
 function mountGallery(cover = "", images: string[] = []) {
   return mount(
@@ -196,4 +196,22 @@ it("allows only the five standard sizes and preserves custom colors in input ord
   await root.get("textarea").setValue(" 沙色，黑色\n沙色,蓝色 ");
   expect(productColors(root.vm.colors)).toEqual(["沙色", "黑色", "蓝色"]);
   root.unmount();
+});
+
+it("assigns and clears a gallery image without adding a default or retaining removed images", async () => {
+  const root = mount(defineComponent({
+    components: { ProductOptions },
+    setup: () => ({ sizes: ref([]), colors: ref("藏蓝，白色"), mappings: ref({}), pictures: ref(["/assets/cover.png", "/assets/blue.png"]) }),
+    template: '<ProductOptions v-model:sizes="sizes" v-model:colors-text="colors" v-model:color-images="mappings" :pictures="pictures"/>',
+  }));
+  expect(root.findAll("img")).toHaveLength(0);
+  const blue = root.get<HTMLSelectElement>('select[aria-label="藏蓝配图"]');
+  await blue.setValue("/assets/blue.png");
+  expect(root.vm.mappings).toEqual({ 藏蓝: "/assets/blue.png" });
+  expect(root.findAll("img").map(el => el.attributes("src"))).toEqual(["/assets/blue.png"]);
+  expect(configuredColorImages("藏蓝，白色", root.vm.mappings, ["/assets/cover.png"])).toEqual({});
+  expect(configuredColorImages("白色", root.vm.mappings, ["/assets/blue.png"])).toEqual({});
+  await blue.setValue("");
+  expect(root.vm.mappings).toEqual({});
+  expect(root.findAll("img")).toHaveLength(0);
 });

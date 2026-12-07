@@ -146,7 +146,7 @@ test("the product cover has one accessible native share icon beside the image pr
   assert.match(cover[1], /bindtap="previewImage"/);
   assert.match(cover[1], /<button open-type="share" class="share" aria-label="分享商品"[^>]*>\s*<image[^>]*src="\/assets\/icons-slate\/share\.svg"[^>]*\/>\s*<\/button>/);
   assert.equal((markup.match(/open-type="share"/g) || []).length, 1);
-  assert.match(markup, /class="price-line"[\s\S]*?登录后查看会员价[\s\S]*?class="quantity-row"/);
+  assert.match(markup, /class="price-line"[\s\S]*?登录后查看会员价[\s\S]*?class="quantity-row\s/);
   const styles = fs.readFileSync(path.join(root, "pages/product/index.wxss"), "utf8");
   assert.match(styles, /\.product-gallery\s*\{[^}]*position:\s*relative/);
   assert.match(styles, /@import "\.\.\/\.\.\/styles\/cover-share\.wxss"/);

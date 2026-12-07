@@ -17,6 +17,7 @@ Page({
   _quoteGeneration: 0,
   _visible: true,
   _returnFromCheckout: false,
+  _checkoutOpening: false,
   _quoteTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   data: {
     pageMotionClass: "",
@@ -32,6 +33,8 @@ Page({
     galleryHeightPercent: DEFAULT_GALLERY_HEIGHT_PERCENT,
     selectedSize: "",
     selectedColor: "",
+    colorPictureRows: [] as { color: string; image: string; index: number }[],
+    purchaseSheetOpen: false,
     priceText: "",
     originalPriceText: "",
     totalText: "",
@@ -68,6 +71,7 @@ Page({
   },
   onHide() {
     this._visible = false;
+    if (this.data.purchaseSheetOpen) this.setData({ purchaseSheetOpen: false });
     this.clearQuote();
   },
   clearQuote() {
@@ -102,8 +106,13 @@ Page({
     try {
       const product = await request<Product>(`/shop/products/${this.data.id}`);
       if (epoch.valid(current)) {
+        const quantity = Math.max(1, Math.min(this.data.quantity, product.stock, 99));
         this.setData({
+          quantity,
           product: { ...product, sizes: product.sizes || [], colors: product.colors || [], imageUrl: mediaUrl(product.imageUrl) },
+          colorPictureRows: (product.colors || []).map((color, index) => ({ color, index,
+            image: typeof product.colorImages?.[color] === "string" ? mediaUrl(product.colorImages[color]) : "",
+          })),
           gallery: [...new Set([product.imageUrl, ...(product.galleryUrls || [])].filter(Boolean).map(mediaUrl))],
           galleryIndex: 0,
           galleryHeights: [],
@@ -116,7 +125,7 @@ Page({
             product.priceCents,
             product.originalPriceCents,
           ),
-          totalText: priceText(product.priceCents * this.data.quantity),
+          totalText: priceText(product.priceCents * quantity),
         });
         void this.refreshQuote();
       }
@@ -195,6 +204,12 @@ Page({
     if (kind === "size" && this.data.product?.sizes?.includes(value)) this.setData({ selectedSize: value });
     if (kind === "color" && this.data.product?.colors?.includes(value)) this.setData({ selectedColor: value });
   },
+  hideColorImage(event: WechatMiniprogram.CustomEvent) {
+    const { index, url } = event.currentTarget.dataset;
+    if (Number.isInteger(index) && this.data.colorPictureRows[index]?.image === url) {
+      this.setData({ ["colorPictureRows[" + index + "].image"]: "" });
+    }
+  },
   onShareAppMessage() {
     return {
       title: this.data.product?.name || "野小子装备",
@@ -203,13 +218,36 @@ Page({
     };
   },
   buy() {
+    const product = this.data.product;
+    if (!product?.stock || this._checkoutOpening || this.data.loading || this.data.error) return;
+    if (product.sizes?.length || product.colors?.length) {
+      if (!this.data.purchaseSheetOpen) this.setData({ purchaseSheetOpen: true });
+      return;
+    }
+    this.goToCheckout();
+  },
+  closePurchaseSheet() {
+    if (!this._checkoutOpening) this.setData({ purchaseSheetOpen: false });
+  },
+  keepPurchasePageStill() {},
+  confirmPurchaseOptions() {
+    if (this.data.purchaseSheetOpen) this.goToCheckout();
+  },
+  goToCheckout() {
     const { product, selectedSize, selectedColor, id, quantity } = this.data;
-    if (!product?.stock) return;
-    const error = selectionError(product, selectedSize, selectedColor);
-    if (error) { wx.showToast({ title: error, icon: "none" }); return; }
+    if (this._checkoutOpening || this.data.loading || this.data.error || !safeId(id) ||
+        !product?.stock || !Number.isInteger(quantity) || quantity < 1 ||
+        quantity > Math.min(99, product.stock) || selectionError(product, selectedSize, selectedColor)) return;
     const options = (selectedSize ? "&size=" + encodeURIComponent(selectedSize) : "")
       + (selectedColor ? "&color=" + encodeURIComponent(selectedColor) : "");
+    this._checkoutOpening = true;
     wx.navigateTo({ url: "/pages/checkout/index?id=" + id + "&quantity=" + quantity + options,
-      success: () => { this._returnFromCheckout = true; } });
+      success: () => {
+        this._returnFromCheckout = true;
+        if (this.data.purchaseSheetOpen) this.setData({ purchaseSheetOpen: false });
+      },
+      fail: () => { wx.showToast({ title: "暂时无法打开确认订单，请重试", icon: "none" }); },
+      complete: () => { this._checkoutOpening = false; },
+    });
   },
 });

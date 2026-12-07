@@ -185,7 +185,7 @@ class MembershipMergeMigrationTest {
       var legacyAttempt = db.queryForObject("SELECT confirm_reminded_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class);
       var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
-          .containsExactlyInAnyOrder("47", "47.1", "48", "49", "50", "51", "52", "53", "54", "55");
+          .containsExactlyInAnyOrder("47", "47.1", "48", "49", "50", "51", "52", "53", "54", "55", "56");
       assertThat(db.queryForList("SELECT id FROM activity WHERE archived_at IS NULL ORDER BY id", String.class))
           .containsExactly("first", "second");
       assertThat(db.queryForObject("SELECT legacy_reminder_attempt_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class)).isEqualTo(legacyAttempt);
@@ -195,6 +195,7 @@ class MembershipMergeMigrationTest {
       assertThat(db.queryForList("SELECT price_options FROM activity ORDER BY id", String.class))
           .containsExactly("[]", "[]");
       assertThat(db.queryForObject("SELECT cardinality(sizes)+cardinality(colors)+cardinality(gallery_urls) FROM product WHERE id='gear'", Integer.class)).isZero();
+      assertThat(db.queryForObject("SELECT color_images::text FROM product WHERE id='gear'", String.class)).isEqualTo("{}");
       assertThat(db.queryForMap("SELECT product_size, product_color FROM shop_order_item WHERE id='item'"))
           .containsEntry("product_size", null).containsEntry("product_color", null);
       assertThat(db.queryForList("SELECT id FROM activity_category ORDER BY sort_order", String.class))

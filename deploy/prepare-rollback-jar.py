@@ -11,6 +11,8 @@ BACKFILL = (
     MIGRATIONS + "V43_2__activity_draft_schedule.sql",
     MIGRATIONS + "V43_3__activity_categories.sql",
 )
+PICKUP = MIGRATIONS + "V55__shop_pickup.sql"
+COLOR_IMAGES = MIGRATIONS + "V56__product_color_images.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -18,14 +20,25 @@ def prepare(previous, candidate, rollback):
     with ZipFile(previous) as old, ZipFile(candidate) as new:
         old_names = set(old.namelist())
         missing = [entry for entry in BACKFILL if entry not in old_names]
-        if EARLY_BIRD not in old_names or not missing:
+        additions = {}
+        new_names = set(new.namelist())
+        if EARLY_BIRD in old_names and missing:
+            for entry in BACKFILL:
+                if entry in old_names and old.read(entry) != new.read(entry):
+                    raise ValueError(f"Rollback migration differs from deployed migration: {entry}")
+            additions.update({entry: new.read(entry) for entry in missing})
+            if STRATEGY not in old_names:
+                additions[STRATEGY] = new.read(STRATEGY)
+        # V56 only adds an optional column with a default. Older V55 code can read/write
+        # its original fields, but strict Flyway still needs the exact applied script.
+        if PICKUP in old_names and COLOR_IMAGES in new_names:
+            if COLOR_IMAGES in old_names:
+                if old.read(COLOR_IMAGES) != new.read(COLOR_IMAGES):
+                    raise ValueError(f"Rollback migration differs from deployed migration: {COLOR_IMAGES}")
+            else:
+                additions[COLOR_IMAGES] = new.read(COLOR_IMAGES)
+        if not additions:
             return False
-        for entry in BACKFILL:
-            if entry in old_names and old.read(entry) != new.read(entry):
-                raise ValueError(f"Rollback migration differs from deployed migration: {entry}")
-        additions = {entry: new.read(entry) for entry in missing}
-        if STRATEGY not in old_names:
-            additions[STRATEGY] = new.read(STRATEGY)
 
     # Append entries without recompressing Spring Boot's stored nested libraries.
     shutil.copyfile(previous, rollback)
@@ -41,4 +54,4 @@ def prepare(previous, candidate, rollback):
 
 if __name__ == "__main__":
     if prepare(*(Path(argument) for argument in sys.argv[1:])):
-        print("Prepared V44 rollback package with the original V43.x migrations.")
+        print("Prepared rollback JAR with the required original migrations.")

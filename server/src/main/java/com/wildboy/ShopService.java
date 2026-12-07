@@ -3,6 +3,9 @@ package com.wildboy;
 import static com.wildboy.Models.Page;
 import static com.wildboy.ShopModels.*;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wechat.pay.java.service.payments.model.Transaction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -22,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ShopService {
   /** 缺席确认窗口（秒）：订单过期后两次独立探测至少间隔这么久才认定微信从未建单。 */
   private static final int ABSENCE_CONFIRMATION_SECONDS = 60;
+  private static final ObjectMapper PRODUCT_JSON = new ObjectMapper();
   private final JdbcTemplate db;
   private final LegalService legal;
   private final AuthService auth;
@@ -80,7 +84,7 @@ public class ShopService {
               r.getLong("version"),
               r.getObject("created_at", OffsetDateTime.class),
               r.getObject("updated_at", OffsetDateTime.class),
-              readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"));
+              readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"), readColorImages(r));
 
   private static final String ORDER_SELECT = """
       SELECT shop_order.*,
@@ -245,6 +249,35 @@ public class ShopService {
     return gallery;
   }
 
+  private static Map<String, String> readColorImages(ResultSet row) throws SQLException {
+    try {
+      return PRODUCT_JSON.readValue(row.getString("color_images"), new TypeReference<Map<String, String>>() {});
+    } catch (JsonProcessingException e) { throw new SQLException("Invalid product color images", e); }
+  }
+
+  private String colorImages(ProductInput input, Product current, List<String> colors, List<String> gallery) {
+    var allowed = new HashSet<>(gallery);
+    allowed.add(input.imageUrl());
+    var requested = input.colorImages();
+    var filtered = new LinkedHashMap<String, String>();
+    if (requested == null) {
+      // Old clients preserve valid mappings; removing a photo or color removes its references.
+      if (current != null) current.colorImages().forEach((color, url) -> {
+        if (colors.contains(color) && allowed.contains(url)) filtered.put(color, url);
+      });
+    } else {
+      if (requested.size() > 20)
+        throw new ApiException(400, "INVALID_COLOR_IMAGES", "颜色配图过多");
+      requested.forEach((color, url) -> {
+        if (!colors.contains(color) || !allowed.contains(url))
+          throw new ApiException(400, "INVALID_COLOR_IMAGES", "颜色配图必须使用该商品已有的图片");
+        filtered.put(color, url);
+      });
+    }
+    try { return PRODUCT_JSON.writeValueAsString(filtered); }
+    catch (JsonProcessingException e) { throw new IllegalStateException("Cannot write product color images", e); }
+  }
+
   // A blank category on create means the default bucket; on edit it keeps the current one.
   private String categoryId(ProductInput input, Product current) {
     String id =
@@ -259,11 +292,13 @@ public class ShopService {
   public Product createProduct(ProductInput input, String actor) {
     validateProduct(input);
     String id = UUID.randomUUID().toString();
+    var colors = options(input.colors(), List.of(), 20, 32);
+    var gallery = checkedGallery(input, null);
     int originalPrice =
         input.originalPriceCents() == null ? input.priceCents() : input.originalPriceCents();
     db.update(
-        "INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status,sizes,colors,gallery_urls)"
-            + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status,sizes,colors,gallery_urls,color_images)"
+            + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb))",
         id,
         input.name().strip(),
         input.description(),
@@ -273,7 +308,7 @@ public class ShopService {
         originalPrice,
         input.stock(),
         input.status().name(),
-        asArray(sizes(input, List.of())), asArray(options(input.colors(), List.of(), 20, 32)), asArray(checkedGallery(input, null)));
+        asArray(sizes(input, List.of())), asArray(colors), asArray(gallery), colorImages(input, null, colors, gallery));
     activities.audit(actor, id, "PRODUCT_CREATE");
     return product(id, true);
   }
@@ -287,6 +322,8 @@ public class ShopService {
             .orElseThrow(ApiException::notFound);
     if (input.version() == null || input.version() != current.version())
       throw ApiException.conflict("STALE_VERSION", "商品已被修改，请刷新后重试");
+    var colors = options(input.colors(), current.colors(), 20, 32);
+    var gallery = checkedGallery(input, current);
     // Omitted strikethrough price keeps the stored one, except it may never sit below the
     // selling price: raising the price floors the strikethrough to the new price instead.
     int originalPrice =
@@ -294,7 +331,7 @@ public class ShopService {
             ? Math.max(current.originalPriceCents(), input.priceCents())
             : input.originalPriceCents();
     db.update(
-        "UPDATE product SET name=?,description=?,image_url=?,category_id=?,price_cents=?,original_price_cents=?,stock=?,status=?,sizes=?,colors=?,gallery_urls=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE product SET name=?,description=?,image_url=?,category_id=?,price_cents=?,original_price_cents=?,stock=?,status=?,sizes=?,colors=?,gallery_urls=?,color_images=CAST(? AS jsonb),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
         input.name().strip(),
         input.description(),
         input.imageUrl(),
@@ -303,7 +340,7 @@ public class ShopService {
         originalPrice,
         input.stock(),
         input.status().name(),
-        asArray(sizes(input, current.sizes())), asArray(options(input.colors(), current.colors(), 20, 32)), asArray(checkedGallery(input, current)),
+        asArray(sizes(input, current.sizes())), asArray(colors), asArray(gallery), colorImages(input, current, colors, gallery),
         id);
     activities.audit(actor, id, "PRODUCT_EDIT");
     return product(id, true);

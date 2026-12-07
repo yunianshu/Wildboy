@@ -87,6 +87,32 @@ class ShopCategoryPriceIntegrationTest {
         .contentType("application/json").content(json.writeValueAsBytes(body)));
   }
 
+  @Test void colorImagesAreOptionalAndOnlyUseConfiguredProductGalleryWithLegacyCompatibility() throws Exception {
+    var p = create(100, null, null, "ON_SALE");
+    assertThat(p.colorImages()).isEmpty();
+    var change = productBody(100, null, null, p.version(), "ON_SALE");
+    change.put("colors", List.of("墨绿", "米白"));
+    change.put("galleryUrls", List.of("/assets/green.jpg"));
+    change.put("colorImages", Map.of("墨绿", "/assets/green.jpg"));
+    edit(p, change).andExpect(status().isOk());
+    p = shop.product(p.id(), true);
+    mvc.perform(get("/api/v1/shop/products/" + p.id())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.colorImages['墨绿']").value("/assets/green.jpg"))
+        .andExpect(jsonPath("$.colorImages['米白']").doesNotExist());
+    var legacy = productBody(100, null, null, p.version(), "ON_SALE");
+    edit(p, legacy).andExpect(status().isOk())
+        .andExpect(jsonPath("$.colorImages['墨绿']").value("/assets/green.jpg"));
+    p = shop.product(p.id(), true);
+    var bad = productBody(100, null, null, p.version(), "ON_SALE");
+    bad.put("colorImages", Map.of("墨绿", "https://example.com/unrelated.jpg"));
+    edit(p, bad).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_COLOR_IMAGES"));
+    bad.put("colorImages", Map.of("未配置", "/assets/green.jpg"));
+    edit(p, bad).andExpect(status().isBadRequest());
+    var remove = productBody(100, null, null, p.version(), "ON_SALE");
+    remove.put("galleryUrls", List.of());
+    edit(p, remove).andExpect(status().isOk()).andExpect(jsonPath("$.colorImages").isEmpty());
+  }
+
   @Test void categoriesArePublicButCreationAndEditingRequireAdminAndUseVersionedUniqueNames() throws Exception {
     mvc.perform(get("/api/v1/shop/categories")).andExpect(status().isOk())
         .andExpect(jsonPath("$[0].id").value("uncategorized")).andExpect(jsonPath("$[0].name").value("未分类"))

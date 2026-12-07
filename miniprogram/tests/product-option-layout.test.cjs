@@ -11,7 +11,7 @@ test("product variants render three columns, or two on narrow phones, with touch
   assert.match(css, /\.product-option-label\s*\{[^}]*overflow-wrap: anywhere/);
   const markup = load("wxml");
   for (const [list, kind] of [["sizes", "size"], ["colors", "color"]]) {
-    const button = [...markup.matchAll(/<button\b[^>]*>\s*<text class="product-option-label">\{\{item\}\}<\/text><\/button>/g)]
+    const button = [...markup.matchAll(/<button\b[^>]*>\s*(?:<image\b[^>]*\/>)?\s*<text class="product-option-label">\{\{item\}\}<\/text><\/button>/g)]
       .map(x => x[0]).find(x => x.includes("product." + list));
     assert.ok(button, list);
     assert.ok(button.includes("data-kind=" + JSON.stringify(kind)));

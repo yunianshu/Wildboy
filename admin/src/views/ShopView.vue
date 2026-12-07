@@ -18,7 +18,7 @@ import ConfirmDialog from "../components/ConfirmDialog.vue";
 import FormModal from "../components/FormModal.vue";
 import ProductGallery from "../components/ProductGallery.vue";
 import ProductOptions from "../components/ProductOptions.vue";
-import { productColors } from "../product-options";
+import { configuredColorImages, productColors } from "../product-options";
 import { parseProductPriceCents, productPriceInput } from "../product-price";
 import UiState from "../components/UiState.vue";
 import AppIcon from "../components/AppIcon.vue";
@@ -53,6 +53,7 @@ const products = ref<Product[]>([]),
     imageUrl: "",
     sizes: [] as string[],
     colorsText: "",
+    colorImages: {} as Record<string, string>,
     galleryUrls: [] as string[],
     categoryId: "",
     priceYuan: "99.00",
@@ -212,6 +213,7 @@ function openNew() {
     imageUrl: "",
     sizes: [] as string[],
     colorsText: "",
+    colorImages: {} as Record<string, string>,
     galleryUrls: [] as string[],
     categoryId: "",
     priceYuan: "99.00",
@@ -233,6 +235,7 @@ function edit(product: Product) {
     imageUrl: product.imageUrl,
     sizes: [...(product.sizes || [])],
     colorsText: (product.colors || []).join("\n"),
+    colorImages: { ...product.colorImages },
     galleryUrls: [...(product.galleryUrls || [])],
     categoryId: product.categoryId ?? "",
     priceYuan: (product.priceCents / 100).toFixed(2),
@@ -269,6 +272,7 @@ async function reset(saved = false) {
     imageUrl: "",
     sizes: [] as string[],
     colorsText: "",
+    colorImages: {} as Record<string, string>,
     galleryUrls: [] as string[],
     categoryId: "",
     priceYuan: "99.00",
@@ -363,6 +367,7 @@ async function save() {
     imageUrl,
     sizes: form.value.sizes,
     colors: productColors(form.value.colorsText),
+    colorImages: configuredColorImages(form.value.colorsText, form.value.colorImages, [imageUrl, ...form.value.galleryUrls]),
     galleryUrls: form.value.galleryUrls,
     categoryId: form.value.categoryId,
     ...productPriceInput(priceCents, id ? baseline.value.priceCents : undefined),
@@ -711,7 +716,7 @@ useForegroundRefresh(() => {
             :disabled="busy"
           />
         </label>
-        <ProductOptions v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" :disabled="busy" />
+        <ProductOptions v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="busy" />
         <ProductGallery v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="busy" @busy="galleryBusy = $event" />
       </form>
       <template #footer>

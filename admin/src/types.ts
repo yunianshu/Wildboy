@@ -125,6 +125,7 @@ export type ProductStatus = "ON_SALE" | "OFF_SHELF";
 export interface ProductInput {
   sizes?: string[];
   colors?: string[];
+  colorImages?: Record<string, string>;
   galleryUrls?: string[];
   name: string;
   description: string;

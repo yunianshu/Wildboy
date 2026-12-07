@@ -9,3 +9,9 @@ export function productColors(text: string): string[] {
     ),
   ];
 }
+
+export function configuredColorImages(colorsText: string, mappings: Record<string, string>, pictures: string[]): Record<string, string> {
+  return Object.fromEntries(productColors(colorsText)
+    .filter(color => Object.hasOwn(mappings, color) && !!mappings[color] && pictures.includes(mappings[color]))
+    .map(color => [color, mappings[color]]));
+}

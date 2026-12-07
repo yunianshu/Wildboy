@@ -1,0 +1,106 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const vm = require("node:vm");
+const path = require("node:path");
+const pagePath = "pages/product/index.wxml";
+
+function launch({ sizes = [], colors = [], stock = 3 } = {}) {
+  let definition;
+  const options = [], toasts = [];
+  global.Page = x => { definition = x; };
+  global.wx = { navigateTo: x => options.push(x), showToast: x => toasts.push(x.title) };
+  const file = require.resolve("../dist/pages/product/index.js");
+  delete require.cache[file];
+  require(file);
+  const page = { ...definition, data: { ...definition.data, loading: false, id: "hat-1",
+    product: { sizes, colors, stock, priceCents: 1000 } },
+    setData(patch) { Object.assign(this.data, patch); },
+  };
+  const choose = (kind, value) => page.selectOption({ currentTarget: { dataset: { kind, value } } });
+  return { page, choose, options, toasts };
+}
+
+test("one-dimension hat opens on the first tap; invalid choice cannot progress; failure keeps the panel retryable", () => {
+  const { page, choose, options, toasts } = launch({ colors: ["藏蓝"] });
+  page.buy();
+  assert.equal(page.data.purchaseSheetOpen, true);
+  assert.equal(options.length, 0);
+  choose("color", "未配置");
+  page.confirmPurchaseOptions();
+  assert.equal(options.length, 0);
+  choose("color", "藏蓝");
+  page.changeQuantity({ currentTarget: { dataset: { delta: 1 } } });
+  assert.equal(page.data.totalText, "¥20.00");
+  page.confirmPurchaseOptions();
+  page.confirmPurchaseOptions();
+  assert.equal(options.length, 1);
+  assert.equal(new URL(options[0].url, "https://local.invalid").searchParams.get("color"), "藏蓝");
+  options[0].fail();
+  options[0].complete();
+  assert.equal(page.data.purchaseSheetOpen, true);
+  assert.match(toasts[0], /重试/);
+  page.confirmPurchaseOptions();
+  options[1].success();
+  options[1].complete();
+  assert.equal(page.data.purchaseSheetOpen, false);
+  assert.equal(page._returnFromCheckout, true);
+  page.onHide();
+});
+
+test("dismissal does not navigate; reopening retains valid choices; out-of-stock prevents checkout", () => {
+  const { page, choose, options } = launch({ sizes: ["XL"] });
+  page.buy();
+  choose("size", "XL");
+  page.closePurchaseSheet();
+  assert.equal(page.data.purchaseSheetOpen, false);
+  page.confirmPurchaseOptions();
+  assert.equal(options.length, 0);
+  page.buy();
+  assert.equal(page.data.selectedSize, "XL");
+  page.data.product.stock = 0;
+  page.confirmPurchaseOptions();
+  assert.equal(options.length, 0);
+});
+
+test("unconfigured variants go directly to checkout; sold-out button cannot navigate", () => {
+  const { page, options } = launch();
+  page.buy();
+  assert.equal(page.data.purchaseSheetOpen, false);
+  assert.equal(options[0].url, "/pages/checkout/index?id=hat-1&quantity=1");
+  const sold = launch({ colors: ["蓝"], stock: 0 });
+  sold.page.buy();
+  assert.equal(sold.page.data.purchaseSheetOpen, false);
+  assert.equal(sold.options.length, 0);
+});
+
+test("WeChat native template renders only configured options and keeps Next stable until ready", { skip: !process.env.WILDBOY_WCC }, () => {
+  const result = spawnSync(process.env.WILDBOY_WCC, [pagePath], {
+    cwd: path.join(__dirname, "../dist"), encoding: "utf8", maxBuffer: 2 ** 20,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const env = { window: {}, console };
+  vm.runInNewContext(result.stdout, env);
+  const walk = node => node && typeof node === "object" ? [node, ...(node.children || []).flatMap(walk)] : [];
+  function render({ sizes = [], colors = [], colorPictureRows = [], selectedSize = "", selectedColor = "", purchaseSheetOpen = true } = {}) {
+    env.serialized = JSON.stringify({ loading: false, error: "", product: { name: "野小子定制头巾", stock: 53, sizes, colors },
+      gallery: [], contentNodes: [], contentBlocks: [], colorPictureRows, quantity: 1, selectedSize, selectedColor, purchaseSheetOpen,
+    });
+    return walk(env.$gwx(pagePath, {})(vm.runInNewContext("JSON.parse(serialized)", env))).filter(x => x.tag === "wx-button" || x.tag === "wx-image");
+  }
+  const colorImages = nodes => nodes.filter(x => x.tag === "wx-image" && x.attr?.class === "product-option-image").map(x=>x.attr.src);
+  assert.deepEqual(colorImages(render({ colors:["藏蓝","白"] })), []);
+  assert.deepEqual(colorImages(render({ colors:["藏蓝","白"], colorPictureRows:[{image:"https://example.invalid/blue.jpg"},{image:""}] })), ["https://example.invalid/blue.jpg"]);
+  const kind = buttons => buttons.map(x=>x.attr?.["data-kind"]).filter(Boolean);
+  const next = buttons => buttons.find(x => x.attr?.bindtap === "confirmPurchaseOptions");
+  assert.equal(next(render({ colors:["藏蓝"], purchaseSheetOpen:false })), undefined);
+  assert.deepEqual(kind(render({ colors:["藏蓝"] })), ["color"]);
+  assert.deepEqual(kind(render({ sizes:["XL"] })), ["size"]);
+  assert.equal(next(render({ colors:["藏蓝"] })).attr.disabled, true);
+  assert.equal(next(render({ colors:["藏蓝"], selectedColor:"藏蓝" })).attr.disabled, false);
+  assert.equal(next(render({ sizes:["XL"], colors:["藏蓝"], selectedColor:"藏蓝" })).attr.disabled, true);
+  assert.equal(next(render({ sizes:["XL"], colors:["藏蓝"], selectedColor:"藏蓝", selectedSize:"XL" })).attr.disabled, false);
+  assert.equal(render({ colors:["藏蓝"] }).filter(x=>x.attr?.bindtap==="changeQuantity").length,2);
+  assert.equal(render({ purchaseSheetOpen:false }).filter(x=>x.attr?.bindtap==="changeQuantity").length,2);
+});

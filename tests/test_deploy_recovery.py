@@ -38,6 +38,20 @@ class RollbackArtifactTest(unittest.TestCase):
                     self.assertEqual(jar.read(entry), entry.encode())
             self.assertFalse(rollback.prepare(result, new, Path(directory) / "unused.jar"))
 
+    def test_v55_rollback_contains_exact_v56_without_changing_old_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old, new, result = (Path(directory) / name for name in ("old.jar", "new.jar", "rollback.jar"))
+            with ZipFile(old, "w") as jar:
+                jar.writestr(rollback.PICKUP, b"previous migration")
+                jar.writestr("BOOT-INF/classes/app.class", b"previous code")
+            with ZipFile(new, "w") as jar:
+                jar.writestr(rollback.COLOR_IMAGES, b"exact additive migration")
+            self.assertTrue(rollback.prepare(old, new, result))
+            with ZipFile(result) as jar:
+                self.assertEqual(jar.read(rollback.COLOR_IMAGES), b"exact additive migration")
+                self.assertEqual(jar.read("BOOT-INF/classes/app.class"), b"previous code")
+            self.assertFalse(rollback.prepare(result, new, Path(directory) / "unused.jar"))
+
 
 @unittest.skipUnless(SHELL, "a POSIX shell is required")
 class HttpsReleaseTest(unittest.TestCase):
