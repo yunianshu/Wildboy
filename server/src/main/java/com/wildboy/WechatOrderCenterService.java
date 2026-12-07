@@ -181,14 +181,12 @@ public class WechatOrderCenterService {
 
   private CallResult post(String action, Map<String, Object> body) {
     try {
-      JsonNode r =
+      JsonNode r = WechatApiClients.readOrderJson(
           client.post()
               .uri(b -> b.path("/wxa/sec/order/" + action)
                   .queryParam("access_token", gateway.accessToken())
                   .build())
-              .body(body)
-              .retrieve()
-              .body(JsonNode.class);
+              .body(body));
       int code = errorCode(r);
       if (code == 0) {
         log.info("订单中心接口成功 action={}", action);
@@ -198,6 +196,9 @@ public class WechatOrderCenterService {
       if (CREDENTIAL_ERRORS.contains(code)) gateway.invalidateToken();
       log.warn("订单中心接口未成功 action={} errcode={}", action, code);
       return CallResult.failed(code, action);
+    } catch (WechatApiClients.InvalidOrderResponse e) {
+      log.warn("微信订单中心响应无效 action={} {}", action, e.getMessage());
+      return CallResult.failed(-1, action);
     } catch (RuntimeException e) {
       log.warn("订单中心接口异常 action={} error={}", action, e.getClass().getSimpleName());
       return CallResult.failed(-1, action);

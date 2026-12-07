@@ -170,10 +170,8 @@ public class WechatShippingService {
     try {
       var shipping = shippingInfo.get();
       if (shipping == null) return UploadResult.failed(-1, "shipping_payload_unavailable");
-      if (logisticsType == 1 || logisticsType == 4) {
-        var verified = checkShopFulfillment(transactionId, logisticsType, shipping, correction);
-        if (verified != null) return verified;
-      }
+      var verified = checkRemoteFulfillment(transactionId, logisticsType, shipping, correction);
+      if (verified != null) return verified;
       var body = new LinkedHashMap<String, Object>();
       body.put("order_key", Map.of("order_number_type", 2, "transaction_id", transactionId));
       body.put("logistics_type", logisticsType);
@@ -183,27 +181,32 @@ public class WechatShippingService {
           "upload_time", OffsetDateTime.now(ZONE).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
       body.put("payer", Map.of("openid", openid));
       body.put("shipping_list", List.of(shipping));
-      JsonNode r =
+      JsonNode r = WechatApiClients.readOrderJson(
           client.post()
               .uri(
                   b ->
                       b.path("/wxa/sec/order/upload_shipping_info")
                           .queryParam("access_token", gateway.accessToken())
                           .build())
-              .body(body)
-              .retrieve()
-              .body(JsonNode.class);
+              .body(body));
       int code = errorCode(r);
+      if (WechatOrderCenterService.CREDENTIAL_ERRORS.contains(code)) gateway.invalidateToken();
       if (code == 0) log.info("发货信息已上报 order={}", orderNo);
       else log.warn("发货信息上报未成功 order={} errcode={}", orderNo, code);
-      return code == 0 ? UploadResult.ok() : UploadResult.failed(code, "upload_shipping_info");
+      return code == 0 ? UploadResult.ok() : UploadResult.failed(code,
+          code == -1 && (r.get("errcode") == null || !r.get("errcode").isIntegralNumber()
+              || !r.get("errcode").canConvertToInt()) ? "shipping_response_invalid" : "upload_shipping_info");
+    } catch (WechatApiClients.InvalidOrderResponse e) {
+      log.warn("微信发货上报响应无效 {}", e.getMessage());
+      // 请求可能已被微信受理。下次重试会先查微信状态，不盲目重发。
+      return UploadResult.failed(-1, "shipping_response_invalid");
     } catch (RuntimeException e) {
       log.warn("发货信息上报异常 order={} error={}", orderNo, e.getClass().getSimpleName());
       return UploadResult.failed(-1, "shipping_request_failed");
     }
   }
 
-  private UploadResult checkShopFulfillment(String transactionId, int logisticsType, Map<String, Object> requested, boolean correction) {
+  private UploadResult checkRemoteFulfillment(String transactionId, int logisticsType, Map<String, Object> requested, boolean correction) {
     var result = orders.verifyReceiptConfirmed(transactionId);
     if (!result.attempted() || result.errcode() != 0 || result.body() == null)
       return UploadResult.failed(result.errcode(), "shipping_order_lookup_failed");
@@ -220,8 +223,8 @@ public class WechatShippingService {
     if (state == WechatOrderCenterService.ORDER_STATE_AWAITING_SHIPMENT && !finished && parcels.isEmpty()) return null;
     if (state == WechatOrderCenterService.ORDER_STATE_REFUNDED)
       return UploadResult.review(0, "shipping_remote_refunded");
-    if (logisticsType == 4) {
-      return finished && logistics.path("logistics_type").asInt() == 4
+    if (logisticsType == 3 || logisticsType == 4) {
+      return finished && logistics.path("logistics_type").asInt() == logisticsType
           ? UploadResult.ok() : UploadResult.review(0, "shipping_remote_mismatch");
     }
     boolean singleCourierParcel = finished && logistics.path("logistics_type").asInt() == 1
@@ -244,17 +247,16 @@ public class WechatShippingService {
     if (tradeManaged) return null;
     if (clock.instant().isBefore(nextTradeCheck)) return tradeFailure;
     try {
-      JsonNode r =
+      JsonNode r = WechatApiClients.readOrderJson(
           client.post()
               .uri(
                   b ->
                       b.path("/wxa/sec/order/is_trade_managed")
                           .queryParam("access_token", gateway.accessToken())
                           .build())
-              .body(Map.of("appid", gateway.appId))
-              .retrieve()
-              .body(JsonNode.class);
+              .body(Map.of("appid", gateway.appId)));
       int code = errorCode(r);
+      if (WechatOrderCenterService.CREDENTIAL_ERRORS.contains(code)) gateway.invalidateToken();
       if (code != 0 || !r.path("is_trade_managed").isBoolean()) {
         log.warn("发货信息管理开通状态查询失败 errcode={}", code);
         tradeFailure = UploadResult.failed(code == 0 ? -1 : code, "trade_management_query_failed");
@@ -263,6 +265,9 @@ public class WechatShippingService {
         if (tradeManaged) return null;
         tradeFailure = UploadResult.notOpen();
       }
+    } catch (WechatApiClients.InvalidOrderResponse e) {
+      log.warn("微信发货管理查询响应无效 {}", e.getMessage());
+      tradeFailure = UploadResult.failed(-1, "trade_management_query_failed");
     } catch (RuntimeException e) {
       log.warn("发货信息管理开通状态查询失败 error={}", e.getClass().getSimpleName());
       tradeFailure = UploadResult.failed(-1, "trade_management_query_failed");
@@ -274,12 +279,10 @@ public class WechatShippingService {
   }
 
   private String resolveCarrierCode(String company) {
-    JsonNode r = client.post()
+    JsonNode r = WechatApiClients.readOrderJson(client.post()
         .uri(b -> b.path("/cgi-bin/express/delivery/open_msg/get_delivery_list")
             .queryParam("access_token", gateway.accessToken()).build())
-        .body(Map.of())
-        .retrieve()
-        .body(JsonNode.class);
+        .body(Map.of()));
     int code = errorCode(r);
     if (code != 0 || !r.path("delivery_list").isArray()) {
       log.warn("微信物流公司编码列表查询失败 errcode={}", code);

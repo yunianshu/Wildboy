@@ -48,6 +48,24 @@ class WechatApiClientsTest {
   }
 
   @Test
+  void orderJsonReadsMislabeledWechatResponsesAndRejectsNonJsonOrTrailingData() {
+    var builder = org.springframework.web.client.RestClient.builder().baseUrl("https://api.weixin.qq.com");
+    var server = org.springframework.test.web.client.MockRestServiceServer.bindTo(builder).ignoreExpectOrder(true).build();
+    var expect = (java.util.function.BiConsumer<String, String>) (path, body) ->
+        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("https://api.weixin.qq.com/" + path))
+            .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(body, org.springframework.http.MediaType.TEXT_PLAIN));
+    expect.accept("valid", "{\"errcode\":0,\"is_trade_managed\":true}");
+    expect.accept("invalid", "<html>gateway page</html>");
+    expect.accept("trailing", "{\"errcode\":0}{}");
+    var client = builder.build();
+    assertTrue(WechatApiClients.readOrderJson(client.get().uri("/valid")).path("is_trade_managed").asBoolean());
+    for (String path : List.of("/invalid", "/trailing"))
+      assertThrows(WechatApiClients.InvalidOrderResponse.class,
+          () -> WechatApiClients.readOrderJson(client.get().uri(path)));
+    server.verify();
+  }
+
+  @Test
   void requestsWithoutABodySendNoLengthHeader() throws Exception {
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     var received = new AtomicReference<com.sun.net.httpserver.Headers>();

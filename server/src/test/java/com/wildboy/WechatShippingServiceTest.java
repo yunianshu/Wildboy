@@ -57,6 +57,8 @@ class WechatShippingServiceTest {
     auth = mock(AuthService.class);
     when(auth.wechatOpenid(USER)).thenReturn(OPENID);
     orderCenter = mock(WechatOrderCenterService.class);
+    when(orderCenter.verifyReceiptConfirmed(org.mockito.ArgumentMatchers.anyString()))
+        .thenAnswer(call -> activityRemoteOrder(call.getArgument(0), 1, 3, false));
     when(orderCenter.verifyReceiptConfirmed(SHOP_TRANSACTION)).thenReturn(remoteOrder(1, null, 0));
     shipping = new WechatShippingService(gateway, auth, orderCenter, true);
     RestClient client = builder.build();
@@ -208,6 +210,7 @@ class WechatShippingServiceTest {
   void failedOrIncompleteProbesStayRetryableAndCanRecover(String response) {
     expectAccessToken();
     expectTradeManagementProbe(response);
+    if (response.contains("\"errcode\":40001")) expectAccessToken();
     expectTradeManagementProbe("{\"errcode\":0,\"is_trade_managed\":true}");
     expectSuccessfulActivityUpload();
 
@@ -431,7 +434,7 @@ class WechatShippingServiceTest {
     var failed = shipping.uploadActivityFulfillmentNow(activityOrder(), ACTIVITY_TRANSACTION);
     assertThat(failed.outcome()).isEqualTo(WechatShippingService.Outcome.RETRYABLE);
     assertThat(failed.errcode()).isEqualTo(-1);
-    assertThat(failed.error()).isEqualTo("upload_shipping_info");
+    assertThat(failed.error()).isEqualTo("shipping_response_invalid");
     wechat.verify();
   }
 
@@ -514,6 +517,33 @@ class WechatShippingServiceTest {
         .andRespond(withSuccess("""
             {"errcode":0,"delivery_list":[{"delivery_id":"SF","delivery_name":"顺丰速运"}]}
             """, MediaType.APPLICATION_JSON));
+  }
+
+  @Test
+  void alreadyFulfilledActivityIsReconciledWithoutASecondUpload() {
+    expectAvailableShippingManagement();
+    when(orderCenter.verifyReceiptConfirmed(ACTIVITY_TRANSACTION))
+        .thenReturn(activityRemoteOrder(ACTIVITY_TRANSACTION, 2, 3, true));
+    assertThat(shipping.uploadActivityFulfillmentNow(activityOrder(), ACTIVITY_TRANSACTION).outcome())
+        .isEqualTo(WechatShippingService.Outcome.REPORTED);
+    wechat.verify();
+  }
+
+  @Test
+  void mismatchedActivityFulfillmentIsNotReuploaded() {
+    expectAvailableShippingManagement();
+    when(orderCenter.verifyReceiptConfirmed(ACTIVITY_TRANSACTION))
+        .thenReturn(activityRemoteOrder(ACTIVITY_TRANSACTION, 2, 1, true));
+    assertThat(shipping.uploadActivityFulfillmentNow(activityOrder(), ACTIVITY_TRANSACTION).outcome())
+        .isEqualTo(WechatShippingService.Outcome.REVIEW_REQUIRED);
+    wechat.verify();
+  }
+
+  private static WechatOrderCenterService.CallResult activityRemoteOrder(String id, int state, int type, boolean finished) {
+    var root = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+    root.putObject("order").put("order_state", state).put("transaction_id", id)
+        .putObject("shipping").put("logistics_type", type).put("finish_shipping", finished);
+    return WechatOrderCenterService.CallResult.ok(root);
   }
 
   private static WechatOrderCenterService.CallResult remoteOrder(int state, String tracking, int count) {
