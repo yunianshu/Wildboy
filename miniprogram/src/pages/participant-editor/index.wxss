@@ -27,6 +27,11 @@
 .participant-editor-page .person-field input {
   width: auto; border: 0; padding: 0; margin: 0; background: transparent; box-shadow: none;
 }
+.price-field { align-items: flex-start; padding: 12px 0; min-height: unset; }
+.price-field > text { padding-top: 8px; }
+.price-options { flex: 1; min-width: 0; }
+.price-row { display: flex; align-items: center; gap: 6px; min-height: 36px; overflow-wrap: anywhere; }
+.price-row radio { flex: none; }
 .boarding-location { flex: 1; min-width: 0; padding: 12px 0; overflow-wrap: anywhere; }
 .picker-value { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; overflow-wrap: anywhere; }
 .picker-arrow { flex: none; width: 6px; height: 6px; margin-right: 4px; border-right: 1px solid var(--rf-muted); border-top: 1px solid var(--rf-muted); transform: rotate(45deg); }

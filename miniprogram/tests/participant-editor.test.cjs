@@ -116,9 +116,24 @@ test("choice labels preserve boarding keys and price IDs for each person", async
   assert.equal(child.data.person.boardingChoice, 1);
   select(child, "boardingChoice", "0");
   assert.equal(child.data.person.boardingChoice, 1);
-  fill(child); child.save(); assert.match(child.data.error, /报名档位/);
-  select(child, "priceOptionChoice", "1"); child.save();
+  assert.equal(child.data.person.priceOptionChoice, 1);
+  fill(child); child.save();
   assert.deepEqual(p.data.participants.map(x => [x.boardingPoint, x.priceOptionId]), [["stable-stop-key", "light"]]);
+});
+
+test("tiered activity entry says register and multiple tiers have no arbitrary default", () => {
+  const { activityView } = require("../dist/utils/domain.js");
+  const activity = activityView({ status: "PUBLISHED", priceCents: 0, capacity: 8, registeredCount: 0,
+    startAt: "2099-12-01T08:00:00+08:00", registrationDeadline: "2099-11-30T08:00:00+08:00",
+    priceOptions: [{ id: "standard", name: "标准", priceCents: 1000 }, { id: "vip", name: "进阶", priceCents: 2000 }] });
+  assert.equal(activity.label, "立即报名");
+  const p = register(activity);
+  p.data.priceOptionChoices = ["请选择报名档位", "标准 · ¥10", "进阶 · ¥20"];
+  const child = add(p); fill(child); child.save();
+  assert.match(child.data.error, /报名档位/);
+  select(child, "priceOptionChoice", "2"); child.save();
+  assert.equal(p.data.participants[0].priceOptionId, "vip");
+  assert.equal(edit(p, 0).data.person.priceOptionChoice, 2);
 });
 
 test("multiple boarding locations require a choice and preserve independent selections", () => {
@@ -175,7 +190,7 @@ test("registered routes keep the signup list free of private fields and the edit
   assert.match(signup, /bindtap="editParticipant"/);
   assert.doesNotMatch(signup.slice(signup.indexOf('class="people-section"')), /<input|participant-layer|item\.(idNumber|phone)/);
   const editor = src("pages/participant-editor/index.wxml");
-  assert.doesNotMatch(editor, /成人|儿童|radio/);
+  assert.doesNotMatch(editor, /成人|儿童/);
 });
 
 test("WeChat native template renders optional ID and choices only as configured", { skip: !process.env.WILDBOY_WCC }, () => {
@@ -200,7 +215,13 @@ test("WeChat native template renders optional ID and choices only as configured"
   assert.ok(JSON.stringify(location).includes("北门"));
   const nodes = render({ identityRequired: true, boardingChoices: ["请选择", "北门", "南门"], priceOptionChoices: ["请选择", "轻装"] });
   assert.deepEqual(fields(nodes), ["person-name", "person-id", "person-phone"]);
-  assert.equal(pickers(nodes).length, 2);
+  assert.equal(pickers(nodes).length, 1);
+  const radios = list => list.filter(x => x.tag === "wx-radio");
+  assert.equal(radios(nodes).length, 0);
+  assert.ok(JSON.stringify(nodes).includes("轻装"));
+  const multiple = render({ priceOptionChoices: ["请选择", "轻装", "重装"], person: { ...blank, priceOptionChoice: 2 } });
+  assert.equal(pickers(multiple).length, 0);
+  assert.deepEqual(radios(multiple).map(x => [x.attr.value, x.attr.checked]), [["1", false], ["2", true]]);
 });
 
 test("activity detail keeps the route introduction independent from rich content", () => {

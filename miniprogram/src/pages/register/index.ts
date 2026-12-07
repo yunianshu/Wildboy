@@ -365,7 +365,9 @@ Page({
           const initialStop = initialStops.length === 1
             ? initialStops[0] : initialStops[Number(draft.boardingChoice || 0) - 1];
           const stopIndex = initialStop ? (live.boardingPoints || []).indexOf(initialStop) : -1;
-          const initialPrice = activity.priceOptions?.[Number(draft.priceOptionChoice || 0) - 1]?.id;
+          const initialPrices = activity.priceOptions || [];
+          const initialPrice = (initialPrices.length === 1
+            ? initialPrices[0] : initialPrices[Number(draft.priceOptionChoice || 0) - 1])?.id;
           const priceIndex = initialPrice ? (live.priceOptions || []).findIndex(p => p.id === initialPrice) : -1;
           const person: ParticipantForm = {
             participantName: draft.participantName.trim(),

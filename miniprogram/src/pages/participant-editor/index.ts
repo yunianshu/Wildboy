@@ -31,6 +31,7 @@ Page({
         ...initial.person,
         idNumber: identityRequired ? initial.person.idNumber : "",
         ...(boardingChoices.length === 2 ? { boardingChoice: 1 } : {}),
+        ...(priceOptionChoices.length === 2 ? { priceOptionChoice: 1 } : {}),
       };
       this.setData({ editing, identityRequired, boardingChoices, priceOptionChoices, person, ready: true, error: "" });
       wx.setNavigationBarTitle({ title: editing ? "编辑人员信息" : "新增人员信息" });
@@ -54,7 +55,7 @@ Page({
   },
   choose(e: WechatMiniprogram.CustomEvent<{ value: string | number }>) {
     const field = e.currentTarget.dataset.field;
-    const list = field === "priceOptionChoice" ? this.data.priceOptionChoices
+    const list = field === "priceOptionChoice" && this.data.priceOptionChoices.length > 2 ? this.data.priceOptionChoices
       : field === "boardingChoice" && this.data.boardingChoices.length > 2 ? this.data.boardingChoices : [];
     const choice = Number(e.detail.value);
     if (!this.data.ready || this.data.saving || this.data.saved || !Number.isInteger(choice)
