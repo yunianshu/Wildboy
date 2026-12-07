@@ -22,12 +22,12 @@
       </view>
       <view wx:elif="{{priceOptionChoices.length > 2}}" class="person-field price-field">
         <text>报名档位</text>
-        <radio-group class="price-options" aria-label="报名档位" data-field="priceOptionChoice" bindchange="choose">
-          <label wx:for="{{priceOptionChoices}}" wx:key="index" wx:if="{{index > 0}}" class="price-row">
-            <radio value="{{'' + index}}" checked="{{person.priceOptionChoice === index}}" color="#247A52" disabled="{{saving}}" />
-            <text>{{item}}</text>
-          </label>
-        </radio-group>
+        <view class="price-options">
+          <button wx:for="{{priceOptionChoices}}" wx:key="index" wx:if="{{index > 0}}"
+            class="price-chip {{person.priceOptionChoice === index ? 'price-chip-selected' : ''}}"
+            aria-label="{{person.priceOptionChoice === index ? '已选：' + item : item}}"
+            data-choice="{{index}}" bindtap="choosePrice" disabled="{{saving}}">{{item}}</button>
+        </view>
       </view>
       <view wx:if="{{boardingChoices.length === 2}}" class="person-field">
         <text>上车地点</text>

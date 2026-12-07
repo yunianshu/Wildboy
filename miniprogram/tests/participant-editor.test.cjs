@@ -131,7 +131,10 @@ test("tiered activity entry says register and multiple tiers have no arbitrary d
   p.data.priceOptionChoices = ["请选择报名档位", "标准 · ¥10", "进阶 · ¥20"];
   const child = add(p); fill(child); child.save();
   assert.match(child.data.error, /报名档位/);
-  select(child, "priceOptionChoice", "2"); child.save();
+  child.choosePrice(event({ choice: "2" }));
+  child.choosePrice(event({ choice: "0" }));
+  child.choosePrice(event({ choice: "3" }));
+  child.save();
   assert.equal(p.data.participants[0].priceOptionId, "vip");
   assert.equal(edit(p, 0).data.person.priceOptionChoice, 2);
 });
@@ -216,12 +219,15 @@ test("WeChat native template renders optional ID and choices only as configured"
   const nodes = render({ identityRequired: true, boardingChoices: ["请选择", "北门", "南门"], priceOptionChoices: ["请选择", "轻装"] });
   assert.deepEqual(fields(nodes), ["person-name", "person-id", "person-phone"]);
   assert.equal(pickers(nodes).length, 1);
-  const radios = list => list.filter(x => x.tag === "wx-radio");
-  assert.equal(radios(nodes).length, 0);
+  const chips = list => list.filter(x => x.tag === "wx-button" && x.attr?.bindtap === "choosePrice");
+  assert.equal(chips(nodes).length, 0);
   assert.ok(JSON.stringify(nodes).includes("轻装"));
   const multiple = render({ priceOptionChoices: ["请选择", "轻装", "重装"], person: { ...blank, priceOptionChoice: 2 } });
   assert.equal(pickers(multiple).length, 0);
-  assert.deepEqual(radios(multiple).map(x => [x.attr.value, x.attr.checked]), [["1", false], ["2", true]]);
+  assert.deepEqual(chips(multiple).map(x => [Number(x.attr["data-choice"]), x.attr.class.includes("price-chip-selected")]),
+    [[1, false], [2, true]]);
+  assert.ok(JSON.stringify(chips(multiple)[1]).includes("重装"));
+  assert.match(fs.readFileSync(path.join(__dirname, "../src/pages/participant-editor/index.wxml"), "utf8"), /aria-label="[^"]*已选：/);
 });
 
 test("activity detail keeps the route introduction independent from rich content", () => {

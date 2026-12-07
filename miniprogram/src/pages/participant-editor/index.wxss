@@ -29,9 +29,31 @@
 }
 .price-field { align-items: flex-start; padding: 12px 0; min-height: unset; }
 .price-field > text { padding-top: 8px; }
-.price-options { flex: 1; min-width: 0; }
-.price-row { display: flex; align-items: center; gap: 6px; min-height: 36px; overflow-wrap: anywhere; }
-.price-row radio { flex: none; }
+.price-options { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.participant-editor-page .price-chip {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  color: var(--rf-ink);
+  background: var(--rf-soft);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.price-chip::after { border: 0; }
+.participant-editor-page .price-chip-selected {
+  color: #173f35;
+  background: #e6f3eb;
+  border-color: #247a52;
+  font-weight: 650;
+}
 .boarding-location { flex: 1; min-width: 0; padding: 12px 0; overflow-wrap: anywhere; }
 .picker-value { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; overflow-wrap: anywhere; }
 .picker-arrow { flex: none; width: 6px; height: 6px; margin-right: 4px; border-right: 1px solid var(--rf-muted); border-top: 1px solid var(--rf-muted); transform: rotate(45deg); }

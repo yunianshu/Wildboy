@@ -53,14 +53,19 @@ Page({
         (field === "idNumber" && !this.data.identityRequired) || !this.checkSession()) return;
     this.setData({ person: { ...this.data.person, [field]: e.detail.value }, error: "" });
   },
+  choosePrice(e: WechatMiniprogram.TouchEvent) {
+    const choice = Number(e.currentTarget.dataset.choice);
+    if (!this.data.ready || this.data.saving || this.data.saved || !Number.isInteger(choice)
+        || this.data.priceOptionChoices.length <= 2 || choice < 1 || choice >= this.data.priceOptionChoices.length
+        || !this.checkSession()) return;
+    this.setData({ person: { ...this.data.person, priceOptionChoice: choice }, error: "" });
+  },
   choose(e: WechatMiniprogram.CustomEvent<{ value: string | number }>) {
-    const field = e.currentTarget.dataset.field;
-    const list = field === "priceOptionChoice" && this.data.priceOptionChoices.length > 2 ? this.data.priceOptionChoices
-      : field === "boardingChoice" && this.data.boardingChoices.length > 2 ? this.data.boardingChoices : [];
+    const { boardingChoices } = this.data;
     const choice = Number(e.detail.value);
     if (!this.data.ready || this.data.saving || this.data.saved || !Number.isInteger(choice)
-        || choice < 0 || choice >= list.length || !this.checkSession()) return;
-    this.setData({ person: { ...this.data.person, [field]: choice }, error: "" });
+        || boardingChoices.length <= 2 || choice < 0 || choice >= boardingChoices.length || !this.checkSession()) return;
+    this.setData({ person: { ...this.data.person, boardingChoice: choice }, error: "" });
   },
   save() {
     if (this.data.saved) { this.backAfterSave(); return; }
