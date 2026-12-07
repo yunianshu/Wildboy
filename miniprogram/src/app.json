@@ -8,6 +8,7 @@
     "pages/orders/index",
     "pages/detail/index",
     "pages/register/index",
+    "pages/participant-editor/index",
     "pages/mine/index",
     "pages/privacy/index",
     "pages/registrations/index",

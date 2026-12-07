@@ -10,6 +10,6 @@ test("identity-required activities retain ID validation", () => {
   assert.match(validateParticipants([{participantName:"张三",idNumber:"",phone:"13800000000"}],true,true), /身份证/);
 });
 test("registration only displays ID field when activity requires it", () => {
-  const text = fs.readFileSync(path.join(__dirname,"../src/pages/register/index.wxml"),"utf8");
-  assert.match(text, /wx:if="{{activity.identityRequired}}"/);
+  const text = fs.readFileSync(path.join(__dirname,"../src/pages/participant-editor/index.wxml"),"utf8");
+  assert.match(text, /wx:if="{{identityRequired}}"/);
 });

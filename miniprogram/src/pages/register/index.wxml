@@ -51,6 +51,7 @@
           <button wx:if="{{quoteOptionsChanged}}" class="secondary" bindtap="retry" disabled="{{submitting}}">刷新报名选项</button>
           <button wx:else class="secondary" bindtap="refreshQuote" disabled="{{submitting}}">重试</button>
         </view>
+        <view wx:elif="{{!participants.length}}" class="muted">添加人员后显示费用。</view>
         <view wx:elif="{{activity.priceOptions.length}}" class="muted">请为每位参与人选择报名档位后查看费用。</view>
         <view class="muted">请以活动订单中的报名与支付状态为准。</view>
         <button class="text-button" bindtap="paidOrders" disabled="{{submitting}}">查看本活动订单</button>
@@ -59,82 +60,28 @@
         报名需要本人的姓名和手机号。
         <button class="secondary" bindtap="completeProfile">填写报名联系人</button>
       </view>
-      <view class="section-head">
-        <view class="section-title">参与人信息</view>
-        <text class="muted">共 {{participants.length}} 人 · 剩余 {{activity.available}} 个名额</text>
-      </view>
-      <view
-        class="participant-card"
-        wx:for="{{participants}}"
-        wx:key="index"
-        wx:for-index="index"
-      >
-        <view class="participant-head">
-          <text>参与人 {{index + 1}}</text>
-          <button
-            wx:if="{{participants.length > 1}}"
-            class="text-button"
-            data-index="{{index}}"
-            bindtap="removeParticipant"
-            disabled="{{submitting || recoveryNeeded}}"
-          >删除</button>
+      <view class="people-section">
+        <view class="people-heading">
+          <view>
+            <view class="section-title">人员信息</view>
+            <view class="muted small">已添加 {{participants.length}} 人 · 剩余 {{activity.available}} 个名额</view>
+          </view>
+          <button class="secondary add-participant" bindtap="addParticipant"
+            disabled="{{submitting || recoveryNeeded || !activity.enabled || participants.length >= activity.available}}">新增</button>
         </view>
-        <view class="field">
-          <text class="label">姓名</text>
-          <input
-            value="{{item.participantName}}"
-            maxlength="40"
-            placeholder="请填写真实姓名"
-            data-index="{{index}}"
-            data-field="participantName"
-            bindinput="inputParticipant"
-            disabled="{{submitting || recoveryNeeded}}"
-          />
-        </view>
-        <view wx:if="{{activity.identityRequired}}" class="field">
-          <text class="label">身份证号（本活动身份核验需要）</text>
-          <input
-            value="{{item.idNumber}}"
-            maxlength="18"
-            placeholder="用于本次活动身份核验"
-            data-index="{{index}}"
-            type="idcard"
-            data-field="idNumber"
-            bindinput="inputParticipant"
-            disabled="{{submitting || recoveryNeeded}}"
-          />
-        </view>
-        <view class="field">
-          <text class="label">手机号</text>
-          <input
-            value="{{item.phone}}"
-            type="number"
-            maxlength="11"
-            placeholder="用于活动联系"
-            data-index="{{index}}"
-            data-field="phone"
-            bindinput="inputParticipant"
-            disabled="{{submitting || recoveryNeeded}}"
-          />
-        </view>
-        <view wx:if="{{priceOptionChoices.length}}" class="field">
-          <text class="label">报名档位</text>
-          <picker mode="selector" range="{{priceOptionChoices}}" value="{{item.priceOptionChoice || 0}}" data-index="{{index}}" bindchange="choosePriceOption" disabled="{{submitting || recoveryNeeded || participantModalOpen}}">
-            <view class="boarding-picker"><text>{{priceOptionChoices[item.priceOptionChoice || 0]}}</text><view class="boarding-picker-chevron" aria-hidden="true" /></view>
-          </picker>
-        </view>
-        <view wx:if="{{activity.boardingPoints.length}}" class="field">
-          <text class="label">上车地点</text>
-          <picker mode="selector" range="{{boardingChoices}}" value="{{item.boardingChoice || 0}}" data-index="{{index}}" bindchange="chooseBoardingPoint" disabled="{{submitting || recoveryNeeded || participantModalOpen}}">
-            <view class="boarding-picker"><text>{{boardingChoices[item.boardingChoice || 0]}}</text><view class="boarding-picker-chevron" aria-hidden="true" /></view>
-          </picker>
+        <view wx:if="{{!participants.length}}" class="people-empty muted">请添加本次报名的人员</view>
+        <view class="people-row" wx:for="{{participants}}" wx:key="index">
+          <view class="people-name">
+            <text>{{item.participantName}}</text>
+            <view wx:if="{{item.priceOptionChoice || item.boardingChoice}}" class="muted small">
+              <view wx:if="{{item.priceOptionChoice}}">{{priceOptionChoices[item.priceOptionChoice]}}</view>
+              <view wx:if="{{item.boardingChoice}}">{{boardingChoices[item.boardingChoice]}}</view>
+            </view>
+          </view>
+          <button class="text-button" data-index="{{index}}" bindtap="editParticipant" disabled="{{submitting || recoveryNeeded}}">编辑</button>
+          <button class="text-button remove-person" data-index="{{index}}" bindtap="removeParticipant" disabled="{{submitting || recoveryNeeded}}">移除</button>
         </view>
       </view>
-      <button
-        class="secondary add-participant"
-        bindtap="addParticipant"
-        disabled="{{submitting || recoveryNeeded || participantModalOpen || participants.length >= activity.available}}"
-      >新增报名人</button>
       <checkbox-group bindchange="consentChange">
         <view class="consent">
           <checkbox id="legal-consent"
@@ -160,7 +107,7 @@
       <button
         class="primary submit"
         loading="{{submitting}}"
-        disabled="{{submitting || participantModalOpen || quoteOptionsChanged || (!recoveryNeeded && (!activity.enabled || !legal || (activity.usesActivityOrders && (!quote || quoteLoading))))}}"
+        disabled="{{submitting || quoteOptionsChanged || (!recoveryNeeded && (!participants.length || !activity.enabled || !legal || (activity.usesActivityOrders && (!quote || quoteLoading))))}}"
         bindtap="submit"
       >
         {{submitting ? '正在确认…' : (recoveryNeeded ? '核对报名结果' : (activity.usesActivityOrders && quote ? (quote.totalCents === 0 ? '确认免支付报名' : '确认费用并创建订单') : activity.label))}}
@@ -171,43 +118,4 @@
       <button wx:if="{{quoteOptionsChanged && !activity.usesActivityOrders}}" class="secondary" bindtap="retry" disabled="{{submitting}}">刷新报名选项</button>
     </block>
   </block>
-</view>
-<view wx:if="{{participantModalOpen && activity && !success}}" class="participant-layer">
-  <view class="participant-mask" catchtouchmove="blockParticipantBackdrop" aria-hidden="{{true}}" />
-  <view class="participant-sheet" aria-role="dialog" aria-modal="{{true}}" aria-label="新增报名人">
-    <view class="participant-sheet-title" aria-role="heading">新增报名人</view>
-    <scroll-view class="participant-sheet-scroll" scroll-y="{{true}}">
-      <view class="participant-sheet-body">
-        <view class="field">
-          <text class="label">姓名</text>
-          <input value="{{participantDraft.participantName}}" maxlength="40" placeholder="请填写真实姓名" data-field="participantName" bindinput="inputParticipantDraft" />
-        </view>
-        <view wx:if="{{activity.identityRequired}}" class="field">
-          <text class="label">身份证号</text>
-          <input value="{{participantDraft.idNumber}}" type="idcard" maxlength="18" placeholder="用于本次活动身份核验" data-field="idNumber" bindinput="inputParticipantDraft" />
-        </view>
-        <view class="field">
-          <text class="label">手机号</text>
-          <input value="{{participantDraft.phone}}" type="number" maxlength="11" placeholder="用于活动联系" data-field="phone" bindinput="inputParticipantDraft" confirm-type="done" bindconfirm="confirmParticipant" />
-        </view>
-        <view wx:if="{{priceOptionChoices.length}}" class="field">
-          <text class="label">报名档位</text>
-          <picker mode="selector" range="{{priceOptionChoices}}" value="{{participantDraft.priceOptionChoice || 0}}" bindchange="choosePriceOption" disabled="{{submitting}}">
-            <view class="boarding-picker"><text>{{priceOptionChoices[participantDraft.priceOptionChoice || 0]}}</text><view class="boarding-picker-chevron" aria-hidden="true" /></view>
-          </picker>
-        </view>
-        <view wx:if="{{activity.boardingPoints.length}}" class="field">
-          <text class="label">上车地点</text>
-          <picker mode="selector" range="{{boardingChoices}}" value="{{participantDraft.boardingChoice || 0}}" bindchange="chooseBoardingPoint" disabled="{{submitting}}">
-            <view class="boarding-picker"><text>{{boardingChoices[participantDraft.boardingChoice || 0]}}</text><view class="boarding-picker-chevron" aria-hidden="true" /></view>
-          </picker>
-        </view>
-        <view wx:if="{{participantError}}" class="error form-error">{{participantError}}</view>
-        <view class="participant-actions">
-        <button class="secondary" bindtap="cancelParticipant">取消</button>
-        <button class="primary" bindtap="confirmParticipant">确认添加</button>
-        </view>
-      </view>
-    </scroll-view>
-  </view>
 </view>

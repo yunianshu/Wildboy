@@ -1,0 +1,40 @@
+<view class="page participant-editor-page page-motion {{pageMotionClass}}">
+  <block wx:if="{{ready && !saved}}">
+    <view class="person-form" aria-label="人员信息">
+      <view class="person-field">
+        <label for="person-name">姓名</label>
+        <input id="person-name" value="{{person.participantName}}" maxlength="40" placeholder="请填写真实姓名"
+          data-field="participantName" bindinput="input" disabled="{{saving}}" />
+      </view>
+      <view wx:if="{{identityRequired}}" class="person-field">
+        <label for="person-id">身份证号</label>
+        <input id="person-id" value="{{person.idNumber}}" type="idcard" maxlength="18" placeholder="用于本次活动身份核验"
+          data-field="idNumber" bindinput="input" disabled="{{saving}}" />
+      </view>
+      <view class="person-field">
+        <label for="person-phone">手机号</label>
+        <input id="person-phone" value="{{person.phone}}" type="number" maxlength="11" placeholder="用于活动联系"
+          data-field="phone" bindinput="input" disabled="{{saving}}" />
+      </view>
+      <view wx:if="{{priceOptionChoices.length}}" class="person-field">
+        <text>报名档位</text>
+        <picker aria-label="报名档位" range="{{priceOptionChoices}}" value="{{person.priceOptionChoice || 0}}"
+          data-field="priceOptionChoice" bindchange="choose" disabled="{{saving}}">
+          <view class="picker-value">{{priceOptionChoices[person.priceOptionChoice || 0]}}<view class="picker-arrow" aria-hidden="{{true}}" /></view>
+        </picker>
+      </view>
+      <view wx:if="{{boardingChoices.length}}" class="person-field">
+        <text>上车地点</text>
+        <picker aria-label="上车地点" range="{{boardingChoices}}" value="{{person.boardingChoice || 0}}"
+          data-field="boardingChoice" bindchange="choose" disabled="{{saving}}">
+          <view class="picker-value">{{boardingChoices[person.boardingChoice || 0]}}<view class="picker-arrow" aria-hidden="{{true}}" /></view>
+        </picker>
+      </view>
+    </view>
+  </block>
+  <ui-state wx:if="{{error && !ready}}" kind="error">{{error}}</ui-state>
+  <view wx:elif="{{error}}" class="editor-error error" aria-live="polite">{{error}}</view>
+  <view wx:if="{{ready || saved}}" class="editor-actions">
+    <button class="primary" bindtap="save" disabled="{{saving}}">{{saved ? '返回报名' : (editing ? '保存' : '确定添加')}}</button>
+  </view>
+</view>

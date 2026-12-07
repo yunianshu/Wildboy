@@ -50,10 +50,10 @@ test("a timed-out registration locks edits and retries by reading the saved grou
   handler = async (_url, method) => { if (method === "POST") throw Error("网络连接失败"); return record(); };
   await p.submit();
   assert.equal(p.data.recoveryNeeded, true);
-  p.inputParticipant({ currentTarget: { dataset: { index: 0, field: "participantName" } }, detail: { value: "李四" } });
+  p.editParticipant({ currentTarget: { dataset: { index: 0 } } });
   p.addParticipant();
   assert.equal(p.data.participants[0].participantName, "张三");
-  assert.equal(p.data.participantModalOpen, false);
+  assert.equal(p._participantEditor, null);
   await p.submit();
   assert.deepEqual(calls.map(c => c.method), ["POST", "GET"]);
   assert.match(calls[1].url, /registrations\/me$/);
@@ -128,16 +128,20 @@ test("late recovery cannot refill a hidden page or a different account", async (
     if (change === "hide") p.onHide(); else session++;
     finish(record()); await pending;
     assert.equal(p.data.success, false); assert.equal(p.data.recoveredRegistration, null);
-    if (change === "session") assert.equal(p.data.participants[0].phone, "");
+    if (change === "session") assert.deepEqual(p.data.participants, []);
   }
 });
 
-test("registration shows saved contact on entry and preserves manual fields on return", async () => {
-  const p = filled(); p.setData({ participants: [{ participantName: "", phone: "", idNumber: "" }] });
+test("registration suggests saved contact in the first new draft only", async () => {
+  const p = filled(); p.setData({ participants: [] });
   p.onShow(); await flush();
-  assert.equal(p.data.participants[0].participantName, "本人");
-  assert.equal(p.data.participants[0].phone, "13900000000");
-  p.onHide(); p.data.participants[0].participantName = "手填姓名"; p.onShow(); await flush();
+  assert.deepEqual(p.data.participants, []);
+  let initial;
+  wx.navigateTo = options => options.success({ eventChannel: { emit: (_, value) => { initial = value; } } });
+  p.addParticipant();
+  assert.equal(initial.person.participantName, "本人");
+  assert.equal(initial.person.phone, "13900000000");
+  p.onHide(); p.setData({ participants: [{ ...first, participantName: "手填姓名" }] }); p.onShow(); await flush();
   assert.equal(p.data.participants[0].participantName, "手填姓名");
   assert.equal(p.data.consent, true);
 });

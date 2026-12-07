@@ -379,9 +379,7 @@ test("register discards personal draft and consent after switching accounts", ()
   p.onHide();
   api.sessionVersion = () => 2;
   p.onShow();
-  assert.equal(p.data.participants[0].participantName, "");
-  assert.equal(p.data.participants[0].phone, "");
-  assert.equal(p.data.participants[0].idNumber, "");
+  assert.deepEqual(p.data.participants, []);
   assert.equal(p.data.consent, false);
   assert.equal(p.data.privacyRead, false);
 });
@@ -416,7 +414,7 @@ test("register cannot send an earlier user's draft after identity changes during
   };
   await p.submit();
   assert.equal(calls.filter(c => c.method === "POST").length, 0);
-  assert.equal(p.data.participants[0].participantName, "");
+  assert.deepEqual(p.data.participants, []);
   assert.equal(p.data.submitting, false);
 });
 test("signup navigates only after confirmed response", async () => {
@@ -424,7 +422,7 @@ test("signup navigates only after confirmed response", async () => {
   response = async () => registration;
   await p.submit();
   assert.equal(p.data.success, true);
-  assert.equal(p.data.participants[0].participantName, "");
+  assert.deepEqual(p.data.participants, []);
   assert.equal(
     navigations[0],
     "/pages/signup-success/index?id=activity-1&registrationId=reg-1",
@@ -432,16 +430,16 @@ test("signup navigates only after confirmed response", async () => {
 });
 test("signup adds a second participant and submits the full group", async () => {
   const p = filled();
-  p.addParticipant();
+  p.setData({ loading: false });
+  let navigation;
+  const navigate = wx.navigateTo;
+  wx.navigateTo = options => { navigation = options; };
+  try { p.addParticipant(); } finally { wx.navigateTo = navigate; }
+  assert.equal(navigation.url, "/pages/participant-editor/index");
   assert.equal(p.data.participants.length, 1);
-  assert.equal(p.data.participantModalOpen, true);
-  p.setData({ participantDraft: {
-    participantName: "第二位",
-    idNumber: "110105194912310038",
-    phone: "13800000001",
-  } });
-  p.confirmParticipant();
-  assert.equal(p.data.participantModalOpen, false);
+  navigation.events.participantSave({
+    participantName: "第二位", idNumber: "110105194912310038", phone: "13800000001",
+  }, error => assert.equal(error, ""));
   assert.equal(p.data.participants.length, 2);
   response = async () => ({
     ...registration,

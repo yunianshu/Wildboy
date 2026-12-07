@@ -16,7 +16,6 @@ import {
 } from "../../utils/api";
 import {
   Activity,
-  ParticipantInput,
   Registration,
 } from "../../utils/models";
 import {
@@ -41,9 +40,9 @@ import {
   earlyBirdQuoteLabel,
 } from "../../utils/activity-orders";
 import { money } from "../../utils/shop";
+import { ParticipantEditorInit, ParticipantForm } from "../../utils/participant-editor";
 const epoch = new RequestEpoch();
 const quoteEpoch = new RequestEpoch();
-type ParticipantForm = ParticipantInput & { boardingChoice?: number; priceOptionChoice?: number };
 const emptyParticipant = (): ParticipantForm => ({
   participantName: "", idNumber: "", phone: "",
 });
@@ -64,6 +63,8 @@ Page({
   _hadSession: true,
   _reloadOnShow: false,
   _profileEpoch: 0,
+  _participantEditor: null as object | null,
+  _participantPrefill: null as Pick<ParticipantForm, "participantName" | "phone"> | null,
   data: {
     pageMotionClass: "",
     id: "",
@@ -83,12 +84,7 @@ Page({
     priceOptionChoices: [] as string[],
     loading: true,
     error: "",
-    participants: [
-      { participantName: "", idNumber: "", phone: "" },
-    ] as ParticipantForm[],
-    participantModalOpen: false,
-    participantDraft: emptyParticipant(),
-    participantError: "",
+    participants: [] as ParticipantForm[],
     consent: false,
     legal: null as LegalCurrent | null,
     legalError: "",
@@ -110,6 +106,7 @@ Page({
   },
   onShow() {
     enterPage(this);
+    this._participantEditor = null;
     const session = sessionVersion();
     const authenticated = hasSession();
     const firstLogin = !this._hadSession && authenticated && session === this.data.session + 1;
@@ -146,11 +143,12 @@ Page({
   },
   resetPrivateForm() {
     this._profileEpoch++;
-    this.cancelParticipant();
+    this._participantEditor = null;
+    this._participantPrefill = null;
     this.clearQuote();
     this.setData({
       session: sessionVersion(),
-      participants: [emptyParticipant()],
+      participants: [],
       consent: false,
       privacyRead: false,
       termsRead: false,
@@ -173,7 +171,8 @@ Page({
     this._profileEpoch++;
     epoch.invalidate();
     this.clearQuote();
-    this.cancelParticipant();
+    this._participantEditor = null;
+    this._participantPrefill = null;
   },
   async load() {
     if (this.data.submitting) return;
@@ -205,7 +204,6 @@ Page({
         priceOptionChoices: activity.priceOptions.length
           ? ["请选择报名档位", ...activity.priceOptions.map((option) => `${option.name} · ${option.priceLabel}`)] : [],
         participants: this.data.participants.map(restoreChoice),
-        participantDraft: restoreChoice(this.data.participantDraft),
       });
       this.clearQuote();
       if (activity.usesActivityOrders && hasSession()) {
@@ -263,7 +261,7 @@ Page({
     this.clearQuote();
     const { id, activity, participants } = this.data;
     const count = participants.length;
-    if (!id || !activityUsesOrders(activity)) return;
+    if (!id || !count || !activityUsesOrders(activity)) return;
     const options = activity?.priceOptions ?? [];
     const priceOptionIds = options.length ? participants.map((person) => person.priceOptionId || "") : [];
     if (priceOptionIds.some((optionId) => !optionId)) return;
@@ -307,7 +305,7 @@ Page({
   openPaidOrder(order: ActivityOrder, userId: string, key: string) {
     const id = safeId(order?.id);
     if (!id || order.activityId !== this.data.id) throw new Error("订单结果未确认，请到活动订单核对");
-    this.setData({ participants: [emptyParticipant()], consent: false });
+    this.setData({ participants: [], consent: false });
     wx.redirectTo({
       url: `/pages/activity-orders/index?id=${id}`,
       success: () => finishActivityIntent(userId, order.activityId, key),
@@ -320,126 +318,88 @@ Page({
   paidOrders() {
     wx.navigateTo({ url: `/pages/activity-orders/index?activityId=${this.data.id}` });
   },
-  inputParticipant(e: WechatMiniprogram.Input) {
-    if (this.data.submitting || this.data.recoveryNeeded || this.data.success || this.data.participantModalOpen) return;
-    const index = Number(e.currentTarget.dataset.index);
-    const field = e.currentTarget.dataset.field;
-    if (
-      !Number.isInteger(index) ||
-      !this.data.participants[index] ||
-      !["participantName", "idNumber", "phone"].includes(field)
-    )
-      return;
-    this.setData({
-      [`participants[${index}].${field}`]: e.detail.value,
-      fieldError: "",
-    });
-  },
-  chooseBoardingPoint(e: WechatMiniprogram.CustomEvent<{ value: string | number }>) {
-    if (this.data.submitting || this.data.recoveryNeeded || this.data.success) return;
-    const selection = Number(e.detail.value);
-    if (!Number.isInteger(selection) || selection < 0 || selection >= this.data.boardingChoices.length) return;
-    const point = this.data.activity?.boardingPoints?.[selection - 1] || "";
-    if (this.data.participantModalOpen) {
-      this.setData({
-        participantDraft: { ...this.data.participantDraft, boardingPoint: point, boardingChoice: selection },
-        participantError: "",
-      });
-      return;
-    }
-    const index = Number(e.currentTarget.dataset.index);
-    if (!this.data.participants[index]) return;
-    this.setData({
-      participants: this.data.participants.map((participant, i) =>
-        i === index ? { ...participant, boardingPoint: point, boardingChoice: selection } : participant,
-      ),
-      fieldError: "",
-    });
-  },
-  choosePriceOption(e: WechatMiniprogram.CustomEvent<{ value: string | number }>) {
-    if (this.data.submitting || this.data.recoveryNeeded || this.data.success) return;
-    const choice = Number(e.detail.value);
-    if (!Number.isInteger(choice) || choice < 0 || choice >= this.data.priceOptionChoices.length) return;
-    const priceOptionId = this.data.activity?.priceOptions?.[choice - 1]?.id || "";
-    const fields = { priceOptionId, priceOptionChoice: choice };
-    if (this.data.participantModalOpen) {
-      this.setData({ participantDraft: { ...this.data.participantDraft, ...fields }, participantError: "" });
-      return;
-    }
-    const index = Number(e.currentTarget.dataset.index);
-    if (!this.data.participants[index]) return;
-    this.setData({ participants: this.data.participants.map((person, i) => i === index ? { ...person, ...fields } : person), fieldError: "" });
-    void this.refreshQuote();
-  },
-  blockParticipantBackdrop() {
-    // The overlay should not scroll the underlying signup page.
-  },
   addParticipant() {
-    if (this.data.submitting || this.data.recoveryNeeded || this.data.success || this.data.participantModalOpen) return;
-    if (this.data.participants.length >= (this.data.activity?.available || 0)) {
-      this.setData({ fieldError: "添加人数不能超过当前剩余名额" });
+    this.openParticipantEditor();
+  },
+  editParticipant(e: WechatMiniprogram.TouchEvent) {
+    const index = Number(e.currentTarget.dataset.index);
+    if (Number.isInteger(index) && this.data.participants[index]) this.openParticipantEditor(index);
+  },
+  openParticipantEditor(index = -1) {
+    const { activity, participants, submitting, recoveryNeeded, success, loading } = this.data;
+    if (submitting || recoveryNeeded || success || loading || this._participantEditor) return;
+    if (!activity?.enabled || (index < 0 && participants.length >= activity.available)) {
+      this.setData({ fieldError: "当前剩余名额不足或活动不可报名，请刷新后重试" });
       return;
     }
-    this.setData({
-      participantModalOpen: true,
-      participantDraft: emptyParticipant(),
-      participantError: "",
-      fieldError: "",
-    });
-  },
-  inputParticipantDraft(e: WechatMiniprogram.Input) {
-    if (!this.data.participantModalOpen || this.data.submitting) return;
-    const field = e.currentTarget.dataset.field;
-    if (!["participantName", "idNumber", "phone"].includes(field)) return;
-    this.setData({
-      participantDraft: { ...this.data.participantDraft, [field]: e.detail.value },
-      participantError: "",
-    });
-  },
-  cancelParticipant() {
-    this.setData({
-      participantModalOpen: false,
-      participantDraft: emptyParticipant(),
-      participantError: "",
-    });
-  },
-  stopModalEvent() {},
-  confirmParticipant() {
-    if (!this.data.participantModalOpen || this.data.submitting || this.data.success) return;
-    const participant = {
-      ...this.data.participantDraft,
-      participantName: this.data.participantDraft.participantName.trim(),
-      idNumber: this.data.activity?.identityRequired
-        ? this.data.participantDraft.idNumber.trim().toUpperCase() : "",
-      phone: this.data.participantDraft.phone.trim(),
+    const original = participants[index];
+    if (index >= 0 && !original) return;
+    const token = {};
+    const session = sessionVersion();
+    const id = this.data.id;
+    this._participantEditor = token;
+    this.setData({ fieldError: "" });
+    const current = () => this._participantEditor === token && isSessionCurrent(session) && id === this.data.id;
+    const init: ParticipantEditorInit = {
+      editing: index >= 0, session,
+      person: { ...(original || { ...emptyParticipant(), ...(!participants.length ? this._participantPrefill : null) }) },
+      identityRequired: !!activity.identityRequired,
+      boardingChoices: this.data.boardingChoices,
+      priceOptionChoices: this.data.priceOptionChoices,
     };
-    const error = validateParticipants([participant], true, !!this.data.activity?.identityRequired,
-      this.data.activity?.boardingPoints, this.data.activity?.priceOptions);
-    if (error) {
-      this.setData({ participantError: error.replace("第 1 位参与人", "报名人") });
-      return;
-    }
-    if (participant.idNumber && this.data.participants.some(
-      (p) => p.idNumber.trim().toUpperCase() === participant.idNumber,
-    )) {
-      this.setData({ participantError: "该身份证号已在报名名单中" });
-      return;
-    }
-    if (!this.data.activity?.enabled || this.data.participants.length >= this.data.activity!.available) {
-      this.setData({ participantError: "当前剩余名额不足，请返回刷新" });
-      return;
-    }
-    this.setData({
-      participants: [...this.data.participants, participant],
-      fieldError: "",
+    wx.navigateTo({
+      url: "/pages/participant-editor/index",
+      events: {
+        participantSave: (draft: ParticipantForm, reply: (error: string) => void) => {
+          if (!current() || this.data.submitting || this.data.recoveryNeeded || this.data.success) {
+            reply("报名页面或账号已变化，请返回后重试");
+            return;
+          }
+          const live = this.data.activity;
+          const group = this.data.participants;
+          if (!live?.enabled || group.length + (index < 0 ? 1 : 0) > live.available || (index >= 0 && group[index] !== original)) {
+            reply("当前报名名额或人员列表已变化，请返回刷新");
+            return;
+          }
+          const initialStop = activity.boardingPoints?.[Number(draft.boardingChoice || 0) - 1];
+          const stopIndex = initialStop ? (live.boardingPoints || []).indexOf(initialStop) : -1;
+          const initialPrice = activity.priceOptions?.[Number(draft.priceOptionChoice || 0) - 1]?.id;
+          const priceIndex = initialPrice ? (live.priceOptions || []).findIndex(p => p.id === initialPrice) : -1;
+          const person: ParticipantForm = {
+            participantName: draft.participantName.trim(),
+            phone: draft.phone.trim(),
+            idNumber: live.identityRequired ? draft.idNumber.trim().toUpperCase() : "",
+            ...(stopIndex >= 0 ? { boardingPoint: initialStop, boardingChoice: stopIndex + 1 } : {}),
+            ...(priceIndex >= 0 ? { priceOptionId: initialPrice, priceOptionChoice: priceIndex + 1 } : {}),
+          };
+          const error = validateParticipants([person], true, !!live.identityRequired, live.boardingPoints, live.priceOptions);
+          if (error) { reply(error.replace("第 1 位参与人", "报名人")); return; }
+          if (person.idNumber && group.some((p, i) => i !== index && p.idNumber.trim().toUpperCase() === person.idNumber)) {
+            reply("该身份证号已在报名名单中");
+            return;
+          }
+          this._participantEditor = null;
+          this.setData({
+            participants: index < 0 ? [...group, person] : group.map((p, i) => i === index ? person : p),
+            fieldError: "",
+          });
+          reply("");
+        },
+      },
+      success: ({ eventChannel }) => {
+        if (current()) eventChannel.emit("participantEditorInit", init);
+      },
+      fail: () => {
+        if (this._participantEditor !== token) return;
+        this._participantEditor = null;
+        this.setData({ fieldError: "未能打开人员信息页面，请重试" });
+      },
     });
-    this.cancelParticipant();
-    if (activityUsesOrders(this.data.activity)) void this.refreshQuote();
   },
   async removeParticipant(e: WechatMiniprogram.TouchEvent) {
-    if (this.data.submitting || this.data.recoveryNeeded || this.data.success || this.data.participantModalOpen) return;
+    if (this.data.submitting || this.data.recoveryNeeded || this.data.success || this._participantEditor) return;
     const index = Number(e.currentTarget.dataset.index);
-    if (this.data.participants.length <= 1 || !this.data.participants[index])
+    if (!this.data.participants[index])
       return;
     const target = this.data.participants[index];
     const session = sessionVersion();
@@ -451,9 +411,8 @@ Page({
     if (
       !answer.confirm ||
       this.data.submitting || this.data.recoveryNeeded || this.data.success ||
-      session !== sessionVersion() ||
-      this.data.participants.length <= 1 ||
-      !this.data.participants[index]
+      session !== sessionVersion() || this._participantEditor ||
+      this.data.participants[index] !== target
     )
       return;
     this.setData({
@@ -502,7 +461,7 @@ Page({
     });
   },
   async submit() {
-    if (this.data.submitting || this.data.success || this.data.participantModalOpen) return;
+    if (this.data.submitting || this.data.success || this._participantEditor) return;
     if (this.data.recoveryNeeded) {
       await this.recoverRegistration();
       return;
@@ -515,6 +474,10 @@ Page({
       this.setData({
         fieldError: this.data.legalError || "请阅读当前隐私政策和用户协议",
       });
+      return;
+    }
+    if (!this.data.participants.length) {
+      this.setData({ fieldError: "请至少添加一位参与人" });
       return;
     }
     const usesOrders = activityUsesOrders(this.data.activity);
@@ -542,7 +505,6 @@ Page({
         wx.navigateTo({ url: "/pages/profile/index?from=register" });
         return;
       }
-      this.applyProfile(user);
       const fieldError = validateParticipants(
         this.data.participants, this.data.consent, !!this.data.activity?.identityRequired,
         this.data.activity?.boardingPoints, this.data.activity?.priceOptions,
@@ -641,7 +603,7 @@ Page({
   },
   finishRegistration(result: Registration, recovered: boolean) {
     this.setData({ success: true, recoveryNeeded: false, fieldError: "",
-      recoveredRegistration: recovered ? result : null, participants: [emptyParticipant()] });
+      recoveredRegistration: recovered ? result : null, participants: [] });
     if (!recovered) wx.redirectTo({
       url: `/pages/signup-success/index?id=${this.data.id}&registrationId=${result.id}`,
     });
@@ -670,26 +632,10 @@ Page({
       }
     }
   },
-  // Prefills the first participant from the saved contact profile; untouched fields only,
-  // so manual entries and identity numbers are never overwritten.
+  // Use the saved contact only as a suggestion for the first new entry.
   applyProfile(user: User) {
     if (!isActivityUser(user) || user.profileCompleted !== true) return;
-    const first = this.data.participants[0];
-    if (!first) return;
-    this.setData({
-      participants: this.data.participants.map((participant, index) =>
-        index === 0
-          ? {
-              ...first,
-              participantName:
-                first.participantName.trim() === ""
-                  ? user.realName || ""
-                  : first.participantName,
-              phone: first.phone.trim() === "" ? user.phone || "" : first.phone,
-            }
-          : participant,
-      ),
-    });
+    this._participantPrefill = { participantName: user.realName || "", phone: user.phone || "" };
   },
   done() {
     const id = this.data.id;
