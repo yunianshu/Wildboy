@@ -92,8 +92,15 @@ Page({
     this.setData({ headerLayout: measureCapsuleHeader() });
     this.revealSelectedCategory();
   },
+  onShareAppMessage() {
+    return { title: "野小子 · 山野装备", path: "/pages/shop/index" };
+  },
   onShow() {
     enterPage(this);
+    // 微信胶囊复制链接使用当前页路径；筛选与搜索仅保留在本机。
+    if (typeof wx !== "undefined" && typeof wx.showShareMenu === "function") {
+      wx.showShareMenu({ menus: ["shareAppMessage"], fail: () => {} });
+    }
     this._visible = true;
     syncTabBar(this);
     this.revealSelectedCategory();

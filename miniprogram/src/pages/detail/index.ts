@@ -180,6 +180,9 @@ Page({
       enterPage(this);
     }
     if (this.data.id) {
+      if (typeof wx !== "undefined" && typeof wx.showShareMenu === "function") {
+        wx.showShareMenu({ menus: ["shareAppMessage"], fail: () => {} });
+      }
       void this.load();
       void this.loadAttendees();
       if (!this.data.contentBlocks.length) void this.loadRichContent();

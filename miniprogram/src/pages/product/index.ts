@@ -47,6 +47,9 @@ Page({
   },
   onShow() {
     enterPage(this);
+    if (this.data.id && typeof wx !== "undefined" && typeof wx.showShareMenu === "function") {
+      wx.showShareMenu({ menus: ["shareAppMessage"], fail: () => {} });
+    }
     this._visible = true;
     this.setData({ loggedIn: hasSession() });
     if (this._returnFromCheckout) { this._returnFromCheckout = false; void this.load(); }

@@ -64,8 +64,15 @@ Page({
     const layout = measureCapsuleHeader("activity-search");
     this.setData({ topInset: layout.top + 10, headerLayout: layout });
   },
+  onShareAppMessage() {
+    return { title: "野小子户外活动", path: "/pages/activities/index" };
+  },
   onShow() {
     enterPage(this);
+    // 微信胶囊复制链接使用当前页路径；筛选与搜索仅保留在本机。
+    if (typeof wx !== "undefined" && typeof wx.showShareMenu === "function") {
+      wx.showShareMenu({ menus: ["shareAppMessage"], fail: () => {} });
+    }
     syncTabBar(this);
     this.filterActive = true;
     const category = wx.getStorageSync("wildboy-category");
