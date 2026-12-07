@@ -7,17 +7,51 @@ import PaginationBar from "../components/PaginationBar.vue";
 import AppIcon from "../components/AppIcon.vue";
 import UiState from "../components/UiState.vue";
 import type { AttendeeDisplaySettings } from "../types";
-const settingsTab = ref<"paths" | "reconcile" | "attendees">("paths");
+const settingsTab = ref<"paths" | "reconcile" | "attendees" | "pickup">("paths");
 const settingsTabs = [
   { key: "paths", label: "微信订单路径" },
   { key: "reconcile", label: "微信订单对账" },
   { key: "attendees", label: "同行伙伴头像" },
+  { key: "pickup", label: "商城自提" },
 ] as const;
 watch(settingsTab, (tab) => {
+  if (tab === "pickup" && !pickupLoaded.value) void loadPickup();
   if (tab === "paths" && !ocLoading.value) void loadOrderCenter();
   if (tab === "attendees" && !savedPerRow.value && !attendeeLoading.value)
     void loadAttendeeDisplay();
 });
+
+type PickupSettings = { enabled: boolean; instructions: string };
+const pickupPath = "/admin/shop/pickup-settings";
+const pickup = ref<PickupSettings>({ enabled: false, instructions: "" });
+const pickupLoaded = ref(false), pickupBusy = ref(false);
+const pickupError = ref(""), pickupNotice = ref("");
+async function loadPickup() {
+  if (pickupBusy.value) return;
+  pickupBusy.value = true;
+  pickupError.value = "";
+  try {
+    pickup.value = await request<PickupSettings>(pickupPath);
+    pickupLoaded.value = true;
+  } catch (e) { pickupError.value = errorMessage(e); }
+  finally { pickupBusy.value = false; }
+}
+async function savePickup() {
+  if (!pickupLoaded.value || pickupBusy.value) return;
+  pickupError.value = pickupNotice.value = "";
+  if (pickup.value.enabled && !pickup.value.instructions.trim()) {
+    pickupError.value = "请先填写现场领取说明。";
+    return;
+  }
+  pickupBusy.value = true;
+  try {
+    pickup.value = await request<PickupSettings>(pickupPath, {
+      method: "PUT", body: JSON.stringify(pickup.value),
+    });
+    pickupNotice.value = "自提设置已保存，仅影响新的订单。";
+  } catch (e) { pickupError.value = errorMessage(e); }
+  finally { pickupBusy.value = false; }
+}
 
 // 微信电商订单（订单中心）：订单数据由微信支付交易自动同步，此处管理订单详情跳转路径。
 type OrderCenterStatus = {
@@ -690,6 +724,21 @@ useForegroundRefresh(() => {
         label="微信订单对账分页"
         @change="changeWechatPage"
       />
+    </section>
+    <section v-if="settingsTab === 'pickup'" class="order-center-card" aria-labelledby="pickup-heading">
+      <h2 id="pickup-heading">商城自提</h2>
+      <p class="muted">适合你把商品带到活动现场。开启后买家可选择自提，快递照常使用。</p>
+      <UiState v-if="pickupBusy && !pickupLoaded" kind="loading" compact>正在读取自提设置…</UiState>
+      <button v-else-if="!pickupLoaded" class="secondary" @click="loadPickup">重试读取</button>
+      <form v-else class="attendee-display-form" @submit.prevent="savePickup">
+        <label><input v-model="pickup.enabled" type="checkbox" :disabled="pickupBusy" /> 开启现场自提</label>
+        <label>领取说明<textarea v-model="pickup.instructions" rows="4" maxlength="240" :disabled="pickupBusy"
+          placeholder="例如：请先通过客服约好活动，集合时向领队出示订单领取。" /></label>
+        <p class="muted">下单前会显示说明，已下单的领取说明不会被改动。不必录入快递运单。</p>
+        <button class="primary" type="submit" :disabled="pickupBusy">{{ pickupBusy ? "正在保存…" : "保存" }}</button>
+      </form>
+      <p v-if="pickupError" class="error-box" role="alert">{{ pickupError }}</p>
+      <p v-if="pickupNotice" class="success-box" role="status">{{ pickupNotice }}</p>
     </section>
     <section
       v-show="settingsTab === 'attendees'"

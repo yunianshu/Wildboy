@@ -1,7 +1,7 @@
 <view class="page checkout-page page-motion {{pageMotionClass}}">
   <ui-state wx:if="{{loading}}" kind="loading">正在加载商品…</ui-state>
   <block wx:elif="{{order}}">
-    <view wx:if="{{recoveredOrder}}" class="notice">已找回原订单，未重复下单。付款前请核对收货信息。</view>
+    <view wx:if="{{recoveredOrder}}" class="notice">已找回原订单，未重复下单。付款前请核对订单信息。</view>
     <view class="result-card {{(order.status === 'PAID' || order.status === 'SHIPPED' || order.status === 'CONFIRMED_FREE') ? 'paid' : ''}}">
       <view class="result-mark">
         <image wx:if="{{order.status === 'PAID' || order.status === 'SHIPPED' || order.status === 'CONFIRMED_FREE'}}" class="result-icon" src="/assets/icons-slate/check.svg" mode="aspectFit" aria-hidden="{{true}}" />
@@ -12,7 +12,7 @@
       <view class="result-total">订单金额 {{orderTotalText}}</view>
       <view wx:if="{{order.originalTotalCents > order.totalCents}}" class="muted">优惠前 {{orderOriginalTotalText}}</view>
       <view class="muted">{{order.recipientName}} · {{order.phone}}</view>
-      <view class="muted">{{order.address}}</view>
+      <view class="muted">{{order.fulfillment === 'PICKUP' ? '现场自提 · ' + order.pickupInstructions : order.address}}</view>
       <block wx:for="{{order.items}}" wx:key="id"><view wx:if="{{item.size || item.color}}" class="muted">{{item.productName}} · {{item.size}}{{item.size && item.color ? ' / ' : ''}}{{item.color}} × {{item.quantity}}</view></block>
     </view>
     <view wx:if="{{order.status === 'PENDING_PAYMENT' && orderDeadlineText}}" class="notice">付款截止 {{orderDeadlineText}}，超时后核实关单并释放库存。</view>
@@ -23,7 +23,20 @@
   </block>
   <block wx:elif="{{product}}">
     <view class="checkout-content">
-      <view class="checkout-section">
+      <view wx:if="{{pickupAvailable}}" class="checkout-section">
+        <view class="checkout-heading">取货方式</view>
+        <view class="pickup-switch">
+          <button class="pickup-choice {{fulfillment === 'COURIER' ? 'chosen' : ''}}" data-mode="COURIER" bindtap="selectFulfillment" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'COURIER'}}">快递配送</button>
+          <button class="pickup-choice {{fulfillment === 'PICKUP' ? 'chosen' : ''}}" data-mode="PICKUP" bindtap="selectFulfillment" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'PICKUP'}}">现场自提</button>
+        </view>
+      </view>
+      <view wx:if="{{fulfillment === 'PICKUP'}}" class="checkout-section">
+        <view class="checkout-heading">取货信息</view>
+        <view class="pickup-note">{{pickupInstructions}}</view>
+        <input class="pickup-field" placeholder="取货人姓名" aria-label="取货人姓名" maxlength="40" value="{{pickupName}}" bindinput="inputPickupName" disabled="{{busy}}" />
+        <input class="pickup-field" placeholder="联系手机号" aria-label="联系手机号" type="number" maxlength="11" value="{{pickupPhone}}" bindinput="inputPickupPhone" disabled="{{busy}}" />
+      </view>
+      <view wx:else class="checkout-section">
         <view class="checkout-heading">收货地址</view>
         <view class="shipping-card" bindtap="chooseAddress" hover-class="card-pressed" aria-role="button" aria-label="{{selectedAddressId ? '更换收货地址' : '选择收货地址'}}">
           <image class="checkout-address-icon" src="/assets/icons/location.svg" mode="aspectFit" aria-hidden="{{true}}" />
@@ -76,7 +89,7 @@
       <text class="checkout-total-value">{{order ? orderTotalText : (quote ? totalText : '—')}}</text>
       <text class="checkout-discount">{{order ? (order.originalTotalCents > order.totalCents ? '优惠前 ' + orderOriginalTotalText : '') : (quote && quote.originalTotalCents > quote.totalCents ? '优惠前 ' + originalTotalText : '')}}</text>
     </view>
-    <button class="primary checkout-submit" hover-class="none" aria-busy="{{busy}}" disabled="{{busy || (!order && (recoveringOrder || !!recoveryError || !quote || quoteLoading || legalUpdateRequired || addressLoading || addressError))}}" bindtap="checkoutPrimaryAction">{{order ? (busy ? '支付处理中…' : '继续支付') : (busy ? '提交中…' : (quote && quote.totalCents === 0 ? '提交订单' : '提交并支付'))}}</button>
+    <button class="primary checkout-submit" hover-class="none" aria-busy="{{busy}}" disabled="{{busy || (!order && (recoveringOrder || !!recoveryError || !quote || quoteLoading || legalUpdateRequired || (fulfillment !== 'PICKUP' && (addressLoading || addressError))))}}" bindtap="checkoutPrimaryAction">{{order ? (busy ? '支付处理中…' : '继续支付') : (busy ? '提交中…' : (quote && quote.totalCents === 0 ? '提交订单' : '提交并支付'))}}</button>
   </view>
   <ui-state wx:if="{{error && !product && !order}}" kind="error">{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
 </view>

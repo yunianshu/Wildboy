@@ -179,6 +179,8 @@ export interface OrderItem {
   quantity: number;
 }
 export interface Order {
+  fulfillment?: "COURIER" | "PICKUP";
+  pickupInstructions?: string;
   originalTotalCents?: number;
   reconciliationRequired?: boolean;
   expiresAt?: string;

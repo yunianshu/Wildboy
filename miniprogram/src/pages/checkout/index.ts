@@ -47,6 +47,11 @@ Page({
     quoteLoading: false,
     quoteError: "",
     quoteLoginRequired: false,
+    fulfillment: "COURIER" as "COURIER" | "PICKUP",
+    pickupAvailable: false,
+    pickupInstructions: "",
+    pickupName: "",
+    pickupPhone: "",
     selectedAddressId: "",
     addressLoading: false,
     addressError: "",
@@ -95,6 +100,7 @@ Page({
       this.setData({
         session: sessionVersion(),
         quote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "",
+        fulfillment: "COURIER", pickupAvailable: false, pickupInstructions: "", pickupName: "", pickupPhone: "",
         selectedAddressId: "",
         addressLoading: false,
         addressError: "",
@@ -256,7 +262,9 @@ Page({
       const quote = await request<ShopQuote>("/shop/products/" + id + "/quote?quantity=" + quantity);
       if (!current()) return;
       if (!validShopQuote(quote, id, quantity)) throw new Error("报价异常，请重新获取");
-      this.setData({ quote, quoteSession: session, totalText: money(quote.totalCents), originalTotalText: money(quote.originalTotalCents), tierName: quote.pricing.tierName || "", quoteLoading: false });
+      const pickupAvailable = quote.pickup?.enabled === true && !!quote.pickup.instructions;
+      this.setData({ pickupAvailable, pickupInstructions: pickupAvailable ? quote.pickup!.instructions : "",
+        ...(pickupAvailable ? {} : { fulfillment: "COURIER" }), quote, quoteSession: session, totalText: money(quote.totalCents), originalTotalText: money(quote.originalTotalCents), tierName: quote.pricing.tierName || "", quoteLoading: false });
     } catch(error) {
       if (current()) this.setData({ quoteError: message(error), quoteLoading: false });
     }
@@ -328,6 +336,18 @@ Page({
       },
     });
   },
+  selectFulfillment(e: WechatMiniprogram.TouchEvent) {
+    const mode = e.currentTarget.dataset.mode;
+    if (this.data.busy || this.data.order || this.data.recoveringOrder || this.data.recoveryError ||
+        (mode !== "COURIER" && (mode !== "PICKUP" || !this.data.pickupAvailable))) return;
+    this.setData({ fulfillment: mode, error: "" });
+  },
+  inputPickupName(e: WechatMiniprogram.Input) {
+    if (!this.data.busy) this.setData({ pickupName: e.detail.value });
+  },
+  inputPickupPhone(e: WechatMiniprogram.Input) {
+    if (!this.data.busy) this.setData({ pickupPhone: e.detail.value });
+  },
   retryAddress() {
     void this.refreshAddress();
   },
@@ -335,6 +355,13 @@ Page({
     if (!this.data.busy && this.data.legalUpdateRequired) wx.navigateTo({ url: "/pages/login/index?mode=consent" });
   },
   validate(): string {
+    if (this.data.fulfillment === "PICKUP") {
+      if (!this.data.pickupAvailable) return "现场自提暂不可用";
+      const name = this.data.pickupName.trim();
+      if (name.length < 2 || name.length > 40) return "请填写 2–40 字的取货人姓名";
+      if (!/^1[3-9]\d{9}$/.test(this.data.pickupPhone.trim())) return "请填写有效的联系手机号";
+      return "";
+    }
     if (this.data.addressLoading) return "正在加载收货地址，请稍候";
     if (!this.data.selectedAddressId || this.data.addressError)
       return "请选择已保存的收货地址";
@@ -374,7 +401,8 @@ Page({
       return;
     }
     const expectedTotalCents = this.data.quote.totalCents;
-    const { size, color } = this.data;
+    const { size, color, fulfillment, pickupInstructions, pickupName, pickupPhone } = this.data;
+    const pickup = fulfillment === "PICKUP";
     const intentProduct = checkoutProductKey(this.data.id, size, color);
     this.setData({ busy: true, error: "" });
     const current = epoch.next();
@@ -411,42 +439,43 @@ Page({
         if (!(error instanceof ApiError && error.status === 404)) throw error;
       }
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
-      const addresses = await request<{ items: ShippingAddress[] }>(
-        "/me/addresses",
-      );
-      if (!epoch.valid(current) || !isSessionCurrent(session)) return;
-      const selected = addresses.items.find(
-        (item) => item.id === this.data.selectedAddressId,
-      );
-      if (!selected) {
-        this.setData({
-          selectedAddressId: "",
-          recipientName: "",
-          phone: "",
-          address: "",
-        });
-        throw new Error("收货地址已删除，请重新选择");
-      }
-      if (
-        selected.recipientName !== this.data.recipientName ||
-        selected.phone !== this.data.phone ||
-        selected.address !== this.data.address
-      ) {
-        this.setData({
-          recipientName: selected.recipientName,
-          phone: selected.phone,
-          address: selected.address,
-        });
-        throw new Error("收货地址已更新，请核对后重新提交");
+      if (!pickup) {
+        const addresses = await request<{ items: ShippingAddress[] }>(
+          "/me/addresses",
+        );
+        if (!epoch.valid(current) || !isSessionCurrent(session)) return;
+        const selected = addresses.items.find(
+          (item) => item.id === this.data.selectedAddressId,
+        );
+        if (!selected) {
+          this.setData({
+            selectedAddressId: "",
+            recipientName: "",
+            phone: "",
+            address: "",
+          });
+          throw new Error("收货地址已删除，请重新选择");
+        }
+        if (
+          selected.recipientName !== this.data.recipientName ||
+          selected.phone !== this.data.phone ||
+          selected.address !== this.data.address
+        ) {
+          this.setData({
+            recipientName: selected.recipientName,
+            phone: selected.phone,
+            address: selected.address,
+          });
+          throw new Error("收货地址已更新，请核对后重新提交");
+        }
       }
       sent = true;
       const order = await request<Order>("/orders", "POST", {
         requestId,
         expectedTotalCents,
         items: [{ productId: this.data.id, quantity: this.data.quantity, ...(size ? { size } : {}), ...(color ? { color } : {}) }],
-        recipientName: this.data.recipientName.trim(),
-        phone: this.data.phone.trim(),
-        address: this.data.address.trim(),
+        ...(pickup ? { fulfillment, pickupInstructions, recipientName: pickupName.trim(), phone: pickupPhone.trim() }
+          : { recipientName: this.data.recipientName.trim(), phone: this.data.phone.trim(), address: this.data.address.trim() }),
         ...versions,
       });
       if (!order?.id) throw new Error("订单创建结果异常，请在我的订单中核对");
@@ -465,6 +494,11 @@ Page({
         this.showOrder(paidOrder);
     } catch (error) {
       if (epoch.valid(current) && isSessionCurrent(session)) {
+        if (error instanceof ApiError && error.code === "PICKUP_CHANGED") {
+          await this.refreshQuote();
+          if (epoch.valid(current) && isSessionCurrent(session)) this.setData({ error: error.message });
+          return;
+        }
         if (error instanceof ApiError && error.code === "PRICE_CHANGED") {
           await this.refreshQuote();
           if (!epoch.valid(current) || !isSessionCurrent(session)) return;
@@ -520,7 +554,7 @@ Page({
       order,
       orderTotalText: money(order.totalCents),
       orderOriginalTotalText: money(order.originalTotalCents ?? order.totalCents),
-      orderStatusText: orderStatusLabel(order.status),
+      orderStatusText: orderStatusLabel(order.status, order.fulfillment),
       orderDeadlineText: order.expiresAt ? dateLabel(order.expiresAt) : "",
     });
   },

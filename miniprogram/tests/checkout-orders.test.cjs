@@ -839,3 +839,56 @@ test("local quantity math preserves free prices and rejects totals beyond the or
   p.setData({quantity:1,quote:{...standardQuote,totalCents:60000000,originalTotalCents:60000000,pricing:{...standardQuote.pricing,priceCents:60000000,originalPriceCents:60000000}}});
   step(); assert.equal(p.data.quantity,1); assert.match(p.data.error,/超出范围/); assert.deepEqual(requests,[]);
 });
+
+test("pickup checkout sends contact and pinned instructions without a saved delivery address", async () => {
+  const p = checkout();
+  const request = api.request;
+  api.request = async (path, method, data) => {
+    if (path.includes("/quote?")) return { ...standardQuote, pickup: { enabled: true, instructions: "集合时领取" } };
+    return request(path, method, data);
+  };
+  await p.refreshQuote();
+  p.selectFulfillment({currentTarget:{dataset:{mode:"PICKUP"}}});
+  p.inputPickupName({detail:{value:"山友甲"}});
+  p.inputPickupPhone({detail:{value:"13800000000"}});
+  p.setData({ selectedAddressId:"", addressError:"地址加载失败" });
+  await p.submit();
+  const order = requests.find(r=>r.path==="/orders"&&r.method==="POST");
+  assert.equal(order.data.fulfillment,"PICKUP");
+  assert.equal(order.data.pickupInstructions,"集合时领取");
+  assert.equal(order.data.recipientName,"山友甲");
+  assert.equal(order.data.phone,"13800000000");
+  assert.equal(Object.hasOwn(order.data,"address"),false);
+  assert.equal(requests.some(r=>r.path==="/me/addresses"),false);
+  assert.equal(shop.orderStatusLabel("PAID","PICKUP"),"待自提");
+  assert.equal(shop.orderStatusLabel("SHIPPED","PICKUP"),"已自提");
+  assert.equal(shop.orderStatusLabel("SHIPPED"),"已发货");
+});
+
+test("WeChat native checkout renders different inputs for pickup and courier", { skip: !process.env.WILDBOY_WCC }, () => {
+  const {spawnSync} = require("node:child_process");
+  const vm = require("node:vm");
+  const path = require("node:path");
+  const file = "pages/checkout/index.wxml";
+  const compiled = spawnSync(process.env.WILDBOY_WCC, [file], {
+    cwd: path.join(__dirname,"../dist"), encoding:"utf8",maxBuffer:2**20,
+  });
+  assert.ifError(compiled.error);
+  assert.equal(compiled.status,0,compiled.stderr);
+  const env = {window:{},console};
+  vm.runInNewContext(compiled.stdout,env);
+  const nodes = x => x && typeof x === "object" ? [x,...(x.children || []).flatMap(nodes)] : [];
+  const render = v => {
+    env.serialized = JSON.stringify({loading:false, product:{name:"水壶",stock:3}, quantity:1,
+      quote:{totalCents:100}, pickupAvailable:true,pickupInstructions:"集合领取", ...v});
+    return nodes(env.$gwx(file,{})(vm.runInNewContext("JSON.parse(serialized)",env)));
+  };
+  const courier = render({fulfillment:"COURIER",addressError:"地址不可用"});
+  assert.ok(courier.some(x=>x.attr?.bindtap === "chooseAddress"));
+  assert.equal(courier.some(x=>x.tag === "wx-input"),false);
+  assert.equal(Boolean(courier.find(x=>x.attr?.bindtap === "checkoutPrimaryAction").attr.disabled),true);
+  const pickup = render({fulfillment:"PICKUP",addressError:"地址不可用"});
+  assert.equal(pickup.some(x=>x.attr?.bindtap === "chooseAddress"),false);
+  assert.equal(pickup.filter(x=>x.tag === "wx-input").length,2);
+  assert.equal(Boolean(pickup.find(x=>x.attr?.bindtap === "checkoutPrimaryAction").attr.disabled),false);
+});

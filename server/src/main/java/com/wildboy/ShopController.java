@@ -107,8 +107,9 @@ public class ShopController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String query,
-      @RequestParam(defaultValue = "false") boolean awaitingShipment) {
-    return shop.orders(null, status, page, size, query, awaitingShipment);
+      @RequestParam(defaultValue = "false") boolean awaitingShipment,
+      @RequestParam(defaultValue = "false") boolean awaitingPickup) {
+    return shop.orders(null, status, page, size, query, awaitingShipment, awaitingPickup);
   }
 
   @PostMapping("/admin/orders/{id}/cancel")
@@ -123,6 +124,21 @@ public class ShopController {
       @AuthenticationPrincipal Models.User user,
       @Valid @RequestBody ShipInput input) {
     return shop.ship(id, input.version(), user.id(), input.company(), input.trackingNo());
+  }
+
+  @GetMapping("/admin/shop/pickup-settings")
+  PickupSettings pickupSettings() { return shop.pickupSettings(); }
+
+  @PutMapping("/admin/shop/pickup-settings")
+  PickupSettings savePickupSettings(@AuthenticationPrincipal Models.User user,
+      @Valid @RequestBody PickupSettingsInput input) {
+    return shop.savePickupSettings(input, user.id());
+  }
+
+  @PostMapping("/admin/orders/{id}/pickup")
+  Order confirmPickup(@PathVariable String id, @AuthenticationPrincipal Models.User user,
+      @Valid @RequestBody Models.VersionInput input) {
+    return shop.confirmPickup(id, input.version(), user.id());
   }
 
   @PutMapping("/admin/orders/{id}/shipment")

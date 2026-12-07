@@ -269,7 +269,10 @@ test("checkout hides late address response and blocks submission while unselecte
 });
 test("product and checkout no longer expose shipping fields; dedicated page registered and reachable", () => {
   const checkout = fs.readFileSync("src/pages/checkout/index.wxml", "utf8");
-  assert.doesNotMatch(checkout, /<input|<textarea/);
+  const pickupInputs = checkout.match(/<view wx:if="\{\{fulfillment === 'PICKUP'\}\}"[\s\S]*?<view wx:else class="checkout-section">/);
+  assert.ok(pickupInputs, "only the pickup branch may expose contact inputs");
+  assert.match(pickupInputs[0], /bindinput="inputPickupName"[\s\S]*bindinput="inputPickupPhone"/);
+  assert.doesNotMatch(checkout.replace(pickupInputs[0], ""), /<input|<textarea/);
   assert.match(checkout, /bindtap="chooseAddress"/);
   assert.ok(
     JSON.parse(fs.readFileSync("src/app.json")).pages.includes(

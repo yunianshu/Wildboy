@@ -108,7 +108,7 @@ Page({
     return {
       ...order,
       items: order.items.map((item) => ({ ...item })),
-      statusText: orderStatusLabel(order.status),
+      statusText: orderStatusLabel(order.status, order.fulfillment),
       totalText: money(order.totalCents),
       originalTotalText: money(order.originalTotalCents ?? order.totalCents),
       dateText: dateLabel(order.createdAt),

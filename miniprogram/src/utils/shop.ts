@@ -10,7 +10,11 @@ import {
 // 金额与下单意图辅助函数以 money.ts 为唯一实现，这里 re-export 兼容商城页面既有引用。
 export { checkoutRequestId, finishCheckoutIntent, money, pendingCheckoutRequestId };
 
-export function orderStatusLabel(status: OrderStatus): string {
+export function orderStatusLabel(status: OrderStatus, fulfillment?: Order["fulfillment"]): string {
+  if (fulfillment === "PICKUP") {
+    if (status === "PAID" || status === "CONFIRMED_FREE") return "待自提";
+    if (status === "SHIPPED") return "已自提";
+  }
   return (
     {
       PENDING_PAYMENT: "待支付",

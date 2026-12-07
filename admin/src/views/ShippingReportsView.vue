@@ -143,7 +143,7 @@ async function retry(report: ShippingReport) {
 }
 const sourceLabel = (source: string) => (source === "shop" ? "商城" : "活动");
 const logisticsLabel = (type: number) =>
-  type === 1 ? "实体物流" : type === 3 ? "虚拟发货" : `类型${type}`;
+  type === 1 ? "实体物流" : type === 3 ? "虚拟发货" : type === 4 ? "用户自提" : `类型${type}`;
 const statusLabel = (value: string) =>
   value === "PENDING"
     ? "待上报"

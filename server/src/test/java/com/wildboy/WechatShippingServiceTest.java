@@ -104,6 +104,28 @@ class WechatShippingServiceTest {
   }
 
   @Test
+  void reportsPhysicalPickupWithoutCourierOrContactAndRecognizesSuccessfulRetry() {
+    expectAvailableShippingManagement();
+    wechat.expect(requestTo(WECHAT + "/wxa/sec/order/upload_shipping_info?access_token=shipping-test-token"))
+        .andExpect(method(HttpMethod.POST))
+        .andExpect(jsonPath("$.order_key.transaction_id").value(SHOP_TRANSACTION))
+        .andExpect(jsonPath("$.logistics_type").value(4))
+        .andExpect(jsonPath("$.shipping_list[0].item_desc").value("水壶×2"))
+        .andExpect(jsonPath("$.shipping_list[0].tracking_no").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.shipping_list[0].express_company").doesNotHaveJsonPath())
+        .andExpect(jsonPath("$.shipping_list[0].contact").doesNotHaveJsonPath())
+        .andRespond(withSuccess("{\"errcode\":0}", MediaType.APPLICATION_JSON));
+    var order = shopOrder(SHOP_TRANSACTION, ShopModels.Fulfillment.PICKUP);
+    assertThat(shipping.uploadShopShipmentNow(order, "", "").outcome()).isEqualTo(WechatShippingService.Outcome.REPORTED);
+    var already = remoteOrder(2,"ignored",1);
+    ((com.fasterxml.jackson.databind.node.ObjectNode) already.body().path("order").path("shipping"))
+        .put("logistics_type",4).remove("shipping_list");
+    when(orderCenter.verifyReceiptConfirmed(SHOP_TRANSACTION)).thenReturn(already);
+    assertThat(shipping.uploadShopShipmentNow(order, "", "").outcome()).isEqualTo(WechatShippingService.Outcome.REPORTED);
+    wechat.verify();
+  }
+
+  @Test
   void reportsPaidActivityAsVirtualFulfillmentWithoutCourierData() {
     expectAvailableShippingManagement();
     wechat.expect(requestTo(WECHAT + "/wxa/sec/order/upload_shipping_info?access_token=shipping-test-token"))
@@ -536,11 +558,15 @@ class WechatShippingServiceTest {
   }
 
   private static ShopModels.Order shopOrder(String transactionId) {
+    return shopOrder(transactionId, ShopModels.Fulfillment.COURIER);
+  }
+
+  private static ShopModels.Order shopOrder(String transactionId, ShopModels.Fulfillment fulfillment) {
     return new ShopModels.Order("shop-order-id", "SHOP-ORDER-NO", USER, 1000, "SHIPPED", "测试收件人",
         "18900001234", "测试地址", transactionId, transactionId != null, null, 1,
         null, null, null, false,
         List.of(new ShopModels.OrderItem("item-id", "product-id", "水壶", "", 500, 2, 500, "")),
-        1000, null, null, "", "", null, null, false, null, null, null);
+        1000, null, null, "", "", null, null, false, null, null, null, fulfillment, "");
   }
 
   private static ActivityOrderModels.Order activityOrder() {

@@ -48,6 +48,7 @@ class ShopCategoryPriceIntegrationTest {
 
   @BeforeEach void setup() {
     db.execute("TRUNCATE app_user,product,activity,legal_consent,legal_document_version,audit_event CASCADE");
+    db.update("UPDATE shop_pickup_settings SET enabled=false,instructions=''");
     db.update("INSERT INTO admin_account_configuration(id) VALUES(1)");
     db.update("DELETE FROM product_category WHERE id<>'uncategorized'");
     db.update("UPDATE product_category SET name='未分类',sort_order=9999,version=0 WHERE id='uncategorized'");
@@ -181,6 +182,50 @@ class ShopCategoryPriceIntegrationTest {
     }
     var body=productBody(100,100000001,null,p.version(),"ON_SALE");edit(p,body).andExpect(status().isBadRequest());
     var unchanged=shop.product(p.id(),true);assertThat(unchanged).isEqualTo(p);
+  }
+
+  @Test void pickupSkipsAddressRequiresAdminHandoffAndPreservesInstructions() throws Exception {
+    var p = create(100, null, null, "ON_SALE");
+    String instructions = "集合时凭订单号领取";
+    var body = Map.of("items", List.of(Map.of("productId", p.id(), "quantity", 1)),
+        "fulfillment", "PICKUP", "pickupInstructions", instructions, "recipientName", "现场买家",
+        "phone", "13800000000", "requestId", "pickup-qa-001", "privacyVersion", 1, "termsVersion", 1);
+    String settings = "/api/v1/admin/shop/pickup-settings";
+    mvc.perform(put(settings).header("Authorization",ownerToken).contentType("application/json")
+        .content(json.writeValueAsBytes(Map.of("enabled",true,"instructions",instructions)))).andExpect(status().isForbidden());
+    mvc.perform(post("/api/v1/orders").header("Authorization",ownerToken).contentType("application/json")
+        .content(json.writeValueAsBytes(body))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PICKUP_CHANGED"));
+    mvc.perform(put(settings).header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsBytes(Map.of("enabled",true,"instructions",instructions)))).andExpect(status().isOk());
+    mvc.perform(get("/api/v1/shop/products/"+p.id()+"/quote").header("Authorization",ownerToken))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.pickup.instructions").value(instructions));
+    var response = mvc.perform(post("/api/v1/orders").header("Authorization",ownerToken).contentType("application/json")
+        .content(json.writeValueAsBytes(body))).andExpect(status().isCreated()).andExpect(jsonPath("$.fulfillment").value("PICKUP"))
+        .andExpect(jsonPath("$.address").value("")).andExpect(jsonPath("$.totalCents").value(100)).andReturn();
+    var order = json.readValue(response.getResponse().getContentAsByteArray(),ShopModels.Order.class);
+    String pickup = "/api/v1/admin/orders/"+order.id()+"/pickup";
+    mvc.perform(post(pickup).header("Authorization",adminToken).contentType("application/json")
+        .content("{\"version\":"+order.version()+"}")).andExpect(status().isConflict());
+    db.update("UPDATE shop_order SET status='PAID',paid_at=CURRENT_TIMESTAMP,payment_transaction_id='pickup-fixture' WHERE id=?",order.id());
+    mvc.perform(get("/api/v1/admin/orders?awaitingPickup=true").header("Authorization",adminToken))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(order.id()));
+    mvc.perform(get("/api/v1/admin/orders?awaitingShipment=true").header("Authorization",adminToken))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    mvc.perform(post(pickup.replace("/pickup","/ship")).header("Authorization",adminToken).contentType("application/json")
+        .content("{\"version\":"+order.version()+"}")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WRONG_FULFILLMENT"));
+    mvc.perform(put(settings).header("Authorization",adminToken).contentType("application/json")
+        .content("{\"enabled\":false,\"instructions\":\"\"}")).andExpect(status().isOk());
+    mvc.perform(post("/api/v1/orders").header("Authorization",ownerToken).contentType("application/json")
+        .content(json.writeValueAsBytes(body))).andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(order.id()));
+    mvc.perform(post(pickup).header("Authorization",ownerToken).contentType("application/json")
+        .content("{\"version\":"+order.version()+"}")).andExpect(status().isForbidden());
+    mvc.perform(post(pickup).header("Authorization",adminToken).contentType("application/json")
+        .content("{\"version\":"+order.version()+"}")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SHIPPED"))
+        .andExpect(jsonPath("$.pickupInstructions").value(instructions)).andExpect(jsonPath("$.shippingTrackingNo").value(""));
+    mvc.perform(post(pickup).header("Authorization",adminToken).contentType("application/json")
+        .content("{\"version\":"+order.version()+"}")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
+    assertThat(db.queryForObject("SELECT count(*) FROM shipping_report WHERE order_id=? AND logistics_type=4",Integer.class,order.id())).isEqualTo(1);
+    assertThat(shop.product(p.id(),true).stock()).isEqualTo(9);
   }
 
   @Test void orderPaymentAndRefundUseSalePriceSnapshotAfterProductPriceChanges() throws Exception {

@@ -33,6 +33,7 @@ export function tierInput(f: TierForm, version: number | null) {
   return { name, sortOrder: Number(f.sortOrder), enabled: f.enabled, rules, version };
 }
 export interface ShopQuote {
+  pickup?: { enabled: boolean; instructions: string };
   productId: string; quantity: number; originalTotalCents: number; totalCents: number;
   pricing: {originalPriceCents: number; priceCents: number; tierId: string | null; tierName: string | null; tierVersion: number | null; pricingMode: PricingMode | null; pricingValue: number | null};
 }

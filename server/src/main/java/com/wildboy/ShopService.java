@@ -84,7 +84,7 @@ public class ShopService {
 
   private static final String ORDER_SELECT = """
       SELECT shop_order.*,
-        (status='SHIPPED' AND NULLIF(payment_transaction_id,'') IS NOT NULL
+        (fulfillment='COURIER' AND status='SHIPPED' AND NULLIF(payment_transaction_id,'') IS NOT NULL
           AND receipt_verified_at IS NULL AND confirm_reminded_at IS NULL
           AND report.reported_at IS NULL AND report.report_status IS DISTINCT FROM 'REPORTED') AS shipping_correction_allowed,
         CASE WHEN report.has_correction AND report.report_retry_at IS NULL THEN 'REVIEW_REQUIRED'
@@ -128,7 +128,27 @@ public class ShopService {
               r.getObject("delivery_signed_at", OffsetDateTime.class),
               r.getObject("confirm_reminded_at", OffsetDateTime.class), r.getBoolean("shipping_correction_allowed"),
               r.getString("shipping_correction_status"), r.getString("confirm_reminder_status"),
-              r.getObject("confirm_reminder_errcode", Integer.class));
+              r.getObject("confirm_reminder_errcode", Integer.class), Fulfillment.valueOf(r.getString("fulfillment")), r.getString("pickup_instructions"));
+
+  public PickupSettings pickupSettings() {
+    return db.queryForObject("SELECT enabled,instructions FROM shop_pickup_settings WHERE id=1",
+        (row, n) -> new PickupSettings(row.getBoolean("enabled"), row.getString("instructions")));
+  }
+
+  private PickupSettings publicPickupSettings() {
+    var settings = pickupSettings();
+    return settings.enabled() ? settings : new PickupSettings(false, "");
+  }
+
+  @Transactional
+  public PickupSettings savePickupSettings(PickupSettingsInput input, String actor) {
+    String instructions = input.instructions().strip();
+    if (input.enabled() && instructions.isEmpty())
+      throw new ApiException(400, "PICKUP_INSTRUCTIONS_REQUIRED", "启用现场自提前请填写领取说明");
+    db.update("UPDATE shop_pickup_settings SET enabled=?,instructions=? WHERE id=1", input.enabled(), instructions);
+    activities.audit(actor, "shop-pickup", "SHOP_PICKUP_SETTINGS_UPDATE");
+    return pickupSettings();
+  }
 
   public List<Product> products(boolean admin) {
     return products(admin, null);
@@ -168,7 +188,7 @@ public class ShopService {
     long original = (long) product.priceCents() * quantity;
     long total = (long) pricing.priceCents() * quantity;
     if (original > 100000000 || total > 100000000) throw new ApiException(400, "INVALID_ORDER_TOTAL", "订单金额超出范围");
-    return new Quote(productId, quantity, (int) original, (int) total, pricing);
+    return new Quote(productId, quantity, (int) original, (int) total, pricing, publicPickupSettings());
   }
 
   private void validateProduct(ProductInput input) {
@@ -327,7 +347,7 @@ public class ShopService {
         order.receiptConfirmedAt(),
         order.shippingCompany(),
         order.shippingTrackingNo(), order.deliverySignedAt(), order.confirmRemindedAt(), order.shippingCorrectionAllowed(),
-        order.shippingCorrectionStatus(), order.confirmReminderStatus(), order.confirmReminderErrcode());
+        order.shippingCorrectionStatus(), order.confirmReminderStatus(), order.confirmReminderErrcode(), order.fulfillment(), order.pickupInstructions());
   }
 
   public Order order(String id, String userId, boolean admin) {
@@ -373,6 +393,11 @@ public class ShopService {
 
   public Page<Order> orders(
       String userId, OrderStatus status, int page, int size, String query, boolean awaitingShipment) {
+    return orders(userId, status, page, size, query, awaitingShipment, false);
+  }
+
+  public Page<Order> orders(String userId, OrderStatus status, int page, int size, String query,
+      boolean awaitingShipment, boolean awaitingPickup) {
     ActivityService.pageCheck(page, size);
     var args = new ArrayList<>();
     String where = userId == null ? "1=1" : "user_id=?";
@@ -381,7 +406,10 @@ public class ShopService {
       where += " AND status=?";
       args.add(status.name());
     }
-    if (userId == null && awaitingShipment) where += " AND " + AWAITING_SHIPMENT_FILTER;
+    if (userId == null && (awaitingPickup || awaitingShipment)) {
+      where += " AND fulfillment=? AND " + AWAITING_SHIPMENT_FILTER;
+      args.add(awaitingPickup ? "PICKUP" : "COURIER");
+    }
     if (query != null && !query.isBlank()) {
       where += " AND strpos(lower(order_no), lower(?)) > 0";
       args.add(query.strip());
@@ -410,12 +438,14 @@ public class ShopService {
       throw new ApiException(400, "ORDER_ITEMS_REQUIRED", "请选择要购买的商品");
     String recipient = input.recipientName() == null ? "" : input.recipientName().strip();
     String phone = input.phone() == null ? "" : input.phone().strip();
-    String address = input.address() == null ? "" : input.address().strip();
+    boolean pickup = input.fulfillment() == Fulfillment.PICKUP;
+    String pickupInstructions = pickup ? choice(input.pickupInstructions()) : "";
+    String address = pickup || input.address() == null ? "" : input.address().strip();
     if (recipient.length() < 2 || recipient.length() > 80)
       throw new ApiException(400, "INVALID_RECIPIENT", "收货人姓名须为 2–80 字");
     if (!phone.matches("[+0-9][0-9 ()-]{5,28}"))
       throw new ApiException(400, "INVALID_PHONE", "收货手机号格式不正确");
-    if (address.length() < 5 || address.length() > 300)
+    if (!pickup && (address.length() < 5 || address.length() > 300))
       throw new ApiException(400, "INVALID_ADDRESS", "请填写完整收货地址");
     var quantities = new LinkedHashMap<String, Integer>();
     var lines = new TreeMap<Selection, Integer>(Comparator.comparing(Selection::productId)
@@ -446,6 +476,12 @@ public class ShopService {
     if (db.queryForObject("SELECT COUNT(*) FROM shop_order WHERE user_id=? AND status='PENDING_PAYMENT'", Integer.class, userId) >= 10)
       throw ApiException.conflict("TOO_MANY_PENDING_ORDERS", "待支付订单过多，请先完成或取消已有订单");
     memberships.price(userId, MembershipModels.Scope.SHOP, 0);
+    if (pickup) {
+      var settings = db.queryForObject("SELECT enabled,instructions FROM shop_pickup_settings WHERE id=1 FOR SHARE",
+          (row, n) -> new PickupSettings(row.getBoolean("enabled"), row.getString("instructions")));
+      if (!settings.enabled() || !settings.instructions().equals(pickupInstructions))
+        throw ApiException.conflict("PICKUP_CHANGED", "现场自提设置已变化，请核对最新领取说明后重新提交");
+    }
     var productIds = quantities.keySet().stream().sorted().toList();
     var products = new HashMap<String, Product>();
     for (String productId : productIds) {
@@ -479,7 +515,7 @@ public class ShopService {
     String id = UUID.randomUUID().toString();
     String orderNo = UUID.randomUUID().toString().replace("-", "");
     db.update(
-        "INSERT INTO shop_order(id,order_no,user_id,total_cents,status,recipient_name,phone,address,request_id,request_fingerprint,original_total_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO shop_order(id,order_no,user_id,total_cents,status,recipient_name,phone,address,request_id,request_fingerprint,original_total_cents,fulfillment,pickup_instructions) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         id,
         orderNo,
         userId,
@@ -490,7 +526,7 @@ public class ShopService {
         address,
         requestId,
         fingerprint,
-        (int) originalTotal);
+        (int) originalTotal, pickup ? "PICKUP" : "COURIER", pickupInstructions);
     for (var line : lines.entrySet()) {
       Selection selection = line.getKey();
       String productId = selection.productId();
@@ -536,6 +572,8 @@ public class ShopService {
       var fields = new ArrayList<String>();
       new TreeMap<>(quantities).forEach((id, quantity) -> { fields.add(id); fields.add(quantity.toString()); });
       fields.addAll(List.of(recipient, phone, address, String.valueOf(input.privacyVersion()), String.valueOf(input.termsVersion())));
+      if (input.fulfillment() == Fulfillment.PICKUP)
+        fields.addAll(List.of("fulfillment-pickup-v1", choice(input.pickupInstructions())));
       // Preserve fingerprints of orders created by older clients without options.
       if (lines.keySet().stream().anyMatch(line -> !line.size().isEmpty() || !line.color().isEmpty())) {
         fields.add("product-options-v1");
@@ -845,7 +883,7 @@ public class ShopService {
   @Transactional
   public Order recordDeliverySignature(String id, DeliverySignatureInput input, String actor) {
     Order order = lockShipmentVersion(id, input.version());
-    if (!"SHIPPED".equals(order.status()) || order.paymentTransactionId() == null
+    if (order.fulfillment() != Fulfillment.COURIER || !"SHIPPED".equals(order.status()) || order.paymentTransactionId() == null
         || order.paymentTransactionId().isBlank() || order.shippedAt() == null || order.receiptConfirmedAt() != null)
       throw ApiException.conflict("ORDER_NOT_AWAITING_RECEIPT", "仅可登记待确认收货的微信订单签收时间");
     checkShipmentRefund(id);
@@ -870,20 +908,32 @@ public class ShopService {
 
   @Transactional
   public Order ship(String id, long version, String actor, String company, String trackingNo) {
+    return fulfill(id, version, actor, company, trackingNo, Fulfillment.COURIER);
+  }
+
+  @Transactional
+  public Order confirmPickup(String id, long version, String actor) {
+    return fulfill(id, version, actor, "", "", Fulfillment.PICKUP);
+  }
+
+  private Order fulfill(String id, long version, String actor, String company, String trackingNo, Fulfillment method) {
     Order order = lockShipmentVersion(id, version);
+    if (order.fulfillment() != method)
+      throw ApiException.conflict("WRONG_FULFILLMENT", "请按订单选择的方式履约");
+    boolean pickup = method == Fulfillment.PICKUP;
     if (!order.status().equals("PAID") && !order.status().equals("CONFIRMED_FREE"))
       throw ApiException.conflict("ORDER_NOT_SHIPPABLE", "只有已支付或免支付已确认订单可以发货");
     checkShipmentRefund(id);
-    if (order.status().equals("PAID")) requireTracking(company, trackingNo);
+    if (!pickup && order.status().equals("PAID")) requireTracking(company, trackingNo);
     db.update(
         "UPDATE shop_order SET status='SHIPPED',shipping_company=?,shipping_tracking_no=?,shipped_at=CURRENT_TIMESTAMP,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
         company == null ? "" : company.strip(),
         trackingNo == null ? "" : trackingNo.strip(),
         id);
-    activities.audit(actor, id, "ORDER_SHIP");
+    activities.audit(actor, id, pickup ? "ORDER_PICKUP_CONFIRMED" : "ORDER_SHIP");
     var updated = order(id, null, true);
     // 微信支付订单向「发货信息管理」上报物流；免支付单无微信交易记录，服务内部会跳过并落库为 SKIPPED
-    String reportId = shippingReports.register("shop", updated.id(), updated.orderNo(), 1);
+    String reportId = shippingReports.register("shop", updated.id(), updated.orderNo(), pickup ? 4 : 1);
     shippingReports.submitAfterCommit(reportId);
     return updated;
   }

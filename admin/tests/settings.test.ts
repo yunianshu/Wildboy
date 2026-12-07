@@ -65,7 +65,7 @@ it("shows wechat order center status and configures the detail path", async () =
 
   expect(w.get("h1").text()).toBe("基础配置");
   expect(w.findAll(".task-tabs button").map((button) => button.text())).toEqual(
-    ["微信订单路径", "微信订单对账", "同行伙伴头像"],
+    ["微信订单路径", "微信订单对账", "同行伙伴头像", "商城自提"],
   );
   expect(w.find('a[href*="/home-layout"]').exists()).toBe(false);
   expect(calls.map(([url]) => url)).toEqual([
@@ -509,5 +509,32 @@ it("keeps the draft when the attendee layout fails to load or save", async () =>
   expect(card.find(".error-box").exists()).toBe(false);
   expect(card.get(".success-box").text()).toContain("同行伙伴头像排布已保存");
   expect(save().attributes("disabled")).toBeDefined();
+  w.unmount();
+});
+
+it("keeps pickup opt-in and requires instructions before saving", async () => {
+  const fetchMock = vi.fn(async (url: string, opts: RequestInit = {}) => {
+    const body = url.endsWith("/pickup-settings")
+      ? opts.method === "PUT" ? JSON.parse(String(opts.body)) : { enabled: false, instructions: "" }
+      : { enabled: false };
+    return { ok: true, status: 200, json: async () => body };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const w = await view();
+  await w.findAll(".task-tabs button").find(b => b.text() === "商城自提")!.trigger("click");
+  await flushPromises();
+  const check = w.get<HTMLInputElement>('input[type="checkbox"]');
+  expect(check.element.checked).toBe(false);
+  await check.setValue(true);
+  const form = w.get('section[aria-labelledby="pickup-heading"] form');
+  await form.trigger("submit");
+  expect(w.text()).toContain("请先填写现场领取说明");
+  expect(fetchMock.mock.calls.some(([,opts]) => opts?.method === "PUT")).toBe(false);
+  await w.get("textarea").setValue("活动集合时凭订单号领取");
+  await form.trigger("submit");
+  await flushPromises();
+  expect(fetchMock.mock.calls.find(([url,opts])=>url.endsWith("/pickup-settings") && opts?.method === "PUT")?.[1]?.body)
+    .toBe(JSON.stringify({enabled:true,instructions:"活动集合时凭订单号领取"}));
+  expect(w.text()).toContain("自提设置已保存");
   w.unmount();
 });

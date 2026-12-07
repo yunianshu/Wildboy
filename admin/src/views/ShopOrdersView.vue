@@ -25,10 +25,10 @@ const shipping = ref<Order | null>(null);
 const adjustment = ref<{ order: Order; action: "cancel" | "refund" } | null>(null);
 const refundReason = ref("");
 const adjustmentError = ref("");
-type ShipmentAction = "ship" | "correct" | "signature";
+type ShipmentAction = "ship" | "pickup" | "correct" | "signature";
 const shipmentAction = ref<ShipmentAction>("ship");
-const shipmentTitles = { ship: "确认订单已发货", correct: "更正物流信息", signature: "登记快递签收" };
-const shipmentSubmit = { ship: "确认发货", correct: "保存并重新上报", signature: "保存签收时间" };
+const shipmentTitles = { ship: "确认订单已发货", pickup: "确认现场交付", correct: "更正物流信息", signature: "登记快递签收" };
+const shipmentSubmit = { ship: "确认发货", pickup: "确认已自提", correct: "保存并重新上报", signature: "保存签收时间" };
 const signedAt = ref("");
 const shipCompany = ref("");
 const shipTracking = ref("");
@@ -173,6 +173,7 @@ async function load() {
     if (appliedOrderQuery) params.set("query", appliedOrderQuery);
     if (orderStatus.value === "AWAITING_SHIPMENT")
       params.set("awaitingShipment", "true");
+    else if (orderStatus.value === "AWAITING_PICKUP") params.set("awaitingPickup", "true");
     else if (orderStatus.value && orderStatus.value in orderStatuses)
       params.set("status", orderStatus.value);
     const result = await request<Page<Order>>(`/admin/orders?${params}`);
@@ -186,11 +187,11 @@ async function load() {
   }
 }
 function canRecordSignature(order: Order) {
-  return order.status === "SHIPPED" && !!order.paymentTransactionId && !!order.shippedAt
+  return order.fulfillment !== "PICKUP" && order.status === "SHIPPED" && !!order.paymentTransactionId && !!order.shippedAt
     && !order.receiptConfirmedAt && !order.confirmRemindedAt && !order.shippingCorrectionStatus;
 }
 function openShipping(order: Order, action: ShipmentAction = "ship") {
-  const allowed = action === "ship" ? canShip(order)
+  const allowed = action === "ship" || action === "pickup" ? canShip(order)
     : action === "correct" ? order.shippingCorrectionAllowed : canRecordSignature(order);
   if (busy.value || !allowed || shippingConflictId.value === order.id)
     return;
@@ -224,7 +225,7 @@ async function ship() {
     return;
   }
   if (
-    action !== "signature" && order.status !== "CONFIRMED_FREE" &&
+    action !== "signature" && action !== "pickup" && order.status !== "CONFIRMED_FREE" &&
     (!shipCompany.value.trim() || !shipTracking.value.trim())
   ) {
     shippingError.value = "请填写物流公司和运单号。";
@@ -234,12 +235,12 @@ async function ship() {
   busy.value = true;
   shippingError.value = "";
   try {
-    const endpoint = { ship: "ship", correct: "shipment", signature: "delivery-signature" }[action];
+    const endpoint = { ship: "ship", pickup: "pickup", correct: "shipment", signature: "delivery-signature" }[action];
     const details = action === "signature"
       ? { signedAt: signature }
-      : { company: shipCompany.value.trim(), trackingNo: shipTracking.value.trim() };
+      : action === "pickup" ? {} : { company: shipCompany.value.trim(), trackingNo: shipTracking.value.trim() };
     const saved = await request<Order>(`/admin/orders/${order.id}/${endpoint}`, {
-      method: action === "ship" ? "POST" : "PUT",
+      method: action === "ship" || action === "pickup" ? "POST" : "PUT",
       body: JSON.stringify({ version: order.version, ...details }),
     });
     if (n !== generation) return;
@@ -251,7 +252,7 @@ async function ship() {
           ? "更正信息已提交，等待微信确认。"
           : "微信已确认更正后的运单。";
     } else {
-      notice.value = action === "signature" ? "快递签收时间已保存" : "发货信息已保存";
+      notice.value = action === "signature" ? "快递签收时间已保存" : action === "pickup" ? "已记录现场交付" : "发货信息已保存";
     }
     await load();
   } catch (e) {
@@ -305,6 +306,7 @@ useForegroundRefresh(() => {
         >
           <option value="">全部订单状态</option>
           <option value="AWAITING_SHIPMENT">待发货</option>
+          <option value="AWAITING_PICKUP">待自提</option>
           <option
             v-for="(label, value) in orderStatuses"
             :key="value"
@@ -359,10 +361,11 @@ useForegroundRefresh(() => {
               <span
                 class="status-pill inline"
                 :class="`tone-${shopOrderTone(order.status)}`"
-                >{{ orderStatuses[order.status] }}</span
+                >{{ order.fulfillment === "PICKUP" && canShip(order) ? "待自提" : order.fulfillment === "PICKUP" && order.status === "SHIPPED" ? "已自提" : orderStatuses[order.status] }}</span
               ><strong>{{ money(order.totalCents) }}</strong>
             </div>
             <p class="muted record-id">订单号 {{ order.orderNo }}</p>
+            <p v-if="order.fulfillment === 'PICKUP'" class="muted">现场自提 · {{ order.pickupInstructions }}</p>
             <p
               v-if="
                 order.originalTotalCents != null &&
@@ -397,9 +400,9 @@ useForegroundRefresh(() => {
           <button
             v-if="canShip(order) && shippingConflictId !== order.id"
             class="primary button"
-            @click="openShipping(order)"
+            @click="openShipping(order, order.fulfillment === 'PICKUP' ? 'pickup' : 'ship')"
           >
-            确认发货
+            {{ order.fulfillment === "PICKUP" ? "确认已自提" : "确认发货" }}
           </button>
         </div>
         <p class="order-summary">
@@ -424,13 +427,13 @@ useForegroundRefresh(() => {
           </button>
         </div>
         <div class="order-contact">
-          <span>收货人：{{ order.recipientName }}</span>
+          <span>{{ order.fulfillment === "PICKUP" ? "取货人" : "收货人" }}：{{ order.recipientName }}</span>
           <span
             >手机号：{{
               revealed.has(order.id) ? order.phone : maskPhone(order.phone)
             }}</span
           >
-          <span
+          <span v-if="order.fulfillment !== 'PICKUP'"
             >地址：{{
               revealed.has(order.id) ? order.address : "••••••••••••••••"
             }}</span
@@ -488,6 +491,7 @@ useForegroundRefresh(() => {
       >
 
       <p v-if="shipmentAction === 'ship'">请确认商品已交给物流。</p>
+      <p v-else-if="shipmentAction === 'pickup'">请核对买家出示的订单号，确认商品已交到买家手上后再保存。无需填写物流。</p>
       <p v-else-if="shipmentAction === 'correct'">提交后系统会核对微信运单，确认后才更新此订单的物流信息。</p>
       <p v-else>请按承运商的签收记录填写北京时间。</p>
       <!-- 弹窗打开后背景变暗，列出来自哪个订单，避免发错货。 -->
@@ -515,7 +519,7 @@ useForegroundRefresh(() => {
       <label v-if="shipmentAction === 'signature'">快递实际签收时间
         <input v-model="signedAt" type="datetime-local" :disabled="busy" />
       </label>
-      <template v-else>
+      <template v-else-if="shipmentAction !== 'pickup'">
         <label
           >物流公司<input
             v-model="shipCompany"
@@ -552,7 +556,7 @@ useForegroundRefresh(() => {
           :disabled="
             busy ||
             shippingConflictId === shipping.id ||
-            (shipmentAction === 'signature' ? !signedAt : shipping.status !== 'CONFIRMED_FREE' &&
+            (shipmentAction === 'signature' ? !signedAt : shipmentAction !== 'pickup' && shipping.status !== 'CONFIRMED_FREE' &&
               (!shipCompany.trim() || !shipTracking.trim()))
           "
           @click="ship"

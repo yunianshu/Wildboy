@@ -88,6 +88,12 @@ public class WechatShippingService {
   }
 
   private UploadResult reportShopShipment(ShopModels.Order order, String company, String trackingNo, boolean correction) {
+    if (order.fulfillment() == ShopModels.Fulfillment.PICKUP) {
+      if (correction) return UploadResult.review(0, "pickup_correction_unavailable");
+      return upload(order.orderNo(), order.paymentTransactionId(), order.userId(), 4,
+          () -> Map.of("item_desc", itemDesc(order.items().stream()
+              .map(i -> i.productName() + "×" + i.quantity()).toList())));
+    }
     return upload(order.orderNo(), order.paymentTransactionId(), order.userId(), 1,
         () -> courierShipping(order, company, trackingNo), correction);
   }
@@ -164,8 +170,8 @@ public class WechatShippingService {
     try {
       var shipping = shippingInfo.get();
       if (shipping == null) return UploadResult.failed(-1, "shipping_payload_unavailable");
-      if (logisticsType == 1) {
-        var verified = checkCourierShipment(transactionId, shipping, correction);
+      if (logisticsType == 1 || logisticsType == 4) {
+        var verified = checkShopFulfillment(transactionId, logisticsType, shipping, correction);
         if (verified != null) return verified;
       }
       var body = new LinkedHashMap<String, Object>();
@@ -197,7 +203,7 @@ public class WechatShippingService {
     }
   }
 
-  private UploadResult checkCourierShipment(String transactionId, Map<String, Object> requested, boolean correction) {
+  private UploadResult checkShopFulfillment(String transactionId, int logisticsType, Map<String, Object> requested, boolean correction) {
     var result = orders.verifyReceiptConfirmed(transactionId);
     if (!result.attempted() || result.errcode() != 0 || result.body() == null)
       return UploadResult.failed(result.errcode(), "shipping_order_lookup_failed");
@@ -214,6 +220,10 @@ public class WechatShippingService {
     if (state == WechatOrderCenterService.ORDER_STATE_AWAITING_SHIPMENT && !finished && parcels.isEmpty()) return null;
     if (state == WechatOrderCenterService.ORDER_STATE_REFUNDED)
       return UploadResult.review(0, "shipping_remote_refunded");
+    if (logisticsType == 4) {
+      return finished && logistics.path("logistics_type").asInt() == 4
+          ? UploadResult.ok() : UploadResult.review(0, "shipping_remote_mismatch");
+    }
     boolean singleCourierParcel = finished && logistics.path("logistics_type").asInt() == 1
         && logistics.path("delivery_mode").asInt() == 1 && parcels.isArray() && parcels.size() == 1;
     boolean matches = singleCourierParcel && requested.get("express_company").equals(parcels.get(0).path("express_company").asText())

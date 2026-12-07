@@ -218,7 +218,8 @@ public class ShippingReportService {
       if (items.isEmpty()) return WechatShippingService.UploadResult.failed(-1, "shipping_payload_unavailable");
       var order = new ShopModels.Order(claim.orderId(), (String) o.get("order_no"), (String) o.get("user_id"),
           ((Number) o.get("total_cents")).intValue(), (String) o.get("status"), "", (String) o.get("phone"), "",
-          (String) o.get("payment_transaction_id"), false, null, 0, null, null, null, false, items, 0, null, null, "", "", null, null, false, null, null, null);
+          (String) o.get("payment_transaction_id"), false, null, 0, null, null, null, false, items, 0, null, null, "", "", null, null, false, null, null, null,
+          ShopModels.Fulfillment.valueOf((String) o.get("fulfillment")), (String) o.get("pickup_instructions"));
       if (company != null) return wechat.correctShopShipmentNow(order, company, tracking);
       return wechat.uploadShopShipmentNow(order, (String) o.get("shipping_company"), (String) o.get("shipping_tracking_no"));
     }

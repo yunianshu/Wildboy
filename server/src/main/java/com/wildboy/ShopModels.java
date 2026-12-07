@@ -67,15 +67,24 @@ public final class ShopModels {
     public OrderItemInput(String productId, int quantity) { this(productId, quantity, null, null); }
   }
 
+  public enum Fulfillment { COURIER, PICKUP }
+  public record PickupSettings(boolean enabled, String instructions) {}
+  public record PickupSettingsInput(@NotNull Boolean enabled, @NotNull @Size(max = 240) String instructions) {}
+
   public record OrderInput(
       @NotEmpty List<@Valid OrderItemInput> items,
       @NotBlank @Size(min = 2, max = 80) String recipientName,
       @NotBlank @Pattern(regexp = "[+0-9][0-9 ()-]{5,28}") String phone,
-      @NotBlank @Size(min = 5, max = 300) String address,
+      @Size(max = 300) String address,
       @NotNull @Min(1) Long privacyVersion,
       @NotNull @Min(1) Long termsVersion,
       @Size(max = 80) String requestId,
-      @JsonDeserialize(using = StrictIntegerDeserializer.class) @Min(0) @Max(100000000) Integer expectedTotalCents) {
+      @JsonDeserialize(using = StrictIntegerDeserializer.class) @Min(0) @Max(100000000) Integer expectedTotalCents,
+      Fulfillment fulfillment, @Size(max = 240) String pickupInstructions) {
+    public OrderInput(List<OrderItemInput> items, String recipientName, String phone, String address,
+        Long privacyVersion, Long termsVersion, String requestId, Integer expectedTotalCents) {
+      this(items, recipientName, phone, address, privacyVersion, termsVersion, requestId, expectedTotalCents, null, null);
+    }
     public OrderInput(List<OrderItemInput> items, String recipientName, String phone, String address,
         Long privacyVersion, Long termsVersion, String requestId) {
       this(items, recipientName, phone, address, privacyVersion, termsVersion, requestId, null);
@@ -129,9 +138,9 @@ public final class ShopModels {
       boolean shippingCorrectionAllowed,
       String shippingCorrectionStatus,
       String confirmReminderStatus,
-      Integer confirmReminderErrcode) {}
+      Integer confirmReminderErrcode, Fulfillment fulfillment, String pickupInstructions) {}
 
-  public record Quote(String productId, int quantity, int originalTotalCents, int totalCents, MembershipModels.Pricing pricing) {}
+  public record Quote(String productId, int quantity, int originalTotalCents, int totalCents, MembershipModels.Pricing pricing, PickupSettings pickup) {}
 
   public record PaymentRequest(
       String timeStamp,

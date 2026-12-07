@@ -349,6 +349,30 @@ describe("shop administration", () => {
     });
     wrapper.unmount();
   });
+  it("confirms actual pickup without submitting courier data", async () => {
+    let current = { ...order, address: "", fulfillment: "PICKUP", pickupInstructions: "集合时领取" };
+    const fetchMock = vi.fn(async (_path: string, options?: RequestInit) => {
+      if (options?.method === "POST") current = { ...current, status: "SHIPPED", version: 2 };
+      return { ok: true, status: 200, json: async () =>
+        options?.method === "POST" ? current : { ...orderPage, items: [current] } };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const wrapper = mount(ShopOrdersView, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    expect(wrapper.get(".order-admin-card").text()).toContain("待自提");
+    expect(wrapper.get(".order-admin-card").text()).toContain("集合时领取");
+    await click(wrapper, "确认已自提");
+    const dialog = wrapper.get('[role="dialog"]');
+    expect(dialog.text()).toContain(order.orderNo);
+    expect(dialog.find("input").exists()).toBe(false);
+    await dialog.findAll("button").find(b => b.text() === "确认已自提")!.trigger("click");
+    await flushPromises();
+    const call = fetchMock.mock.calls.find(([,options])=>options?.method === "POST");
+    expect(call?.[0]).toBe("/api/v1/admin/orders/order-1/pickup");
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ version: 1 });
+    expect(wrapper.get(".order-admin-card").text()).toContain("已自提");
+    wrapper.unmount();
+  });
   it("displays a correction that still needs reconciliation and a stopped receipt reminder", async () => {
     const shipped = {
       ...order, status: "SHIPPED", shippedAt: "2025-01-01T00:00:00Z",

@@ -231,7 +231,7 @@ Page({
     return {
       kind: "shop",
       order,
-      statusText: orderStatusLabel(order.status),
+      statusText: orderStatusLabel(order.status, order.fulfillment),
       totalText: money(order.totalCents),
       originalTotalText: money(original),
       hasDiscount: original > order.totalCents,
