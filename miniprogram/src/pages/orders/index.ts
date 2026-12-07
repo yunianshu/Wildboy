@@ -39,9 +39,9 @@ Page({
     filters: [
       { code: "", name: "全部" },
       { code: "PENDING_PAYMENT", name: "待支付" },
-      { code: "PAID", name: "待发货" },
-      { code: "CONFIRMED_FREE", name: "免支付待发货" },
-      { code: "SHIPPED", name: "已发货" },
+      { code: "PAID", name: "待交付" },
+      { code: "CONFIRMED_FREE", name: "免支付待交付" },
+      { code: "SHIPPED", name: "已交付" },
       { code: "CANCELLED", name: "已取消" },
       { code: "REFUNDED", name: "已退款" },
     ],

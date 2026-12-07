@@ -12,7 +12,7 @@
       <view class="result-total">订单金额 {{orderTotalText}}</view>
       <view wx:if="{{order.originalTotalCents > order.totalCents}}" class="muted">优惠前 {{orderOriginalTotalText}}</view>
       <view class="muted">{{order.recipientName}} · {{order.phone}}</view>
-      <view class="muted">{{order.fulfillment === 'PICKUP' ? '现场自提 · ' + order.pickupInstructions : order.address}}</view>
+      <view class="muted">{{order.fulfillment === 'PICKUP' ? '自提 · ' + order.pickupInstructions : order.address}}</view>
       <block wx:for="{{order.items}}" wx:key="id"><view wx:if="{{item.size || item.color}}" class="muted">{{item.productName}} · {{item.size}}{{item.size && item.color ? ' / ' : ''}}{{item.color}} × {{item.quantity}}</view></block>
     </view>
     <view wx:if="{{order.status === 'PENDING_PAYMENT' && orderDeadlineText}}" class="notice">付款截止 {{orderDeadlineText}}，超时后核实关单并释放库存。</view>
@@ -27,7 +27,7 @@
         <view class="checkout-heading">取货方式</view>
         <view class="pickup-switch">
           <button class="pickup-choice {{fulfillment === 'COURIER' ? 'chosen' : ''}}" data-mode="COURIER" bindtap="selectFulfillment" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'COURIER'}}">快递配送</button>
-          <button class="pickup-choice {{fulfillment === 'PICKUP' ? 'chosen' : ''}}" data-mode="PICKUP" bindtap="selectFulfillment" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'PICKUP'}}">现场自提</button>
+          <button class="pickup-choice {{fulfillment === 'PICKUP' ? 'chosen' : ''}}" data-mode="PICKUP" bindtap="selectFulfillment" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'PICKUP'}}">自提</button>
         </view>
       </view>
       <view wx:if="{{fulfillment === 'PICKUP'}}" class="checkout-section">

@@ -40,9 +40,10 @@
       </view>
 
       <view class="detail-card">
-        <view class="card-caption">{{detail.order.fulfillment === 'PICKUP' ? '现场自提' : '收货地址'}}</view>
+        <view class="card-caption">{{detail.order.fulfillment === 'PICKUP' ? '自提' : '收货地址'}}</view>
         <view class="recipient">{{detail.order.recipientName}} {{detail.order.phone}}</view>
         <view class="muted small">{{detail.order.fulfillment === 'PICKUP' ? detail.order.pickupInstructions : detail.order.address}}</view>
+        <view wx:if="{{detail.order.fulfillment !== 'PICKUP'}}" class="muted small">订单地址不可修改。</view>
       </view>
 
       <view class="detail-actions" wx:if="{{detail.canConfirmReceipt}}">

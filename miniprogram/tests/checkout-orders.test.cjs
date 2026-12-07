@@ -892,3 +892,31 @@ test("WeChat native checkout renders different inputs for pickup and courier", {
   assert.equal(pickup.filter(x=>x.tag === "wx-input").length,2);
   assert.equal(Boolean(pickup.find(x=>x.attr?.bindtap === "checkoutPrimaryAction").attr.disabled),false);
 });
+
+
+test("pickup-only and mixed order lists keep shared prompts neutral with courier status intact", async () => {
+  const pickup = { ...baseOrder, id: "pickup", status: "PAID", fulfillment: "PICKUP" };
+  const courier = { ...baseOrder, id: "courier", status: "SHIPPED" };
+  const p = page("orders");
+  const filters = Object.fromEntries(p.data.filters.map(({code,name}) => [code,name]));
+  assert.equal(filters.PAID,"待交付");
+  assert.equal(filters.CONFIRMED_FREE,"免支付待交付");
+  assert.equal(filters.SHIPPED,"已交付");
+  const markup = fs.readFileSync("dist/pages/orders/index.wxml","utf8");
+  assert.match(markup,/如需售后帮助，请联系客服。/);
+  assert.match(markup,/订单已付款且尚未交付时，可申请整单退款。/);
+  assert.doesNotMatch(markup,/发货|物流|快递|订单地址/);
+  let rows = [pickup,courier];
+  api.request = async (path) => { requests.push(path); return path.endsWith("/refund") ? null : { items: rows, page: 0, hasMore: false }; };
+  await p.load();
+  assert.deepEqual(p.data.items.map(o => o.statusText),["待自提","已发货"]);
+  rows = [pickup];
+  p.select({detail:{code:"PAID"}});
+  await flush();
+  assert.equal(requests.at(-1),"/orders?page=0&size=20&status=PAID");
+  assert.deepEqual(p.data.items.map(o=>o.statusText),["待自提"]);
+  await p.openRefund(event("pickup"));
+  assert.equal(p.data.refundOrderId,"pickup");
+  assert.equal(p.data.refundReRequestable,true);
+  assert.equal(requests.at(-1),"/orders/pickup/refund");
+});
