@@ -113,10 +113,24 @@ test("choice labels preserve boarding keys and price IDs for each person", async
   await p.load();
   const child = add(p);
   assert.deepEqual(child.data.boardingChoices, ["请选择上车地点", "请在公交站旁集合"]);
-  fill(child); child.save(); assert.match(child.data.error, /上车地点/);
-  select(child, "boardingChoice", "1"); child.save(); assert.match(child.data.error, /报名档位/);
+  assert.equal(child.data.person.boardingChoice, 1);
+  select(child, "boardingChoice", "0");
+  assert.equal(child.data.person.boardingChoice, 1);
+  fill(child); child.save(); assert.match(child.data.error, /报名档位/);
   select(child, "priceOptionChoice", "1"); child.save();
   assert.deepEqual(p.data.participants.map(x => [x.boardingPoint, x.priceOptionId]), [["stable-stop-key", "light"]]);
+});
+
+test("multiple boarding locations require a choice and preserve independent selections", () => {
+  const p = register({ boardingPoints: ["north-key", "south-key"] });
+  p.data.boardingChoices = ["请选择上车地点", "北门", "南门"];
+  const one = add(p); fill(one, first);
+  one.save(); assert.match(one.data.error, /上车地点/);
+  select(one, "boardingChoice", "2"); one.save();
+  const two = add(p); fill(two, second);
+  select(two, "boardingChoice", "1"); two.save();
+  assert.deepEqual(p.data.participants.map(row => row.boardingPoint), ["south-key", "north-key"]);
+  assert.equal(edit(p, 0).data.person.boardingChoice, 2);
 });
 
 test("capacity, account switch, and failed navigation never accept stale edits", () => {
@@ -177,9 +191,16 @@ test("WeChat native template renders optional ID and choices only as configured"
   };
   const fields = nodes => nodes.filter(x => x.tag === "wx-input").map(x => x.attr.id);
   assert.deepEqual(fields(render()), ["person-name", "person-phone"]);
-  const nodes = render({ identityRequired: true, boardingChoices: ["请选择", "北门"], priceOptionChoices: ["请选择", "轻装"] });
+  const pickers = nodes => nodes.filter(x => x.tag === "wx-picker");
+  assert.equal(pickers(render()).length, 0);
+  const single = render({ boardingChoices: ["请选择", "北门"] });
+  assert.equal(pickers(single).length, 0);
+  const location = single.find(x => x.attr?.class === "boarding-location");
+  assert.ok(location);
+  assert.ok(JSON.stringify(location).includes("北门"));
+  const nodes = render({ identityRequired: true, boardingChoices: ["请选择", "北门", "南门"], priceOptionChoices: ["请选择", "轻装"] });
   assert.deepEqual(fields(nodes), ["person-name", "person-id", "person-phone"]);
-  assert.equal(nodes.filter(x => x.tag === "wx-picker").length, 2);
+  assert.equal(pickers(nodes).length, 2);
 });
 
 test("activity detail keeps the route introduction independent from rich content", () => {

@@ -361,7 +361,9 @@ Page({
             reply("当前报名名额或人员列表已变化，请返回刷新");
             return;
           }
-          const initialStop = activity.boardingPoints?.[Number(draft.boardingChoice || 0) - 1];
+          const initialStops = activity.boardingPoints || [];
+          const initialStop = initialStops.length === 1
+            ? initialStops[0] : initialStops[Number(draft.boardingChoice || 0) - 1];
           const stopIndex = initialStop ? (live.boardingPoints || []).indexOf(initialStop) : -1;
           const initialPrice = activity.priceOptions?.[Number(draft.priceOptionChoice || 0) - 1]?.id;
           const priceIndex = initialPrice ? (live.priceOptions || []).findIndex(p => p.id === initialPrice) : -1;

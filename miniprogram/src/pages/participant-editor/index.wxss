@@ -27,6 +27,7 @@
 .participant-editor-page .person-field input {
   width: auto; border: 0; padding: 0; margin: 0; background: transparent; box-shadow: none;
 }
+.boarding-location { flex: 1; min-width: 0; padding: 12px 0; overflow-wrap: anywhere; }
 .picker-value { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; overflow-wrap: anywhere; }
 .picker-arrow { flex: none; width: 6px; height: 6px; margin-right: 4px; border-right: 1px solid var(--rf-muted); border-top: 1px solid var(--rf-muted); transform: rotate(45deg); }
 .editor-error { margin: 12px 0; }

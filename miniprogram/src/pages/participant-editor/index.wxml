@@ -23,7 +23,11 @@
           <view class="picker-value">{{priceOptionChoices[person.priceOptionChoice || 0]}}<view class="picker-arrow" aria-hidden="{{true}}" /></view>
         </picker>
       </view>
-      <view wx:if="{{boardingChoices.length}}" class="person-field">
+      <view wx:if="{{boardingChoices.length === 2}}" class="person-field">
+        <text>上车地点</text>
+        <view class="boarding-location">{{boardingChoices[1]}}</view>
+      </view>
+      <view wx:elif="{{boardingChoices.length > 2}}" class="person-field">
         <text>上车地点</text>
         <picker aria-label="上车地点" range="{{boardingChoices}}" value="{{person.boardingChoice || 0}}"
           data-field="boardingChoice" bindchange="choose" disabled="{{saving}}">
