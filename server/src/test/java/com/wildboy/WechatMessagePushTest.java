@@ -81,19 +81,10 @@ class WechatMessagePushTest {
   }
 
   /** 按官方规范构造安全模式密文：random(16B)+len(4B 网络字节序)+msg+appid。 */
-  private static String encrypt(String message) throws Exception {
-    byte[] key = Base64.getDecoder().decode(AES_KEY + "=");
-    byte[] msg = message.getBytes(StandardCharsets.UTF_8);
-    byte[] appid = APP_ID.getBytes(StandardCharsets.UTF_8);
-    var raw = new java.io.ByteArrayOutputStream();
-    raw.write("0123456789abcdef".getBytes(StandardCharsets.UTF_8), 0, 16);
-    raw.write(new byte[] {(byte) (msg.length >>> 24), (byte) (msg.length >>> 16), (byte) (msg.length >>> 8), (byte) msg.length});
-    raw.write(msg);
-    raw.write(appid);
-    Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
-    cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(Arrays.copyOf(key, 16)));
-    return Base64.getEncoder().encodeToString(cipher.doFinal(raw.toByteArray()));
+  private static String encrypt(String message) {
+    return encryptWithAppId(message, APP_ID);
   }
+
 
   @Test
   void urlVerificationEchoesEchostrOnlyWithValidSignature() throws Exception {
@@ -230,8 +221,12 @@ class WechatMessagePushTest {
       raw.write(new byte[] {(byte) (msg.length >>> 24), (byte) (msg.length >>> 16), (byte) (msg.length >>> 8), (byte) msg.length});
       raw.write(msg);
       raw.write(appId.getBytes(StandardCharsets.UTF_8));
-      Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+      Cipher cipher = Cipher.getInstance("AES/CBC/NoPadding");
       cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(Arrays.copyOf(key, 16)));
+      int pad = 32 - raw.size() % 32;
+      byte[] padding = new byte[pad];
+      Arrays.fill(padding, (byte) pad);
+      raw.write(padding);
       return Base64.getEncoder().encodeToString(cipher.doFinal(raw.toByteArray()));
     } catch (Exception e) {
       throw new IllegalStateException(e);

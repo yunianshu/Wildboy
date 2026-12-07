@@ -6,6 +6,7 @@ import { activityPriceLabel, activityUsesOrders } from "../activityPricing";
 import { computed, inject, ref, onMounted, onUnmounted, watch } from "vue";
 import { routeLocationKey, routerKey } from "vue-router";
 import { request, errorMessage } from "../api";
+import { askConfirm } from "../confirm";
 import { categories, statuses, type Activity, type Page } from "../types";
 import { activityStatusTone } from "../statusTone";
 import { displayDate } from "../forms";
@@ -119,6 +120,10 @@ const result = ref<Page<Activity>>({
   page = ref(0),
   category = ref(""),
   status = ref(""),
+  archived = ref(false),
+  archiveBusy = ref(""),
+  archiveNotice = ref(""),
+  archiveError = ref(""),
   query = ref(""),
   appliedQuery = ref(""),
   busy = ref(false),
@@ -148,6 +153,7 @@ function restoreFilters() {
       : "";
   query.value = appliedQuery.value =
     typeof values.title === "string" ? values.title.slice(0, 100) : "";
+  archived.value = values.archived === "1";
   const current = values.upcomingFull === "1" ? 0 : Number(values.page ?? 0);
   page.value =
     Number.isSafeInteger(current) && current >= 0 && current <= 100000
@@ -162,6 +168,7 @@ function rememberFilters() {
       title: appliedQuery.value || undefined,
       category: category.value || undefined,
       status: status.value || undefined,
+      archived: archived.value ? "1" : undefined,
       upcomingFull: undefined,
       page: page.value || undefined,
     },
@@ -185,6 +192,7 @@ async function load(background = false) {
     });
     if (category.value) params.set(categoryCatalogReady.value || !Object.hasOwn(categories, category.value) ? "categoryId" : "category", category.value);
     if (status.value) params.set("status", status.value);
+    if (archived.value) params.set("archived", "true");
     if (appliedQuery.value) params.set("title", appliedQuery.value);
     const data = await request<Page<Activity>>(`/admin/activities?${params}`, {
       signal: controller.signal,
@@ -214,6 +222,43 @@ function scheduleSearch() {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(applyFilters, 300);
 }
+function canArchive(item: Activity) {
+  return item.status === "CANCELLED"
+    || (item.status === "PUBLISHED" && Date.parse(item.endAt ?? "") <= Date.now());
+}
+function toggleArchiveList() {
+  archived.value = !archived.value;
+  archiveNotice.value = "";
+  archiveError.value = "";
+  applyFilters();
+}
+let archiveMounted = true;
+async function changeArchive(item: Activity) {
+  if (busy.value || archiveBusy.value) return;
+  const restore = archived.value;
+  archiveBusy.value = item.id;
+  archiveError.value = "";
+  archiveNotice.value = "";
+  try {
+    const confirmed = await askConfirm({
+      title: restore ? "恢复活动？" : "归档活动？",
+      description: restore ? "恢复后活动会回到普通列表，活动状态保持不变。"
+        : "活动将移出普通列表和小程序活动推荐，原链接、报名、订单和退款记录保留。",
+      confirmLabel: restore ? "确认恢复" : "确认归档",
+    });
+    if (!confirmed || !archiveMounted || archived.value !== restore) return;
+    await request("/admin/activities/" + encodeURIComponent(item.id) + "/archive?version=" + item.version, {
+      method: restore ? "DELETE" : "POST",
+    });
+    if (!archiveMounted) return;
+    archiveNotice.value = restore ? "活动已恢复。" : "活动已归档，可在「已归档」中恢复。";
+    if (archived.value === restore) afterDelete();
+  } catch (e) {
+    if (archiveMounted) archiveError.value = errorMessage(e);
+  } finally {
+    archiveBusy.value = "";
+  }
+}
 function afterDelete() {
   if (page.value > 0 && result.value.items.length === 1) page.value--;
   else void load();
@@ -239,6 +284,7 @@ onMounted(() => {
   void load();
 });
 onUnmounted(() => {
+  archiveMounted = false;
   generation++;
   controller?.abort();
   clearTimeout(searchTimer);
@@ -250,7 +296,7 @@ useForegroundRefresh(() => {
 <template>
   <main class="workspace activity-workspace">
     <header class="page-heading catalog-toolbar">
-      <h1>活动管理</h1>
+      <h1>{{ archived ? "已归档活动" : "活动管理" }}</h1>
       <form
         class="catalog-filters"
         role="search"
@@ -281,6 +327,9 @@ useForegroundRefresh(() => {
         </button>
       </form>
       <div class="catalog-actions">
+        <button class="secondary button" type="button" :disabled="!!archiveBusy" @click="toggleArchiveList">
+          {{ archived ? "返回活动列表" : "已归档" }}
+        </button>
         <RouterLink class="secondary button" to="/activities/categories">活动分类</RouterLink>
         <RouterLink
           class="primary button"
@@ -293,6 +342,8 @@ useForegroundRefresh(() => {
         </RouterLink>
       </div>
     </header>
+    <p v-if="archiveNotice" role="status" class="success-box">{{ archiveNotice }}</p>
+    <p v-if="archiveError" role="alert" class="error-box">{{ archiveError }}</p>
     <p v-if="reopenNotice" role="status" class="success-box">
       {{ reopenNotice }}
     </p>
@@ -397,6 +448,7 @@ useForegroundRefresh(() => {
             </td>
             <td class="activity-actions">
               <RouterLink
+                v-if="!archived"
                 :to="{
                   path: '/activities/' + item.id + '/edit',
                   query: route?.fullPath.includes('?')
@@ -441,7 +493,11 @@ useForegroundRefresh(() => {
               >
                 预览
               </button>
-              <DeleteRecordButton v-if="item.status !== 'PUBLISHED'" kind="活动" :name="item.title"
+              <button v-if="archived || canArchive(item)" type="button" class="table-action button-link"
+                :disabled="busy || !!archiveBusy" @click="changeArchive(item)">
+                {{ archiveBusy === item.id ? "处理中…" : archived ? "恢复" : "归档" }}
+              </button>
+              <DeleteRecordButton v-if="!archived && item.status === 'DRAFT'" kind="活动" :name="item.title"
                 :path="'/admin/activities/' + encodeURIComponent(item.id)" :version="item.version" :disabled="busy"
                 @deleted="afterDelete" @refresh="load(true)" />
             </td>

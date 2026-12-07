@@ -32,11 +32,20 @@ button.product-option-selected { border-color: var(--rf-primary); background: va
 .stepper { display: flex; align-items: center; flex-shrink: 0; height: 44px; border: 1px solid var(--rf-line); border-radius: 8px; overflow: hidden; }
 .stepper button { display: flex; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; height: 44px; margin: 0; padding: 0; background: var(--rf-soft); color: var(--rf-primary-text); font-size: 17px; line-height: 1; border-radius: 0; }
 .stepper text { min-width: 70rpx; text-align: center; }
-.purchase-bar { display: flex; align-items: center; gap: 24rpx; }
-.purchase-total { display: flex; flex: 1; flex-direction: column; }
+.purchase-bar { display: flex; align-items: center; gap: clamp(8px, 3.2vw, 12px); }
+.purchase-bar button.purchase-consult {
+  display: flex; flex: 0 0 48px; width: 48px; min-height: 44px; box-sizing: border-box;
+  flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  margin: 0; padding: 4px 0; border: 0; border-radius: 8px; background: transparent;
+  color: var(--rf-ink); font-size: 12px; line-height: 1.2;
+}
+.purchase-bar button.purchase-consult::after { border: 0; }
+.purchase-bar button.purchase-consult-pressed { background: var(--rf-soft); }
+.purchase-consult-icon { display: block; width: 20px; height: 20px; }
+.purchase-total { display: flex; flex: 1; min-width: 0; flex-direction: column; overflow-wrap: anywhere; }
 .purchase-total text { color: var(--rf-muted); font-size: 12px; }
 .purchase-total .amount-strong { font-weight: 600; color: var(--rf-primary-text); font-size: 34rpx; }
-.purchase-bar .primary { flex: 1; }
+.purchase-bar .primary { flex: 1; min-width: 94px; }
 .product-content .member-price-hint { margin-top: 4px; font-size: 12px; }
 
 .step-icon { width: 32rpx; height: 32rpx; }

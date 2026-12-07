@@ -21,6 +21,7 @@ Page({
   data: {
     pageMotionClass: "",
     id: "",
+    consultSessionFrom: "product",
     contentBlocks: [] as ContentBlock[],
     contentNodes: [] as MarkdownNode[],
     contentError: "",
@@ -53,7 +54,7 @@ Page({
   },
   onLoad(options: Record<string, string>) {
     const id = safeId(options.id);
-    this.setData({ id });
+    this.setData({ id, consultSessionFrom: id ? "product:" + id : "product" });
     if (id) { void this.load(); void this.loadRichContent(); }
     else this.setData({ loading: false, error: "商品链接无效" });
   },

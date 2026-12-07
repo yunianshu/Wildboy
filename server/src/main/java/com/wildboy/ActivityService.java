@@ -182,9 +182,17 @@ public class ActivityService {
   public Page<Activity> list(
       Category category, String categoryId, ActivityStatus status, String title, String keyword,
       int page, int size, boolean admin, boolean upcomingFull) {
+    return list(category, categoryId, status, title, keyword, page, size, admin, upcomingFull, false);
+  }
+
+  public Page<Activity> list(
+      Category category, String categoryId, ActivityStatus status, String title, String keyword,
+      int page, int size, boolean admin, boolean upcomingFull, boolean archived) {
     pageCheck(page, size);
     var args = new ArrayList<Object>();
-    String where = admin ? " WHERE 1=1" : " WHERE status='PUBLISHED'";
+    String where = admin
+        ? (archived ? " WHERE archived_at IS NOT NULL" : " WHERE archived_at IS NULL")
+        : " WHERE status='PUBLISHED' AND archived_at IS NULL";
     if (admin && status != null) {
       where += " AND status=?";
       args.add(status.name());
@@ -236,6 +244,19 @@ public class ActivityService {
     if (items.isEmpty()) throw ApiException.notFound();
     Activity activity = items.getFirst();
     return activity.withNavigationPoints(addLegacyBoardingDisplayNames(activity.navigationPoints()));
+  }
+
+  /** Discovery omits archived rows, while original links and order history stay readable. */
+  Activity featuredActivity(String id) {
+    var rows = db.query(ACTIVITY_SELECT + " WHERE id=? AND status='PUBLISHED' AND archived_at IS NULL", this::map, id);
+    if (rows.isEmpty()) throw ApiException.notFound();
+    var activity = rows.getFirst();
+    return activity.withNavigationPoints(addLegacyBoardingDisplayNames(activity.navigationPoints()));
+  }
+
+  void requireNotArchived(String id) {
+    if (Boolean.TRUE.equals(db.queryForObject("SELECT archived_at IS NOT NULL FROM activity WHERE id=?", Boolean.class, id)))
+      throw ApiException.conflict("ACTIVITY_ARCHIVED", "请先恢复归档活动，再进行编辑或重新发布。");
   }
 
   public Activity publicDetail(String id) {
@@ -650,6 +671,7 @@ public class ActivityService {
     validate(i);
     Activity a = lock(id);
     checkVersion(a, i.version());
+    requireNotArchived(id);
     // Capacity includes confirmed participants and unpaid reservations.
     if (a.registeredCount() > i.capacity())
       throw ApiException.conflict("CAPACITY_BELOW_ENROLLED", "人数上限不能小于已报名人数");
@@ -768,6 +790,7 @@ public class ActivityService {
   public Activity reopenToDraft(String id, long version, String actor) {
     Activity a = lock(id);
     checkVersion(a, version);
+    requireNotArchived(id);
     if (a.status().equals("DRAFT")) return a;
     if (hasEnrollmentHistory(id, a.registeredCount())) {
       throw ApiException.conflict("ACTIVITY_HAS_HISTORY", "该活动已有报名或订单记录，请使用「换时间重开一期」生成新活动");

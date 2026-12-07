@@ -19,6 +19,16 @@ public class CatalogDeletionController {
     catalog.activity(id, version, actor.id());
   }
 
+  @PostMapping("/activities/{id}/archive")
+  void archiveActivity(@PathVariable String id, @RequestParam long version, @AuthenticationPrincipal Models.User actor) {
+    catalog.setActivityArchived(id, version, actor.id(), true);
+  }
+
+  @DeleteMapping("/activities/{id}/archive")
+  void restoreActivity(@PathVariable String id, @RequestParam long version, @AuthenticationPrincipal Models.User actor) {
+    catalog.setActivityArchived(id, version, actor.id(), false);
+  }
+
   @DeleteMapping("/activity-categories/{id}")
   void activityCategory(@PathVariable String id, @RequestParam long version, @AuthenticationPrincipal Models.User actor) {
     catalog.activityCategory(id, version, actor.id());

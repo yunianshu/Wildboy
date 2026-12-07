@@ -38,6 +38,23 @@ public class CatalogDeletionService {
     activities.audit(actor, id, "ACTIVITY_DELETE");
   }
 
+  public void setActivityArchived(String id, long version, String actor, boolean archived) {
+    var record = activities.lock(id);
+    activities.checkVersion(record, version);
+    if (archived && !("CANCELLED".equals(record.status()) || ("PUBLISHED".equals(record.status())
+        && record.endAt() != null && !record.endAt().isAfter(java.time.OffsetDateTime.now())))) {
+      throw ApiException.conflict("ACTIVITY_ARCHIVE_NOT_ALLOWED", "只能归档已取消或已结束的活动。");
+    }
+    int changed = db.update(archived ? """
+        UPDATE activity SET archived_at=CURRENT_TIMESTAMP,version=version+1,updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND archived_at IS NULL
+        """ : """
+        UPDATE activity SET archived_at=NULL,version=version+1,updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND archived_at IS NOT NULL
+        """, id);
+    if (changed > 0) activities.audit(actor, id, archived ? "ACTIVITY_ARCHIVE" : "ACTIVITY_UNARCHIVE");
+  }
+
   public void activityCategory(String id, long version, String actor) {
     // Category moves update neighboring rows under this same order lock.
     db.execute("LOCK TABLE activity_category IN SHARE ROW EXCLUSIVE MODE");

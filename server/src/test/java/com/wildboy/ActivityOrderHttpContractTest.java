@@ -413,6 +413,45 @@ class ActivityOrderHttpContractTest {
   }
 
   @Test
+  void completedActivityCanBeArchivedAndRestoredWithoutLosingRegistrationHistory() throws Exception {
+    var activity = createActivity(false);
+    String id = activity.path("id").asText();
+    long version = activity.path("version").asLong();
+    String admin = "/admin/activities/" + id;
+    String archive = admin + "/archive?version=";
+    var registration = Map.of("participants", List.of(
+        Map.of("participantName", "Archive Fixture", "idNumber", "", "phone", "13800000000")),
+        "privacyVersion", 1, "termsVersion", 1);
+    String registrationId = request("POST", "/activities/" + id + "/registrations",
+        ownerToken, registration, 201).path("id").asText();
+    request("DELETE", "/activities/" + id + "/registrations/me", ownerToken, null, 204);
+    var before = request("GET", admin, adminToken, null, 200);
+    assertThat(before.path("registeredCount").asInt(-1)).isZero();
+    version = before.path("version").asLong();
+    assertThat(request("POST", archive + version, adminToken, null, 409).path("code").asText())
+        .isEqualTo("ACTIVITY_ARCHIVE_NOT_ALLOWED");
+    request("POST", archive + version, ownerToken, null, 403);
+    db.update("""
+        UPDATE activity SET registration_deadline=CURRENT_TIMESTAMP-INTERVAL '3 days',
+          start_at=CURRENT_TIMESTAMP-INTERVAL '2 days', end_at=CURRENT_TIMESTAMP-INTERVAL '1 day'
+        WHERE id=?
+        """, id);
+    request("POST", archive + version, adminToken, null, 204);
+    assertThat(request("GET", "/admin/activities", adminToken, null, 200).path("total").asInt()).isZero();
+    assertThat(request("GET", "/activities", null, null, 200).path("total").asInt()).isZero();
+    var archived = request("GET", "/admin/activities?archived=true", adminToken, null, 200).path("items").get(0);
+    assertThat(archived.path("id").asText()).isEqualTo(id);
+    assertThat(request("GET", "/activities/" + id, null, null, 200).path("id").asText()).isEqualTo(id);
+    assertThat(request("GET", "/me/registrations?status=CANCELLED", ownerToken, null, 200)
+        .path("items").get(0).path("id").asText()).isEqualTo(registrationId);
+    assertThat(request("DELETE", archive + version, adminToken, null, 409).path("code").asText())
+        .isEqualTo("STALE_VERSION");
+    request("DELETE", archive + archived.path("version").asLong(), adminToken, null, 204);
+    assertThat(request("GET", "/admin/activities?archived=true", adminToken, null, 200).path("total").asInt()).isZero();
+    assertThat(request("GET", "/activities", null, null, 200).path("items").get(0).path("id").asText()).isEqualTo(id);
+  }
+
+  @Test
   void unifiedRecordsMergeBothTypesWithoutExposingOtherAccounts() throws Exception {
     String firstActivity = createActivity(false).path("id").asText();
     String secondActivity = createPaidActivity().path("id").asText();

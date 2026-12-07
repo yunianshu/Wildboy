@@ -43,6 +43,21 @@
       </view>
       <view class="quantity-row"><view><view class="section-title small-title">购买数量</view><view class="muted">单种商品最多 99 件</view></view><view class="stepper"><button data-delta="-1" bindtap="changeQuantity" disabled="{{quantity <= 1}}" aria-label="减少购买数量"><image class="step-icon" src="/assets/icons-slate/minus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button><text>{{quantity}}</text><button data-delta="1" bindtap="changeQuantity" disabled="{{quantity >= product.stock || quantity >= 99}}" aria-label="增加购买数量"><image class="step-icon" src="/assets/icons-slate/plus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button></view></view>
     </view>
-    <view class="sticky-action purchase-bar"><view class="purchase-total"><text>{{memberTotalText ? '优惠后合计' : '合计'}}</text><text class="amount-strong">{{memberTotalText || totalText}}</text></view><button class="primary" disabled="{{!product.stock}}" bindtap="buy">{{product.stock ? '立即购买' : '暂时售罄'}}</button></view>
+    <view class="sticky-action purchase-bar">
+      <button
+        open-type="contact"
+        session-from="{{consultSessionFrom}}"
+        show-message-card="{{true}}"
+        send-message-title="{{product.name || 'WildBoy 商品咨询'}}"
+        send-message-path="/pages/product/index?id={{id}}"
+        send-message-img="{{gallery[0] || product.imageUrl}}"
+        class="purchase-consult"
+        hover-class="purchase-consult-pressed"
+        aria-label="咨询商品客服"
+      >
+        <image class="purchase-consult-icon" src="/assets/icons-slate/consult.svg" mode="aspectFit" aria-hidden="{{true}}" />
+        <text>咨询</text>
+      </button>
+      <view class="purchase-total"><text>{{memberTotalText ? '优惠后合计' : '合计'}}</text><text class="amount-strong">{{memberTotalText || totalText}}</text></view><button class="primary" disabled="{{!product.stock}}" bindtap="buy">{{product.stock ? '立即购买' : '暂时售罄'}}</button></view>
   </block>
 </view>

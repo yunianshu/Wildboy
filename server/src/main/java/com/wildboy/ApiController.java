@@ -109,9 +109,10 @@ public class ApiController {
       @RequestParam(required = false) String title,
       @RequestParam(required = false) String keyword,
       @RequestParam(defaultValue = "false") boolean upcomingFull,
+      @RequestParam(defaultValue = "false") boolean archived,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return activities.list(category, categoryId, status, title, keyword, page, size, true, upcomingFull);
+    return activities.list(category, categoryId, status, title, keyword, page, size, true, upcomingFull, archived);
   }
 
   @GetMapping("/admin/activities/{id}")

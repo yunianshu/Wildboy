@@ -108,6 +108,65 @@ it("opens and cancels an article copy without writing, then reopens the same dra
   w.unmount();
 });
 
+it("archives an expired activity with history and restores it from the archive list", async () => {
+  const past = {
+    ...source,
+    status: "PUBLISHED",
+    startAt: "2020-01-01T08:00:00Z",
+    endAt: "2020-01-01T10:00:00Z",
+    registeredCount: 0,
+  };
+  let archived = false;
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes("/archive?")) {
+      archived = init?.method === "POST";
+      return response(null, 204);
+    }
+    const items = url.includes("archived=true") === archived ? [past] : [];
+    return response({ items, total: items.length, page: 0, size: 8, hasMore: false });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/activities", component: ActivitiesView },
+      { path: "/:pathMatch(.*)*", component: { template: "<div/>" } },
+    ],
+  });
+  await router.push("/activities");
+  const w = mount({ template: "<RouterView/>" }, {
+    global: { plugins: [router] }, attachTo: document.body,
+  });
+  const button = (label: string) => w.findAll("button").find(b => b.text() === label)!;
+  const confirm = (label: string) => (Array.from(document.body.querySelectorAll("button"))
+    .find(b => b.textContent?.trim() === label) as HTMLButtonElement).click();
+  await flushPromises();
+  await button("归档").trigger("click");
+  confirm("取消");
+  await flushPromises();
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  await button("归档").trigger("click");
+  confirm("确认归档");
+  await flushPromises();
+  expect(fetcher).toHaveBeenCalledWith("/api/v1/admin/activities/source/archive?version=4",
+    expect.objectContaining({ method: "POST" }));
+  expect(w.text()).not.toContain(past.title);
+  await button("已归档").trigger("click");
+  await flushPromises();
+  expect(router.currentRoute.value.query.archived).toBe("1");
+  expect(w.text()).toContain(past.title);
+  await button("恢复").trigger("click");
+  confirm("确认恢复");
+  await flushPromises();
+  expect(fetcher).toHaveBeenCalledWith("/api/v1/admin/activities/source/archive?version=4",
+    expect.objectContaining({ method: "DELETE" }));
+  expect(w.text()).not.toContain(past.title);
+  await button("返回活动列表").trigger("click");
+  await flushPromises();
+  expect(w.text()).toContain(past.title);
+  w.unmount();
+});
+
 it("copies a published activity as a draft by default and opens its editor with list filters", async () => {
   const { w, router, writes, button } = await list(
     "/activities?category=DOMESTIC",

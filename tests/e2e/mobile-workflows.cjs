@@ -265,7 +265,7 @@ test("registration list sends the selected filter and clears private rows after 
   const p = page("registrations");
   await p.load(true);
   assert.equal(p.data.items.length, 1);
-  p.select(event({ status: "CANCELLED" }));
+  p.select({ detail: { code: "CANCELLED" } });
   await tick();
   assert.match(requests.at(-1).url, /&status=CANCELLED$/);
   assert.equal(p.data.items[0].status, "CANCELLED");

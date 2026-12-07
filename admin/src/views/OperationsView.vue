@@ -78,6 +78,8 @@ const data = ref<Dashboard | null>(null),
   auditQuery = ref("");
 const auditLabels: Record<string, string> = {
   ACTIVITY_DELETE: "删除活动",
+  ACTIVITY_ARCHIVE: "归档活动",
+  ACTIVITY_UNARCHIVE: "恢复活动",
   ACTIVITY_CATEGORY_DELETE: "删除活动分类",
   PRODUCT_DELETE: "删除商品",
   PRODUCT_CATEGORY_DELETE: "删除商品分类",

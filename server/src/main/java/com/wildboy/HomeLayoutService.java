@@ -93,7 +93,7 @@ public class HomeLayoutService {
   List<Models.Activity> activitySuggestions() {
     return db.query(
         ActivityService.ACTIVITY_SELECT + """
-        WHERE a.status='PUBLISHED'
+        WHERE a.status='PUBLISHED' AND a.archived_at IS NULL
         ORDER BY (a.start_at < CURRENT_TIMESTAMP) ASC, a.start_at ASC, a.id ASC
         LIMIT 24
         """,
@@ -113,7 +113,7 @@ public class HomeLayoutService {
       if (result.size() >= maxCount) break;
       if (id == null || id.isBlank() || !seen.add(id)) continue;
       try {
-        Models.Activity a = activities.get(id, false);
+        Models.Activity a = activities.featuredActivity(id);
         if ("PUBLISHED".equals(a.status())) {
           result.add(a);
         }
@@ -188,7 +188,7 @@ public class HomeLayoutService {
     if (activityId == null || activityId.isBlank()) return false;
     Long count =
         db.queryForObject(
-            "SELECT count(*) FROM activity WHERE id=? AND status='PUBLISHED'",
+            "SELECT count(*) FROM activity WHERE id=? AND status='PUBLISHED' AND archived_at IS NULL",
             Long.class,
             activityId);
     return count != null && count == 1L;
