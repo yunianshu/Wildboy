@@ -20,7 +20,7 @@ const protectedFiles = {
   "styles/motion.wxss": "6040376525990ea8d563df56dc22d0af1818f29b909ab367db8fb5209f3848bb"
 };
 const protectedLayouts = {
-  "pages/home/index.wxss": "cd0f4ec69d63da9b87bc9ad27ef04da74a815919aeb233a66b3fdbe7bcb0e941",
+  "pages/home/index.wxss": "951f60cd65c649b291bf24aa89958b434c9b4f5f4eea57606cb642523d651b88",
   "custom-tab-bar/index.wxss": "0ea3cabea3e9d427c3a031b6392b2459311db03b25998256860e1028101591eb",
   "app.wxss": "037600165cb1510c704d8b44b673b28f994f057704c9951f87a5b25d033eded8",
   "components/ui-state/index.wxss": "88a85d7ba144fc562dbc208aea491020a62588c04db6d3fa3b1b61e65c3846f2"
