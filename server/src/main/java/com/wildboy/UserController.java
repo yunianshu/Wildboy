@@ -50,6 +50,13 @@ public class UserController {
     return users.changeRole(actor, bearer, id, input);
   }
 
+  @DeleteMapping("/admin/users/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void delete(@PathVariable String id, @AuthenticationPrincipal User actor,
+      @RequestHeader("Authorization") String bearer) {
+    users.deleteAccount(actor, bearer, id);
+  }
+
   @PutMapping("/admin/users/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void edit(@PathVariable String id, @AuthenticationPrincipal User actor, @Valid @RequestBody AdminProfileInput input) {

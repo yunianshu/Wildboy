@@ -112,7 +112,8 @@ public class ActivityOrderService {
   private void lockBookingUser(String user) {
     // Serialize booking and membership changes without blocking the user foreign key
     // when activity notices or free registrations are written under the activity lock.
-    db.queryForList("SELECT id FROM app_user WHERE id=? FOR NO KEY UPDATE",String.class,user);
+    if (db.queryForList("SELECT id FROM app_user WHERE id=? AND deleted_at IS NULL FOR NO KEY UPDATE",
+        String.class,user).isEmpty()) throw new ApiException(401,"UNAUTHENTICATED","请重新登录");
   }
   private List<ActivityPriceOption> selectedPrices(Models.Activity activity, int count, List<String> ids) {
     if (activity.priceOptions().isEmpty()) {
@@ -397,7 +398,7 @@ public class ActivityOrderService {
     return expiry;
   }
   private String payerOpenId(String user) {
-    String external=db.queryForObject("SELECT external_id FROM app_user WHERE id=?",String.class,user);
+    String external=db.queryForObject("SELECT external_id FROM app_user WHERE id=? AND deleted_at IS NULL",String.class,user);
     if(external==null||!external.startsWith("wechat:")||external.length()=="wechat:".length())
       throw ApiException.conflict("WECHAT_IDENTITY_REQUIRED","请使用真实微信账号登录后支付");
     return external.substring("wechat:".length());
@@ -425,7 +426,7 @@ public class ActivityOrderService {
     return false;
   }
   private void validatePayment(Order o,Transaction t) {
-    String external=db.queryForObject("SELECT external_id FROM app_user WHERE id=?",String.class,o.userId());
+    String external=db.queryForObject(AuthService.ORDER_PAYER_SQL,String.class,o.userId());
     if(!pay.enabled()||t==null||t.getTradeType()!=Transaction.TradeTypeEnum.JSAPI||t.getPayer()==null
         ||external==null||!external.startsWith("wechat:")||!Objects.equals(t.getPayer().getOpenid(),external.substring("wechat:".length()))
         ||!Objects.equals(o.orderNo(),t.getOutTradeNo())||!Objects.equals(pay.appId(),t.getAppid())

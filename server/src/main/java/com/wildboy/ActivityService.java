@@ -983,6 +983,9 @@ public class ActivityService {
   @Transactional
   public RegisterResult register(String id, String user, RegistrationInput input) {
     legal.requireCurrent(input.privacyVersion(), input.termsVersion());
+    if (db.queryForList("SELECT id FROM app_user WHERE id=? AND deleted_at IS NULL FOR NO KEY UPDATE",
+        String.class, user).isEmpty())
+      throw new ApiException(401, "UNAUTHENTICATED", "请重新登录");
     Activity a = lock(id);
     if (a.status().equals("DRAFT")) throw ApiException.notFound();
     if (a.usesActivityOrders()) throw ApiException.conflict("PAID_ACTIVITY_ORDER_REQUIRED", "请使用活动报名订单入口确认费用");

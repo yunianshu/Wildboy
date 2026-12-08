@@ -26,7 +26,7 @@ public class AddressService {
   }
   // Serialize address mutations even when the user's address book is empty.
   private void lockOwner(String userId) {
-    if (db.queryForList("SELECT id FROM app_user WHERE id=? FOR UPDATE", String.class, userId).isEmpty())
+    if (db.queryForList("SELECT id FROM app_user WHERE id=? AND deleted_at IS NULL FOR UPDATE", String.class, userId).isEmpty())
       throw new ApiException(401, "UNAUTHENTICATED", "请先登录");
   }
   private AddressInput normalized(AddressInput input) {

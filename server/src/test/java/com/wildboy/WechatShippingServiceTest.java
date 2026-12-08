@@ -55,7 +55,7 @@ class WechatShippingServiceTest {
     gateway = new WechatNotificationGateway(
         APP, "shipping-test-secret", false, "", "thing1", "time2", "thing3", "trial");
     auth = mock(AuthService.class);
-    when(auth.wechatOpenid(USER)).thenReturn(OPENID);
+    when(auth.orderWechatOpenid(USER)).thenReturn(OPENID);
     orderCenter = mock(WechatOrderCenterService.class);
     when(orderCenter.verifyReceiptConfirmed(org.mockito.ArgumentMatchers.anyString()))
         .thenAnswer(call -> activityRemoteOrder(call.getArgument(0), 1, 3, false));
@@ -340,7 +340,7 @@ class WechatShippingServiceTest {
 
   @Test
   void identityDatabaseFailureDoesNotPermanentlySkipAnOrder() {
-    when(auth.wechatOpenid(USER)).thenThrow(new DataAccessResourceFailureException("simulated database outage"))
+    when(auth.orderWechatOpenid(USER)).thenThrow(new DataAccessResourceFailureException("simulated database outage"))
         .thenReturn(OPENID);
     expectAvailableShippingManagement();
     expectSuccessfulActivityUpload();
@@ -355,7 +355,7 @@ class WechatShippingServiceTest {
 
   @Test
   void explicitlyNonWechatIdentityIsPermanentlyInapplicable() {
-    when(auth.wechatOpenid(USER)).thenThrow(new ApiException(409, "WECHAT_IDENTITY_REQUIRED", "not a wechat user"));
+    when(auth.orderWechatOpenid(USER)).thenThrow(new ApiException(409, "WECHAT_IDENTITY_REQUIRED", "not a wechat user"));
 
     var skipped = shipping.uploadActivityFulfillmentNow(activityOrder(), ACTIVITY_TRANSACTION);
     assertThat(skipped.outcome()).isEqualTo(WechatShippingService.Outcome.INAPPLICABLE);
@@ -365,7 +365,7 @@ class WechatShippingServiceTest {
 
   @Test
   void unrelatedIdentityApiFailureIsRetryable() {
-    when(auth.wechatOpenid(USER)).thenThrow(new ApiException(503, "IDENTITY_UNAVAILABLE", "simulated outage"));
+    when(auth.orderWechatOpenid(USER)).thenThrow(new ApiException(503, "IDENTITY_UNAVAILABLE", "simulated outage"));
 
     var failed = shipping.uploadActivityFulfillmentNow(activityOrder(), ACTIVITY_TRANSACTION);
     assertThat(failed.outcome()).isEqualTo(WechatShippingService.Outcome.RETRYABLE);

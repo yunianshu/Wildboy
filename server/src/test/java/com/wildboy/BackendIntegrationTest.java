@@ -254,7 +254,7 @@ class BackendIntegrationTest {
   }
 
   @Test
-  void adminCanCorrectOnlyVerifiedLoginProfilesAndCannotCreateOrDeleteAccounts() throws Exception {
+  void adminCanCorrectVerifiedProfilesButUnverifiedOperatorCannotDeleteAccounts() throws Exception {
     var operator = auth.user("fixture:user-admin", "Admin", "ADMIN");
     String admin = bearer(operator);
     var login = auth.finishWechat("verified-profile-fixture", 1L, 1L);
@@ -290,7 +290,8 @@ class BackendIntegrationTest {
           .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACCOUNT_PROTECTED"));
     mvc.perform(post(root).header("Authorization",admin).contentType("application/json").content(changes))
         .andExpect(status().isMethodNotAllowed()).andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
-    mvc.perform(delete(path).header("Authorization",admin)).andExpect(status().isMethodNotAllowed());
+    mvc.perform(delete(path).header("Authorization",admin)).andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("USER_DELETE_FORBIDDEN"));
   }
 
   @Test

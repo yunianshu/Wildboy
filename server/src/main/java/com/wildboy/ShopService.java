@@ -496,7 +496,8 @@ public class ShopService {
       lines.merge(new Selection(item.productId(), choice(item.size()), choice(item.color())), item.quantity(), Integer::sum);
     }
     // A per-owner lock serializes retries and the pending-order limit, including concurrent requests.
-    db.queryForObject("SELECT id FROM app_user WHERE id=? FOR NO KEY UPDATE", String.class, userId);
+    if (db.queryForList("SELECT id FROM app_user WHERE id=? AND deleted_at IS NULL FOR NO KEY UPDATE",
+        String.class, userId).isEmpty()) throw new ApiException(401, "UNAUTHENTICATED", "请重新登录");
     String requestId = input.requestId();
     if (requestId != null && (!requestId.matches("[A-Za-z0-9_-]{8,80}")))
       throw new ApiException(400, "INVALID_REQUEST_ID", "下单请求号格式无效");
@@ -860,7 +861,7 @@ public class ShopService {
       throw new ApiException(400, "PAYMENT_AMOUNT_MISMATCH", "支付通知金额不匹配");
     if (transaction.getTradeType() != Transaction.TradeTypeEnum.JSAPI
         || transaction.getPayer() == null
-        || !Objects.equals(transaction.getPayer().getOpenid(), auth.wechatOpenid(order.userId())))
+        || !Objects.equals(transaction.getPayer().getOpenid(), auth.orderWechatOpenid(order.userId())))
       throw new ApiException(400, "PAYMENT_PAYER_MISMATCH", "支付类型或付款账号不匹配");
     if (!order.status().equals("PENDING_PAYMENT")) {
       if (Objects.equals(order.paymentTransactionId(), transaction.getTransactionId())) return;

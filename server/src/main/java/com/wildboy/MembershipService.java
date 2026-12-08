@@ -82,7 +82,7 @@ public class MembershipService {
   public Models.Page<MembershipUser> users(String query,CustomerType type,int page,int size) {
     ActivityService.pageCheck(page,size);
     if(query!=null && query.length()>80) throw new ApiException(400,"INVALID_SEARCH","搜索最多80字");
-    String where=" WHERE u.role='USER'"; var args=new ArrayList<Object>();
+    String where=" WHERE u.role='USER' AND u.deleted_at IS NULL"; var args=new ArrayList<Object>();
     if(query!=null && !query.isBlank()) {
       where+=" AND (u.id=? OR u.nickname ILIKE ? ESCAPE '!')";
       args.add(query.strip());args.add("%"+query.strip().replace("!","!!").replace("%","!%").replace("_","!_")+"%");
@@ -95,7 +95,7 @@ public class MembershipService {
   }
   @Transactional
   public MembershipUser assign(String id,Assignment input,String actor) {
-    var current=db.query("SELECT membership_version FROM app_user WHERE id=? AND role='USER' FOR NO KEY UPDATE",(r,n)->r.getLong(1),id).stream().findFirst().orElseThrow(ApiException::notFound);
+    var current=db.query("SELECT membership_version FROM app_user WHERE id=? AND role='USER' AND deleted_at IS NULL FOR NO KEY UPDATE",(r,n)->r.getLong(1),id).stream().findFirst().orElseThrow(ApiException::notFound);
     if(input.version()==null || !input.version().equals(current)) throw ApiException.conflict("STALE_VERSION","用户身份已被修改，请重新加载后保存");
     if(input.customerType()==null) throw new ApiException(400,"INVALID_MEMBERSHIP","请选择用户身份");
     String tierId=input.tierId();

@@ -185,7 +185,7 @@ class MembershipMergeMigrationTest {
       var legacyAttempt = db.queryForObject("SELECT confirm_reminded_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class);
       var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
-          .containsExactlyInAnyOrder("47", "47.1", "48", "49", "50", "51", "52", "53", "54", "55", "56");
+          .containsExactlyInAnyOrder("47", "47.1", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57");
       assertThat(db.queryForList("SELECT id FROM activity WHERE archived_at IS NULL ORDER BY id", String.class))
           .containsExactly("first", "second");
       assertThat(db.queryForObject("SELECT legacy_reminder_attempt_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class)).isEqualTo(legacyAttempt);

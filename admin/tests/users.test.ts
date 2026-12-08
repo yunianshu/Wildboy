@@ -758,3 +758,29 @@ describe("user management and WeChat admin roles", () => {
     expect(roleWrites(fetcher)).toHaveLength(1);
   });
 });
+
+describe("delete regular account", () => {
+  it("keeps administrator rows protected and requires a targeted confirmation", async () => {
+    const protectedUser = { ...otherUser, role: "ADMIN" } as AdminUser;
+    let deleted = false;
+    const fetcher = vi.fn(async (input: unknown, init?: { method?: string }) => {
+      if (init?.method === "DELETE") {
+        expect(String(input)).toMatch(/\/admin\/users\/wechat-user-1$/);
+        deleted = true;
+        return response(null, 204);
+      }
+      return response(list(deleted ? [protectedUser] : [user, protectedUser]));
+    });
+    const wrapper = await render(fetcher);
+    const buttons = () => wrapper.findAll("button").filter(b => b.text() === "删除用户");
+    expect(buttons()).toHaveLength(1);
+    await buttons()[0].trigger("click");
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === "DELETE")).toHaveLength(0);
+    expect(wrapper.text()).toContain("历史报名和订单保留");
+    await button(wrapper, "确认删除").trigger("click");
+    await flushPromises();
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === "DELETE")).toHaveLength(1);
+    expect(wrapper.text()).toContain("用户已删除");
+    expect(buttons()).toHaveLength(0);
+  });
+});

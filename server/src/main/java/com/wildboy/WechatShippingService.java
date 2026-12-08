@@ -157,7 +157,7 @@ public class WechatShippingService {
       return UploadResult.failed(-1, "shipping_configuration_unavailable");
     String openid;
     try {
-      openid = auth.wechatOpenid(userId);
+      openid = auth.orderWechatOpenid(userId);
     } catch (ApiException e) {
       return "WECHAT_IDENTITY_REQUIRED".equals(e.code)
           ? UploadResult.skipped("no_wechat_identity") : UploadResult.failed(-1, "identity_lookup_failed");

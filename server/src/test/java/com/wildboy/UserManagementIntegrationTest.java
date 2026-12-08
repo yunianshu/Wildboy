@@ -95,6 +95,56 @@ class UserManagementIntegrationTest {
         Integer.class, id, action)).isEqualTo(count);
   }
 
+  @Test void deleteRetiresSessionsAndReleasesWechatIdentityWithoutReassigningHistory() throws Exception {
+    String openid = "deletion-fixture";
+    var old = auth.finishWechat(openid, 1L, 1L);
+    String id = complete(old.user()).id();
+    var activity = activity(false);
+    var registration = activities.register(activity.id(), id, input(false)).registration();
+    db.update("""
+        INSERT INTO shop_order(id,order_no,user_id,total_cents,original_total_cents,status,recipient_name,phone,address)
+        VALUES('historical-order','00112233445566778899aabbccddeeff',?,100,100,'PENDING_PAYMENT','测试','13800000000','测试地址')
+        """, id);
+    mvc.perform(delete("/api/v1/admin/users/" + id).header("Authorization", bearer(admin)))
+        .andExpect(status().isNoContent());
+    mvc.perform(delete("/api/v1/admin/users/" + id).header("Authorization", bearer(admin)))
+        .andExpect(status().isNoContent());
+    audit(id, "ADMIN_USER_DELETE", 1);
+    assertThat(auth.authenticate(old.token())).isNull();
+    assertThatThrownBy(() -> auth.wechatOpenid(id)).isInstanceOf(ApiException.class);
+    assertThat(auth.orderWechatOpenid(id)).isEqualTo(openid);
+    assertThat(db.queryForMap("SELECT nickname,real_name,phone FROM app_user WHERE id=?", id))
+        .containsEntry("nickname", "已删除用户").containsEntry("real_name", "").containsEntry("phone", "");
+    mvc.perform(get("/api/v1/admin/users").header("Authorization", bearer(admin)).param("query", id))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    mvc.perform(get("/api/v1/admin/users/" + id).header("Authorization", bearer(admin)))
+        .andExpect(status().isNotFound());
+    var fresh = auth.finishWechat(openid, 1L, 1L);
+    assertThat(fresh.user().id()).isNotEqualTo(id);
+    assertThat(fresh.user().profileCompleted()).isFalse();
+    assertThat(auth.authenticate(fresh.token()).id()).isEqualTo(fresh.user().id());
+    mvc.perform(get("/api/v1/orders/historical-order").header("Authorization", bearer(old)))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/v1/orders/historical-order").header("Authorization", bearer(fresh)))
+        .andExpect(status().isNotFound());
+    assertThat(db.queryForObject("SELECT user_id FROM registration WHERE id=?", String.class, registration.id())).isEqualTo(id);
+    assertThat(db.queryForObject("SELECT user_id FROM shop_order WHERE id='historical-order'", String.class)).isEqualTo(id);
+  }
+
+  @Test void deleteProtectsAdminsAndRejectsUnprivilegedCallerButAllowsDemoTarget() throws Exception {
+    var target = verified();
+    mvc.perform(delete("/api/v1/admin/users/" + target.user().id()).header("Authorization", bearer(target)))
+        .andExpect(status().isForbidden());
+    role(admin, target.user(), "ADMIN", 0).andExpect(status().isOk());
+    for (String protectedId : List.of(admin.user().id(), target.user().id()))
+      mvc.perform(delete("/api/v1/admin/users/" + protectedId).header("Authorization", bearer(admin)))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ADMIN_DELETE_PROTECTED"));
+    var demo = auth.user("dev:delete-fixture", "演示账号", "USER");
+    mvc.perform(delete("/api/v1/admin/users/" + demo.id()).header("Authorization", bearer(admin)))
+        .andExpect(status().isNoContent());
+    assertThat(auth.user("dev:delete-fixture", "演示账号", "USER").id()).isNotEqualTo(demo.id());
+  }
+
   @Test void profileIsOwnedValidatedAndRequiresCurrentConsentWithoutCollectingAvatar() throws Exception {
     var owner = verified();
     mvc.perform(put("/api/v1/me/profile").contentType("application/json").content("{}"))

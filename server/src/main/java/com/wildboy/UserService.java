@@ -112,7 +112,7 @@ public class UserService {
   @Transactional
   public User updateProfile(User actor, ProfileInput input) {
     legal.requireCurrent(input.privacyVersion(), input.termsVersion());
-    var rows = db.query("SELECT * FROM app_user WHERE id=? FOR UPDATE", AuthService::mapUser, actor.id());
+    var rows = db.query("SELECT * FROM app_user WHERE id=? AND deleted_at IS NULL FOR UPDATE", AuthService::mapUser, actor.id());
     if (rows.isEmpty()) throw new ApiException(401, "UNAUTHENTICATED", "请先登录");
     User current = rows.getFirst();
     if (!(current.role().equals("USER") || current.role().equals("ADMIN")
@@ -148,7 +148,7 @@ public class UserService {
 
   @Transactional
   public void editProfile(User actor, String id, AdminProfileInput input) {
-    var current = db.queryForList("SELECT external_id,wechat_verified_at,profile_version,nickname,real_name,phone FROM app_user WHERE id=? FOR UPDATE", id)
+    var current = db.queryForList("SELECT external_id,wechat_verified_at,profile_version,nickname,real_name,phone FROM app_user WHERE id=? AND deleted_at IS NULL FOR UPDATE", id)
         .stream().findFirst().orElseThrow(ApiException::notFound);
     if (accountSource((String) current.get("external_id")) != AccountSource.WECHAT || current.get("wechat_verified_at") == null)
       throw ApiException.conflict("ACCOUNT_PROTECTED", "仅可更正已完成微信登录的用户资料");
@@ -176,7 +176,7 @@ public class UserService {
     String keyword = query == null ? "" : query.strip();
     if (keyword.length() > 80)
       throw new ApiException(400, "INVALID_USER_QUERY", "用户搜索内容不能超过 80 字");
-    var where = new StringBuilder(" WHERE 1=1");
+    var where = new StringBuilder(" WHERE u.deleted_at IS NULL");
     var args = new ArrayList<Object>();
     if (role != null) { where.append(" AND u.role=?"); args.add(role.name()); }
     if (source != null) {
@@ -212,7 +212,7 @@ public class UserService {
       User actor, String id, AdminRegistrationStatus status, int page, int size) {
     ActivityService.pageCheck(page, size);
     var users =
-        db.query(ADMIN_SELECT + " WHERE u.id=?", adminMapper(actor, adminAccounts.passwordLoginAvailable()), id);
+        db.query(ADMIN_SELECT + " WHERE u.id=? AND u.deleted_at IS NULL", adminMapper(actor, adminAccounts.passwordLoginAvailable()), id);
     if (users.isEmpty()) throw ApiException.notFound();
     String history=" FROM ("+REGISTRATION_HISTORY+") h WHERE h.user_id=?";
     var args=new ArrayList<Object>();
@@ -258,6 +258,48 @@ public class UserService {
   }
 
   @Transactional
+  public void deleteAccount(User actor, String bearer, String id) {
+    // Use the same order of locks as role changes and credential rotation.
+    db.queryForObject("SELECT id FROM admin_account_configuration WHERE id=1 FOR UPDATE", Integer.class);
+    if (actor == null || bearer == null || !bearer.startsWith("Bearer ") || bearer.length() > 107)
+      throw new ApiException(401, "UNAUTHENTICATED", "请重新登录");
+    var actors = db.query("SELECT * FROM app_user WHERE id=? AND deleted_at IS NULL FOR SHARE",
+        AuthService::mapUser, actor.id());
+    if (actors.isEmpty() || !eligibleActor(actors.getFirst()))
+      throw new ApiException(403, "USER_DELETE_FORBIDDEN", "请使用正式管理员账号删除用户");
+    if (!Boolean.TRUE.equals(db.queryForObject("""
+        SELECT EXISTS(SELECT 1 FROM auth_session WHERE token_hash=? AND user_id=? AND expires_at>clock_timestamp())
+        """, Boolean.class, AuthService.hash(bearer.substring(7)), actor.id())))
+      throw new ApiException(401, "UNAUTHENTICATED", "登录状态已变化，请重新登录");
+    var targets = db.query("SELECT role,deleted_at FROM app_user WHERE id=? FOR UPDATE", (rs, n) ->
+        new DeleteTarget(rs.getString("role"), rs.getObject("deleted_at", OffsetDateTime.class)), id);
+    if (targets.isEmpty()) throw ApiException.notFound();
+    var target = targets.getFirst();
+    if (!"USER".equals(target.role()))
+      throw ApiException.conflict("ADMIN_DELETE_PROTECTED", "管理员账号不能删除");
+    if (target.deletedAt() != null) return; // Safe if the original response was lost.
+    db.update("""
+        UPDATE app_user u SET deleted_at=CURRENT_TIMESTAMP,
+          former_payment_identity=CASE WHEN u.external_id LIKE 'wechat:%' AND (
+            EXISTS(SELECT 1 FROM shop_order WHERE user_id=u.id)
+            OR EXISTS(SELECT 1 FROM activity_order WHERE user_id=u.id)
+          ) THEN u.external_id ELSE NULL END,
+          external_id='deleted:' || u.id, wechat_verified_at=NULL,
+          nickname='已删除用户', real_name='', phone='', profile_completed_at=NULL,
+          profile_updated_at=NULL, avatar_url=NULL, display_profile_updated_at=NULL,
+          customer_type='GUEST', membership_tier_id=NULL,
+          role_version=role_version+1, profile_version=profile_version+1, membership_version=membership_version+1
+        WHERE u.id=? AND u.deleted_at IS NULL
+        """, id);
+    db.update("DELETE FROM auth_session WHERE user_id=?", id);
+    db.update("DELETE FROM shipping_address WHERE user_id=?", id);
+    db.update("DELETE FROM notification_permission WHERE user_id=?", id);
+    activities.audit(actor.id(), id, "ADMIN_USER_DELETE");
+  }
+
+  private record DeleteTarget(String role, OffsetDateTime deletedAt) {}
+
+  @Transactional
   public AdminUser changeRole(User actor, String bearer, String id, RoleInput input) {
     // The existing permanent account row serializes role writes and credential rotation.
     db.queryForObject("SELECT id FROM admin_account_configuration WHERE id=1 FOR UPDATE", Integer.class);
@@ -270,7 +312,7 @@ public class UserService {
     if (!Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM auth_session WHERE token_hash=? AND user_id=? AND expires_at>clock_timestamp())",
         Boolean.class, AuthService.hash(bearer.substring(7)), currentActor.id())))
       throw new ApiException(401, "UNAUTHENTICATED", "登录状态已变化，请重新登录");
-    var targets = db.query("SELECT * FROM app_user WHERE id=? FOR UPDATE", AuthService::mapUser, id);
+    var targets = db.query("SELECT * FROM app_user WHERE id=? AND deleted_at IS NULL FOR UPDATE", AuthService::mapUser, id);
     if (targets.isEmpty()) throw ApiException.notFound();
     User target = targets.getFirst();
     if (input.version() == null || input.version() != target.version())

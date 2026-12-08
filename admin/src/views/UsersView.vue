@@ -116,7 +116,13 @@ let alive = true,
   session = 0,
   epoch = 0,
   detailEpoch = 0;
-const interactionLocked = computed(() => roleBusy.value || !!pendingRole.value);
+const pendingDelete = ref<AdminUser | null>(null);
+const deleteBusy = ref(false);
+const deleteError = ref("");
+const deleteDescription = computed(() => pendingDelete.value
+  ? `删除「${pendingDelete.value.nickname || "未设置昵称"}」（编号 ${pendingDelete.value.id}）后，原账号不能再登录，用户可以重新注册。历史报名和订单保留在原账号下，不会转入新账号。此操作不可恢复。`
+  : "");
+const interactionLocked = computed(() => roleBusy.value || !!pendingRole.value || !!pendingDelete.value);
 const hasFilters = computed(() =>
   Boolean(
     query.value ||
@@ -191,7 +197,9 @@ function clear() {
   items.value = [];
   detail.value = null;
   detailId.value = "";
-  pendingRole.value = null;
+  pendingRole.value = pendingDelete.value = null;
+  deleteBusy.value = false;
+  deleteError.value = "";
   loading.value = detailLoading.value = roleBusy.value = false;
   roleBlocked.value = false;
   error.value = detailError.value = roleError.value = notice.value = "";
@@ -454,6 +462,41 @@ async function confirmRole() {
     if (active(pending.session, pending.actor)) roleBusy.value = false;
   }
 }
+function canDeleteUser(user: AdminUser) {
+  const actor = currentUser.value;
+  return actor?.role === "ADMIN" && (actor.accountSource === "WECHAT" || actor.accountSource === "PASSWORD")
+    && actor.id !== user.id && user.role === "USER";
+}
+function prepareDelete(user: AdminUser) {
+  if (interactionLocked.value || loading.value || !active(session, currentUser.value) || !canDeleteUser(user)) return;
+  deleteError.value = notice.value = "";
+  pendingDelete.value = user;
+}
+function cancelDelete() {
+  if (deleteBusy.value) return;
+  pendingDelete.value = null;
+  deleteError.value = "";
+}
+async function confirmDelete() {
+  const target = pendingDelete.value, actor = currentUser.value, generation = session;
+  if (!target || !active(generation, actor) || deleteBusy.value || deleteError.value || !canDeleteUser(target)) return;
+  deleteBusy.value = true;
+  try {
+    await request<void>(`/admin/users/${encodeURIComponent(target.id)}`, { method: "DELETE" });
+    if (!active(generation, actor)) return;
+    pendingDelete.value = null;
+    items.value = items.value.filter(user => user.id !== target.id);
+    notice.value = "用户已删除，可重新注册。";
+    void load(page.value);
+  } catch (reason) {
+    if (!active(generation, actor)) return;
+    if (reason instanceof ApiError && reason.status === 401 && accessFailed(reason)) return;
+    deleteError.value = reason instanceof ApiError && reason.status >= 400 && reason.status < 500
+      ? errorMessage(reason) : "删除结果尚未确认，请关闭后刷新列表核对；不会自动重试。";
+  } finally {
+    if (active(generation, actor)) deleteBusy.value = false;
+  }
+}
 function dateTime(value: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return "—";
   return new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
@@ -650,6 +693,8 @@ useForegroundRefresh(() => {
               </button>
               <button v-if="user.accountSource === 'WECHAT' && user.wechatVerified && user.profileVersion != null" class="text-button"
                 :disabled="interactionLocked || loading" @click="editingProfile = user">编辑资料</button>
+              <button v-if="canDeleteUser(user)" class="text-button danger-text"
+                :disabled="interactionLocked || loading" @click="prepareDelete(user)">删除用户</button>
             </td>
           </tr>
         </tbody>
@@ -921,6 +966,9 @@ useForegroundRefresh(() => {
     >
       <RosterView :scope="rosterScope" />
     </FormModal>
+    <ConfirmDialog v-if="pendingDelete" title="删除用户？" :description="deleteDescription"
+      confirm-label="确认删除" danger :busy="deleteBusy" :error="deleteError" :confirm-disabled="!!deleteError"
+      @cancel="cancelDelete" @confirm="confirmDelete" />
     <ConfirmDialog
       v-if="pendingRole"
       :title="

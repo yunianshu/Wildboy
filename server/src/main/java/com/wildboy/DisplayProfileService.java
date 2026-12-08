@@ -28,7 +28,7 @@ public class DisplayProfileService {
   public Models.User update(Models.User actor, DisplayProfileController.Input input) {
     if (actor == null) throw new ApiException(401, "UNAUTHENTICATED", "请先登录");
     // Serialize concurrent edits and reload authoritative provenance, never trust client account IDs.
-    var current = db.query("SELECT * FROM app_user WHERE id=? FOR UPDATE", AuthService::mapUser, actor.id())
+    var current = db.query("SELECT * FROM app_user WHERE id=? AND deleted_at IS NULL FOR UPDATE", AuthService::mapUser, actor.id())
         .stream().findFirst().orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED", "请重新登录"));
     if (current.accountSource() != UserModels.AccountSource.WECHAT || !current.wechatVerified())
       throw new ApiException(403, "WECHAT_PROFILE_ONLY", "请使用微信账号编辑头像昵称");

@@ -158,23 +158,22 @@ public class AuthService {
 
   User user(String external, String nickname, String role) {
     String id = UUID.randomUUID().toString();
-    db.update(
-        "INSERT INTO app_user(id,external_id,nickname,role) VALUES(?,?,?,?) ON"
-            + " CONFLICT(external_id) DO NOTHING",
-        id,
-        external,
-        nickname,
-        role);
-    return db.queryForObject("SELECT * FROM app_user WHERE external_id=?", AuthService::mapUser, external);
+    // Lock an existing identity through session issuance. A simultaneous retirement
+    // can delete all older sessions, or a later login gets a new active account.
+    return db.queryForObject("""
+        INSERT INTO app_user(id,external_id,nickname,role) VALUES(?,?,?,?)
+        ON CONFLICT(external_id) DO UPDATE SET external_id=EXCLUDED.external_id
+        RETURNING *
+        """, AuthService::mapUser, id, external, nickname, role);
   }
 
   Login login(User user) {
     // Never trust a caller-supplied snapshot: the session always carries the current
     // database role and the expiry that follows from it.
     User current =
-        db.query("SELECT * FROM app_user WHERE id=?", AuthService::mapUser, user.id()).stream()
+        db.query("SELECT * FROM app_user WHERE id=? AND deleted_at IS NULL", AuthService::mapUser, user.id()).stream()
             .findFirst()
-            .orElse(user);
+            .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED", "请重新登录"));
     byte[] bytes = new byte[32];
     new SecureRandom().nextBytes(bytes);
     String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -189,9 +188,19 @@ public class AuthService {
 
   public String wechatOpenid(String userId) {
     String external =
-        db.queryForObject("SELECT external_id FROM app_user WHERE id=?", String.class, userId);
+        db.queryForList("SELECT external_id FROM app_user WHERE id=? AND deleted_at IS NULL", String.class, userId)
+            .stream().findFirst().orElse(null);
     if (external == null || !external.startsWith("wechat:"))
       throw new ApiException(409, "WECHAT_IDENTITY_REQUIRED", "请使用真实微信账号登录后支付");
+    return external.substring("wechat:".length());
+  }
+
+  static final String ORDER_PAYER_SQL = "SELECT COALESCE(former_payment_identity,external_id) FROM app_user WHERE id=?";
+
+  public String orderWechatOpenid(String userId) {
+    String external = db.queryForObject(ORDER_PAYER_SQL, String.class, userId);
+    if (external == null || !external.startsWith("wechat:"))
+      throw ApiException.conflict("WECHAT_IDENTITY_REQUIRED", "订单缺少微信支付身份");
     return external.substring("wechat:".length());
   }
 
@@ -200,7 +209,7 @@ public class AuthService {
     return db
         .query(
             "SELECT u.* FROM app_user u JOIN auth_session s ON s.user_id=u.id"
-                + " WHERE s.token_hash=? AND s.expires_at>CURRENT_TIMESTAMP",
+                + " WHERE s.token_hash=? AND s.expires_at>CURRENT_TIMESTAMP AND u.deleted_at IS NULL",
             AuthService::mapUser,
             hash(token))
         .stream()
@@ -210,7 +219,7 @@ public class AuthService {
 
   public User byId(String id) {
     return db
-        .query("SELECT * FROM app_user WHERE id=?", AuthService::mapUser, id)
+        .query("SELECT * FROM app_user WHERE id=? AND deleted_at IS NULL", AuthService::mapUser, id)
         .stream()
         .findFirst()
         .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED", "请重新登录"));
