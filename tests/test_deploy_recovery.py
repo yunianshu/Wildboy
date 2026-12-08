@@ -90,7 +90,7 @@ class RollbackArtifactTest(unittest.TestCase):
     def test_v61_rollback_preserves_code_and_validates_v62_and_v63(self):
         with tempfile.TemporaryDirectory() as directory:
             old, new, result = (Path(directory) / name for name in ("old.jar", "new.jar", "rollback.jar"))
-            entries = (rollback.ACTIVITY_APPEND, rollback.LEADER_PRICING, rollback.APPEND_FINGERPRINT, rollback.PRODUCT_VARIANTS)
+            entries = (rollback.ACTIVITY_APPEND, rollback.LEADER_PRICING, rollback.APPEND_FINGERPRINT, rollback.PRODUCT_VARIANTS, rollback.PRODUCT_ARCHIVE)
             with ZipFile(old, "w") as jar:
                 jar.writestr(rollback.SESSION_RENEWAL, b"v61")
                 jar.writestr("BOOT-INF/classes/ActivityService.class", b"v61 API")

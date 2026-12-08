@@ -82,6 +82,8 @@ const auditLabels: Record<string, string> = {
   ACTIVITY_UNARCHIVE: "恢复活动",
   ACTIVITY_CATEGORY_DELETE: "删除活动分类",
   PRODUCT_DELETE: "删除商品",
+  PRODUCT_ARCHIVE: "移除商品",
+  PRODUCT_RESTORE: "恢复商品",
   PRODUCT_CATEGORY_DELETE: "删除商品分类",
   ARTICLE_DELETE: "删除文章",
   MEMBERSHIP_TIER_DELETE: "删除会员等级",

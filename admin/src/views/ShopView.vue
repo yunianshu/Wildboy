@@ -70,6 +70,8 @@ let generation = 0;
 const route = inject(routeLocationKey, null);
 const productQuery = ref("");
 const productStatus = ref("");
+const archivedView = computed(() => productStatus.value === "ARCHIVED");
+const restoringProduct = ref("");
 const notice = ref("");
 const createdProductId = ref("");
 const createUncertain = ref(false);
@@ -97,7 +99,7 @@ const filteredProducts = computed(() =>
   products.value.filter(
     (p) =>
       (!appliedCategory.value || p.categoryId === appliedCategory.value) &&
-      (!productStatus.value || p.status === productStatus.value) &&
+      (archivedView.value || !productStatus.value || p.status === productStatus.value) &&
       (!route?.query.productId || p.id === route.query.productId) &&
       p.name
         .toLocaleLowerCase()
@@ -134,6 +136,7 @@ function clear() {
   createdProductId.value = "";
   createUncertain.value = false;
   formError.value = "";
+  restoringProduct.value = "";
 }
 watch(currentUser, clear, { flush: "sync" });
 
@@ -145,7 +148,7 @@ async function load() {
   busy.value = true;
   error.value = "";
   try {
-    const productData = await request<Product[]>("/admin/shop/products");
+    const productData = await request<Product[]>(archivedView.value ? "/admin/shop/products?archived=true" : "/admin/shop/products");
     if (n !== generation) return;
     products.value = Array.isArray(productData) ? productData : [];
   } catch (e) {
@@ -166,6 +169,38 @@ async function loadCategories() {
     categories.value = [];
     categoriesError.value = errorMessage(e);
   }
+}
+watch(archivedView, () => {
+  products.value = [];
+  notice.value = "";
+  if (currentUser.value) { void load(); void loadCategories(); }
+});
+
+async function restoreListing(product: Product) {
+  if (!archivedView.value || busy.value || restoringProduct.value) return;
+  const n = generation;
+  const token = product.id;
+  restoringProduct.value = token;
+  try {
+    const proceed = await askConfirm({
+      title: "恢复商品？",
+      description: `「${product.name}」会恢复到商品列表，保持下架，需手动重新上架。`,
+      confirmLabel: "确认恢复",
+    });
+    if (!proceed || n !== generation || !archivedView.value) return;
+    await request(`/admin/shop/products/${encodeURIComponent(product.id)}/restore?version=${product.version}`, { method:"POST" });
+    if (n !== generation) return;
+    notice.value = "商品已恢复到下架列表";
+    void load(); void loadCategories();
+  } catch (e) {
+    if (n === generation) error.value = errorMessage(e);
+  } finally {
+    if (restoringProduct.value === token) restoringProduct.value = "";
+  }
+}
+function listingRemoved() {
+  notice.value = "商品已删除，历史订单保留";
+  void load(); void loadCategories();
 }
 function clearProductFilters() {
   appliedCategory.value = productStatus.value = productQuery.value = "";
@@ -317,7 +352,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
 watch(
   [products, () => route?.query.edit],
   ([items, id]) => {
-    if (formOpen.value || typeof id !== "string" || !id) return;
+    if (archivedView.value || formOpen.value || typeof id !== "string" || !id) return;
     const product = items.find((item) => item.id === id);
     if (product) edit(product);
   },
@@ -483,6 +518,7 @@ useForegroundRefresh(() => {
           <option value="">全部销售状态</option>
           <option value="ON_SALE">上架</option>
           <option value="OFF_SHELF">下架</option>
+          <option value="ARCHIVED">已删除</option>
         </select>
         <RouterLink v-if="route?.query.productId" class="text-button" to="/shop"
           >查看全部商品</RouterLink
@@ -600,10 +636,13 @@ useForegroundRefresh(() => {
                     >
                   </td>
                   <td role="cell" data-label="销售状态">
-                    {{ product.status === "ON_SALE" ? "上架" : "下架" }}
+                    {{ archivedView ? "已删除" : (product.status === "ON_SALE" ? "上架" : "下架") }}
                   </td>
                   <td role="cell" data-cell="actions">
                     <div class="product-actions">
+                      <button v-if="archivedView" type="button" class="text-button" :disabled="busy || !!restoringProduct"
+                        :aria-label="`恢复商品「${product.name}」`" @click="restoreListing(product)">恢复</button>
+                      <template v-else>
                       <RouterLink
                         class="button text-button"
                         :to="{
@@ -622,9 +661,11 @@ useForegroundRefresh(() => {
                       >
                         预览
                       </button>
-                      <DeleteRecordButton v-if="product.status === 'OFF_SHELF'" kind="商品" :name="product.name"
-                        :path="'/admin/shop/products/' + encodeURIComponent(product.id)" :version="product.version"
-                        :disabled="busy" @deleted="load(); loadCategories()" @refresh="load()" />
+                      <DeleteRecordButton kind="商品" :name="product.name"
+                        :description="`「${product.name}」将从商城、首页精选和默认商品列表移除。历史订单不受影响，可在「已删除」中恢复。`"
+                        :path="'/admin/shop/products/' + encodeURIComponent(product.id) + '/listing'" :version="product.version"
+                        :disabled="busy" @deleted="listingRemoved" @refresh="load()" />
+                      </template>
                     </div>
                   </td>
                 </tr>

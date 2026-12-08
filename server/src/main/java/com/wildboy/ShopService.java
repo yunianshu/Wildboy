@@ -159,12 +159,16 @@ public class ShopService {
   }
 
   public List<Product> products(boolean admin, String categoryId) {
+    return products(admin, categoryId, false);
+  }
+
+  public List<Product> products(boolean admin, String categoryId, boolean archived) {
     List<Object> args = new ArrayList<>();
-    var where = new StringBuilder();
-    if (!admin) where.append(" WHERE p.status='ON_SALE'");
+    var where = new StringBuilder(admin && archived ? " WHERE p.archived_at IS NOT NULL" : " WHERE p.archived_at IS NULL");
+    if (!admin) where.append(" AND p.status='ON_SALE'");
     if (categoryId != null) {
       categories.requireExists(categoryId);
-      where.append(where.length() == 0 ? " WHERE" : " AND").append(" p.category_id=?");
+      where.append(" AND p.category_id=?");
       args.add(categoryId);
     }
     return db.query(
@@ -174,7 +178,7 @@ public class ShopService {
   public Product product(String id, boolean admin) {
     var result =
         db.query(
-            PRODUCT_SELECT + " WHERE p.id=?" + (admin ? "" : " AND p.status='ON_SALE'"),
+            PRODUCT_SELECT + " WHERE p.id=? AND p.archived_at IS NULL" + (admin ? "" : " AND p.status='ON_SALE'"),
             productMapper,
             id);
     if (result.isEmpty()) throw ApiException.notFound();
@@ -361,7 +365,7 @@ public class ShopService {
   public Product editProduct(String id, ProductInput input, String actor) {
     validateProduct(input);
     var current =
-        db.query(PRODUCT_SELECT + " WHERE p.id=? FOR UPDATE OF p", productMapper, id).stream()
+        db.query(PRODUCT_SELECT + " WHERE p.id=? AND p.archived_at IS NULL FOR UPDATE OF p", productMapper, id).stream()
             .findFirst()
             .orElseThrow(ApiException::notFound);
     if (input.version() == null || input.version() != current.version())

@@ -196,6 +196,65 @@ class BackendIntegrationTest {
     assertThat(shop.order(order.id(), null, true).items()).hasSize(1);
   }
 
+
+  @Test
+  void removingAnOnSaleProductPreservesOrdersAndSupportsRestoringOffShelf() throws Exception {
+    String admin = bearer(auth.user("fixture:listing-admin", "Admin", "ADMIN"));
+    var buyer = user();
+    var product = product(500, 6);
+    var keeper = product(400, 8);
+    var order = shop.createOrder(buyer.id(), orderInput(product.id(), 2));
+    long version = shop.product(product.id(), true).version();
+    String base = "/api/v1/admin/shop/products/" + product.id();
+    db.update("""
+        UPDATE home_page_settings SET config_json=jsonb_set(config_json::jsonb,'{shop,featuredProductIds}',
+          jsonb_build_array(?::text,?::text))::text WHERE id=1
+        """, product.id(),keeper.id());
+    try {
+      long homeVersion = db.queryForObject("SELECT version FROM home_page_settings WHERE id=1", Long.class);
+      db.update("INSERT INTO rich_content(entity_type,entity_id) VALUES ('product',?)", product.id());
+      mvc.perform(delete(base+"/listing").param("version",Long.toString(version)).header("Authorization",bearer(buyer)))
+          .andExpect(status().isForbidden());
+      mvc.perform(delete(base+"/listing").param("version",Long.toString(version-1)).header("Authorization",admin))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
+      mvc.perform(delete(base+"/listing").param("version",Long.toString(version)).header("Authorization",admin))
+          .andExpect(status().isNoContent());
+
+      mvc.perform(get("/api/v1/shop/products/"+product.id())).andExpect(status().isNotFound());
+      mvc.perform(get("/api/v1/shop/products/"+product.id()+"/content")).andExpect(status().isNotFound());
+      mvc.perform(get(base).header("Authorization",admin)).andExpect(status().isNotFound());
+      mvc.perform(get("/api/v1/admin/shop/products").header("Authorization",admin))
+          .andExpect(jsonPath("$[?(@.id == '"+product.id()+"')]").isEmpty());
+      mvc.perform(get("/api/v1/admin/shop/products").param("archived","true").header("Authorization",admin))
+          .andExpect(jsonPath("$[0].id").value(product.id())).andExpect(jsonPath("$[0].status").value("OFF_SHELF"));
+      mvc.perform(get("/api/v1/home/layout")).andExpect(jsonPath("$.layout.version").value(homeVersion+1))
+          .andExpect(jsonPath("$.layout.shop.featuredProductIds[0]").value(keeper.id()))
+          .andExpect(jsonPath("$.featuredEquipment[?(@.id == '"+product.id()+"')]").isEmpty());
+
+      assertThatThrownBy(() -> shop.createOrder(buyer.id(),orderInput(product.id(),1)))
+          .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code).isEqualTo("PRODUCT_OFF_SHELF"));
+      assertThat(shop.order(order.id(), buyer.id(), false).items()).hasSize(1);
+      assertThat(shop.order(order.id(), buyer.id(), false).totalCents()).isEqualTo(1000);
+      mvc.perform(post("/api/v1/admin/orders/"+order.id()+"/cancel").header("Authorization",admin)
+          .contentType("application/json").content("{\"version\":"+order.version()+"}"))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+      long archivedVersion = db.queryForObject("SELECT version FROM product WHERE id=?",Long.class,product.id());
+      mvc.perform(post(base+"/restore").param("version",Long.toString(archivedVersion-1)).header("Authorization",admin))
+          .andExpect(status().isConflict());
+      mvc.perform(post(base+"/restore").param("version",Long.toString(archivedVersion)).header("Authorization",admin))
+          .andExpect(status().isNoContent());
+      mvc.perform(get(base).header("Authorization",admin))
+          .andExpect(jsonPath("$.status").value("OFF_SHELF")).andExpect(jsonPath("$.stock").value(6));
+      mvc.perform(get("/api/v1/shop/products/"+product.id())).andExpect(status().isNotFound());
+      assertThat(db.queryForObject("SELECT COUNT(*) FROM rich_content WHERE entity_type='product' AND entity_id=?",Integer.class,product.id())).isEqualTo(1);
+    } finally {
+      db.update("""
+          UPDATE home_page_settings SET config_json=jsonb_set(config_json::jsonb,'{shop,featuredProductIds}','[]')::text WHERE id=1
+          """);
+      db.update("DELETE FROM rich_content WHERE entity_type='product' AND entity_id=?",product.id());
+    }
+  }
+
   @Test
   void draftAndRegistrationMaintenancePreservePublishedHistoryAndIdentity() throws Exception {
     String admin = bearer(auth.user("fixture:roster-admin", "Admin", "ADMIN"));

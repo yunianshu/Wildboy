@@ -524,7 +524,7 @@ public class HomeLayoutService {
       for (String raw : in.featuredProductIds()) {
         String id = clean(raw);
         if (id.isEmpty() || !seen.add(id)) continue;
-        Long exists = db.queryForObject("SELECT count(*) FROM product WHERE id=?", Long.class, id);
+        Long exists = db.queryForObject("SELECT count(*) FROM product WHERE id=? AND archived_at IS NULL", Long.class, id);
         if (exists == null || exists == 0L) bad("精选商品列表中存在无效商品");
         ids.add(id);
       }

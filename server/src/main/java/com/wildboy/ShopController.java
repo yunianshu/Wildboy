@@ -78,8 +78,9 @@ public class ShopController {
   }
 
   @GetMapping("/admin/shop/products")
-  java.util.List<Product> adminProducts(@RequestParam(required = false) String categoryId) {
-    return shop.products(true, categoryId);
+  java.util.List<Product> adminProducts(@RequestParam(required = false) String categoryId,
+      @RequestParam(defaultValue = "false") boolean archived) {
+    return shop.products(true, categoryId, archived);
   }
 
   @GetMapping("/admin/shop/products/{id}")

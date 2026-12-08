@@ -71,7 +71,7 @@ public class CatalogDeletionService {
 
   public void product(String id, long version, String actor) {
     checkHomeLinks(id, "$.shop.featuredProductIds[*]");
-    lockVersion("SELECT version FROM product WHERE id=? FOR UPDATE", id, version);
+    lockVersion("SELECT version FROM product WHERE id=? AND archived_at IS NULL FOR UPDATE", id, version);
     if (exists("SELECT EXISTS (SELECT 1 FROM product WHERE id=? AND status='ON_SALE')", id)) {
       throw inUse("请先下架商品，再删除。");
     }
@@ -81,6 +81,34 @@ public class CatalogDeletionService {
     db.update("DELETE FROM rich_content WHERE entity_type='product' AND entity_id=?", id);
     db.update("DELETE FROM product WHERE id=?", id);
     activities.audit(actor, id, "PRODUCT_DELETE");
+  }
+
+  public void removeProductListing(String id, long version, String actor) {
+    // Same home-row lock as layout saves: no stale featured slot can be written
+    // over a removal. Product lock is also used by checkout and inventory edits.
+    db.queryForList("SELECT id FROM home_page_settings WHERE id=1 FOR UPDATE");
+    lockVersion("SELECT version FROM product WHERE id=? AND archived_at IS NULL FOR UPDATE", id, version);
+    db.update("""
+        UPDATE product SET status='OFF_SHELF', archived_at=CURRENT_TIMESTAMP,
+          version=version+1, updated_at=CURRENT_TIMESTAMP WHERE id=?
+        """, id);
+    db.update("""
+        UPDATE home_page_settings
+          SET config_json=jsonb_set(config_json::jsonb, '{shop,featuredProductIds}',
+                  (config_json::jsonb #> '{shop,featuredProductIds}') - ?::text)::text,
+              version=version+1, updated_at=CURRENT_TIMESTAMP
+        WHERE id=1 AND jsonb_typeof(config_json::jsonb #> '{shop,featuredProductIds}')='array'
+          AND jsonb_exists(config_json::jsonb #> '{shop,featuredProductIds}', ?::text)
+        """, id, id);
+    activities.audit(actor, id, "PRODUCT_ARCHIVE");
+  }
+
+  public void restoreProductListing(String id, long version, String actor) {
+    lockVersion("SELECT version FROM product WHERE id=? AND archived_at IS NOT NULL FOR UPDATE", id, version);
+    db.update("""
+        UPDATE product SET archived_at=NULL,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?
+        """, id);
+    activities.audit(actor, id, "PRODUCT_RESTORE");
   }
 
   public void productCategory(String id, long version, String actor) {

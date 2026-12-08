@@ -190,7 +190,8 @@ public class ContentService {
 
   private void lockEntity(String type, String id) {
     String table=type.equals("activity")?"activity":"product";
-    if(db.queryForList("SELECT id FROM "+table+" WHERE id=? FOR UPDATE",String.class,id).isEmpty()) throw ApiException.notFound();
+    String activeProduct=table.equals("product")?" AND archived_at IS NULL":"";
+    if(db.queryForList("SELECT id FROM "+table+" WHERE id=?"+activeProduct+" FOR UPDATE",String.class,id).isEmpty()) throw ApiException.notFound();
   }
 
   private static void checkVersion(Long expected, long actual) {

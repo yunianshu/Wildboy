@@ -39,6 +39,16 @@ public class CatalogDeletionController {
     catalog.product(id, version, actor.id());
   }
 
+  @DeleteMapping("/shop/products/{id}/listing")
+  void removeListing(@PathVariable String id, @RequestParam long version, @AuthenticationPrincipal Models.User actor) {
+    catalog.removeProductListing(id, version, actor.id());
+  }
+
+  @PostMapping("/shop/products/{id}/restore")
+  void restoreListing(@PathVariable String id, @RequestParam long version, @AuthenticationPrincipal Models.User actor) {
+    catalog.restoreProductListing(id, version, actor.id());
+  }
+
   @DeleteMapping("/shop/categories/{id}")
   void productCategory(@PathVariable String id, @RequestParam long version, @AuthenticationPrincipal Models.User actor) {
     catalog.productCategory(id, version, actor.id());
