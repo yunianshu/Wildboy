@@ -1009,6 +1009,7 @@ test("WeChat native checkout renders different inputs for pickup and courier", {
   assert.equal(pickup.filter(x=>x.tag === "wx-input").length,2);
   const modes = pickup.filter(x=>x.attr?.bindtap === "selectFulfillment");
   assert.deepEqual(modes.map(x=>x.attr["data-mode"]), ["COURIER","PICKUP"]);
+  assert.deepEqual(modes.map(x=>(x.children || []).join("").trim()), ["快递配送","活动自提"]);
   assert.equal(Boolean(modes[0].attr.ariaPressed),false);
   assert.equal(Boolean(modes[1].attr.ariaPressed),true);
   assert.deepEqual(pickup.filter(x=>x.tag === "wx-input").map(x=>x.attr.ariaLabel),["取货人姓名","联系手机号"]);
