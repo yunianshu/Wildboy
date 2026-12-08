@@ -7,6 +7,7 @@ import AppIcon from "./AppIcon.vue";
 import MiniprogramPhoneShell from "./MiniprogramPhoneShell.vue";
 
 export interface ProductPreviewData {
+  variants?: {name:string;priceCents:number}[];
   id?: string;
   name: string;
   description: string;
@@ -74,7 +75,8 @@ function money(cents: number): string {
   return `¥${(safe / 100).toFixed(2)}`;
 }
 
-const priceText = computed(() => money(props.product.priceCents));
+const priceText = computed(() => money(props.product.priceCents) +
+  (props.product.variants?.some(row => row.priceCents !== props.product.priceCents) ? " 起" : ""));
 const originalPriceText = computed(() => {
   const orig = props.product.originalPriceCents;
   if (orig == null || orig <= props.product.priceCents) return "";

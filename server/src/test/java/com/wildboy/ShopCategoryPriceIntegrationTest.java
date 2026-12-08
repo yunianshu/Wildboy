@@ -327,6 +327,61 @@ class ShopCategoryPriceIntegrationTest {
     assertThat(shop.product(p.id(), true).stock()).isEqualTo(10);
   }
 
+  @Test void pricedStylesAreQuotedAndOrderedIndependentlyWithFrozenReceipts() throws Exception {
+    String adminPath="/api/v1/admin/shop/products";
+    var body=productBody(1000,null,null,null,"ON_SALE");
+    body.put("name","测试雨衣");
+    body.put("variants",List.of(Map.of("name"," 儿童款 ","priceCents",500),Map.of("name","成人款","priceCents",1000)));
+    var created=mvc.perform(post(adminPath).header("Authorization",adminToken)
+        .contentType("application/json").content(json.writeValueAsBytes(body))).andExpect(status().isCreated())
+        .andExpect(jsonPath("$.priceCents").value(500)).andExpect(jsonPath("$.variants[0].name").value("儿童款")).andReturn();
+    var p=json.readValue(created.getResponse().getContentAsByteArray(),ShopModels.Product.class);
+    String quote="/api/v1/shop/products/"+p.id()+"/quote";
+    mvc.perform(get(quote).header("Authorization",ownerToken)).andExpect(status().isConflict());
+    mvc.perform(get(quote).param("variant","儿童款").param("quantity","2").header("Authorization",ownerToken))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.variant").value("儿童款")).andExpect(jsonPath("$.totalCents").value(1000));
+    mvc.perform(get(quote).param("variant","成人款").param("quantity","2").header("Authorization",ownerToken))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(2000));
+    var payload=new LinkedHashMap<String,Object>();
+    var child=Map.of("productId",p.id(),"quantity",2,"variant","儿童款");
+    var adult=Map.of("productId",p.id(),"quantity",1,"variant","成人款");
+    payload.put("items",List.of(child,adult)); payload.put("requestId","priced-styles-qa");
+    payload.putAll(Map.of("recipientName","合成用户","phone","13800000000","address","Synthetic street",
+        "privacyVersion",1,"termsVersion",1));
+    submitStyleOrder(payload).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PRICE_CONFIRMATION_REQUIRED"));
+    payload.put("expectedTotalCents",1500);
+    submitStyleOrder(payload).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PRICE_CHANGED"));
+    assertThat(shop.product(p.id(),true).stock()).isEqualTo(10);
+    payload.put("expectedTotalCents",2000);
+    var confirmed=submitStyleOrder(payload).andExpect(status().isCreated()).andExpect(jsonPath("$.totalCents").value(2000)).andReturn();
+    var order=json.readValue(confirmed.getResponse().getContentAsByteArray(),ShopModels.Order.class);
+    assertThat(order.items()).extracting(ShopModels.OrderItem::variant,ShopModels.OrderItem::priceCents,ShopModels.OrderItem::quantity)
+        .containsExactlyInAnyOrder(tuple("儿童款",500,2),tuple("成人款",1000,1));
+    // Simulate an old API binary rolling back without variant columns in its INSERT.
+    assertThatThrownBy(() -> db.update("""
+        INSERT INTO shop_order_item(id,order_id,product_id,product_name,image_url,price_cents,quantity,original_price_cents)
+        VALUES('unsafe-old-variant',?,?,'测试雨衣','/assets/equipment.jpg',500,1,500)
+        """,order.id(),p.id())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    var changed=shop.product(p.id(),true);
+    var update=productBody(500,null,null,changed.version(),"ON_SALE");update.put("stock",7);
+    update.put("variants",List.of(Map.of("name","儿童款","priceCents",500),Map.of("name","成人款","priceCents",1200)));
+    edit(changed,update).andExpect(status().isOk());
+    assertThat(shop.quote(p.id(),1,owner.id(),"成人款").totalCents()).isEqualTo(1200);
+    payload.put("items",List.of(adult,child));
+    submitStyleOrder(payload).andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(order.id()))
+        .andExpect(jsonPath("$.totalCents").value(2000));
+    payload.put("items",List.of(child,child));
+    submitStyleOrder(payload).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_CONFLICT"));
+    assertThat(shop.product(p.id(),true).stock()).isEqualTo(7);
+    shop.cancelOrder(order.id(),owner.id());
+    assertThat(shop.product(p.id(),true).stock()).isEqualTo(10);
+  }
+
+  private ResultActions submitStyleOrder(Map<String,Object> payload) throws Exception {
+    return mvc.perform(post("/api/v1/orders").header("Authorization",ownerToken)
+        .contentType("application/json").content(json.writeValueAsBytes(payload)));
+  }
+
   private ShopModels.OrderInput variantOrder(List<ShopModels.OrderItemInput> items) {
     return new ShopModels.OrderInput(items, "QA buyer", "13800000000", "Synthetic street", 1L, 1L, "variant-test-request");
   }

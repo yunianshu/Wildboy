@@ -84,7 +84,7 @@ public class ShopService {
               r.getLong("version"),
               r.getObject("created_at", OffsetDateTime.class),
               r.getObject("updated_at", OffsetDateTime.class),
-              readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"), readColorImages(r));
+              readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"), readColorImages(r), readVariants(r));
 
   private static final String ORDER_SELECT = """
       SELECT shop_order.*,
@@ -183,16 +183,57 @@ public class ShopService {
 
   @Transactional
   public Quote quote(String productId, int quantity, String userId) {
+    return quote(productId, quantity, userId, null);
+  }
+
+  @Transactional
+  public Quote quote(String productId, int quantity, String userId, String variant) {
     if (quantity < 1 || quantity > 99) throw new ApiException(400, "INVALID_ORDER_ITEM", "商品数量无效");
     memberships.price(userId, MembershipModels.Scope.SHOP, 0);
     Product product = db.query(PRODUCT_SELECT + " WHERE p.id=? AND p.status='ON_SALE' FOR SHARE OF p", productMapper, productId)
         .stream().findFirst().orElseThrow(ApiException::notFound);
     if (quantity > product.stock()) throw ApiException.conflict("INSUFFICIENT_STOCK", "商品库存不足");
-    var pricing = memberships.price(userId, MembershipModels.Scope.SHOP, product.priceCents());
-    long original = (long) product.priceCents() * quantity;
+    String selected = choice(variant);
+    int unitCents = variantPrice(product, selected);
+    var pricing = memberships.price(userId, MembershipModels.Scope.SHOP, unitCents);
+    long original = (long) unitCents * quantity;
     long total = (long) pricing.priceCents() * quantity;
     if (original > 100000000 || total > 100000000) throw new ApiException(400, "INVALID_ORDER_TOTAL", "订单金额超出范围");
-    return new Quote(productId, quantity, (int) original, (int) total, pricing, publicPickupSettings());
+    return new Quote(productId, quantity, (int) original, (int) total, pricing, publicPickupSettings(), selected.isEmpty() ? null : selected);
+  }
+
+  private static List<ProductVariant> readVariants(ResultSet row) throws SQLException {
+    try {
+      return PRODUCT_JSON.readValue(row.getString("variants"), new TypeReference<List<ProductVariant>>() {});
+    } catch (JsonProcessingException e) { throw new SQLException("Invalid product variants", e); }
+  }
+
+  private static List<ProductVariant> configuredVariants(ProductInput input, Product current) {
+    if (input.variants() == null) return current == null ? List.of() : current.variants();
+    if (input.variants().size() > 20)
+      throw new ApiException(400, "INVALID_PRODUCT_VARIANTS", "最多设置 20 种商品款式");
+    var used = new HashSet<String>();
+    var result = new ArrayList<ProductVariant>();
+    for (var row : input.variants()) {
+      String name = row == null ? "" : choice(row.name());
+      if (name.isEmpty() || name.length() > 40 || name.codePoints().anyMatch(Character::isISOControl)
+          || row.priceCents() == null || row.priceCents() < 1 || row.priceCents() > 100000000
+          || !used.add(name.toLowerCase(Locale.ROOT)))
+        throw new ApiException(400, "INVALID_PRODUCT_VARIANTS", "请填写不重复的款式名称和有效价格");
+      result.add(new ProductVariant(name,row.priceCents()));
+    }
+    return List.copyOf(result);
+  }
+
+  private static String variantsJson(List<ProductVariant> rows) {
+    try { return PRODUCT_JSON.writeValueAsString(rows); }
+    catch (JsonProcessingException e) { throw new IllegalStateException("Cannot store product variants",e); }
+  }
+
+  private static int variantPrice(Product product, String selected) {
+    if (product.variants().isEmpty() && selected.isEmpty()) return product.priceCents();
+    for (var row : product.variants()) if (row.name().equals(selected)) return row.priceCents();
+    throw ApiException.conflict("INVALID_PRODUCT_SELECTION", "商品款式未选或已变更，请返回详情重新选择");
   }
 
   private void validateProduct(ProductInput input) {
@@ -294,21 +335,24 @@ public class ShopService {
     String id = UUID.randomUUID().toString();
     var colors = options(input.colors(), List.of(), 20, 32);
     var gallery = checkedGallery(input, null);
-    int originalPrice =
-        input.originalPriceCents() == null ? input.priceCents() : input.originalPriceCents();
+    var variants = configuredVariants(input, null);
+    int displayPrice = variants.stream().mapToInt(ProductVariant::priceCents).min().orElse(input.priceCents());
+    int originalPrice = !variants.isEmpty() || input.originalPriceCents() == null
+        ? displayPrice : input.originalPriceCents();
     db.update(
-        "INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status,sizes,colors,gallery_urls,color_images)"
-            + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb))",
+        "INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status,sizes,colors,gallery_urls,color_images,variants)"
+            + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb),CAST(? AS jsonb))",
         id,
         input.name().strip(),
         input.description(),
         input.imageUrl(),
         categoryId(input, null),
-        input.priceCents(),
+        displayPrice,
         originalPrice,
         input.stock(),
         input.status().name(),
-        asArray(sizes(input, List.of())), asArray(colors), asArray(gallery), colorImages(input, null, colors, gallery));
+        asArray(sizes(input, List.of())), asArray(colors), asArray(gallery), colorImages(input, null, colors, gallery),
+        variantsJson(variants));
     activities.audit(actor, id, "PRODUCT_CREATE");
     return product(id, true);
   }
@@ -326,22 +370,22 @@ public class ShopService {
     var gallery = checkedGallery(input, current);
     // Omitted strikethrough price keeps the stored one, except it may never sit below the
     // selling price: raising the price floors the strikethrough to the new price instead.
-    int originalPrice =
-        input.originalPriceCents() == null
-            ? Math.max(current.originalPriceCents(), input.priceCents())
-            : input.originalPriceCents();
+    var variants = configuredVariants(input, current);
+    int displayPrice = variants.stream().mapToInt(ProductVariant::priceCents).min().orElse(input.priceCents());
+    int originalPrice = !variants.isEmpty() ? displayPrice :
+        input.originalPriceCents() == null ? Math.max(current.originalPriceCents(), displayPrice) : input.originalPriceCents();
     db.update(
-        "UPDATE product SET name=?,description=?,image_url=?,category_id=?,price_cents=?,original_price_cents=?,stock=?,status=?,sizes=?,colors=?,gallery_urls=?,color_images=CAST(? AS jsonb),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE product SET name=?,description=?,image_url=?,category_id=?,price_cents=?,original_price_cents=?,stock=?,status=?,sizes=?,colors=?,gallery_urls=?,color_images=CAST(? AS jsonb),variants=CAST(? AS jsonb),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
         input.name().strip(),
         input.description(),
         input.imageUrl(),
         categoryId(input, current),
-        input.priceCents(),
+        displayPrice,
         originalPrice,
         input.stock(),
         input.status().name(),
         asArray(sizes(input, current.sizes())), asArray(colors), asArray(gallery), colorImages(input, current, colors, gallery),
-        id);
+        variantsJson(variants), id);
     activities.audit(actor, id, "PRODUCT_EDIT");
     return product(id, true);
   }
@@ -359,7 +403,7 @@ public class ShopService {
                     r.getInt("price_cents"),
                     r.getInt("quantity"),
                     r.getInt("original_price_cents"),
-                    r.getString("membership_tier_name"), r.getString("product_size"), r.getString("product_color")),
+                    r.getString("membership_tier_name"), r.getString("product_size"), r.getString("product_color"), r.getString("product_variant")),
             order.id());
     return new Order(
         order.id(),
@@ -486,14 +530,14 @@ public class ShopService {
       throw new ApiException(400, "INVALID_ADDRESS", "请填写完整收货地址");
     var quantities = new LinkedHashMap<String, Integer>();
     var lines = new TreeMap<Selection, Integer>(Comparator.comparing(Selection::productId)
-        .thenComparing(Selection::size).thenComparing(Selection::color));
+        .thenComparing(Selection::size).thenComparing(Selection::color).thenComparing(Selection::variant));
     for (OrderItemInput item : input.items()) {
       if (item == null || item.productId() == null || item.quantity() < 1 || item.quantity() > 99)
         throw new ApiException(400, "INVALID_ORDER_ITEM", "商品数量无效");
       int quantity = quantities.getOrDefault(item.productId(), 0) + item.quantity();
       if (quantity > 99) throw new ApiException(400, "INVALID_ORDER_ITEM", "单种商品最多购买 99 件");
       quantities.put(item.productId(), quantity);
-      lines.merge(new Selection(item.productId(), choice(item.size()), choice(item.color())), item.quantity(), Integer::sum);
+      lines.merge(new Selection(item.productId(), choice(item.size()), choice(item.color()), choice(item.variant())), item.quantity(), Integer::sum);
     }
     // A per-owner lock serializes retries and the pending-order limit, including concurrent requests.
     if (db.queryForList("SELECT id FROM app_user WHERE id=? AND deleted_at IS NULL FOR NO KEY UPDATE",
@@ -540,13 +584,17 @@ public class ShopService {
       validateSelection(product.colors(), selection.color(), "颜色");
     }
     long total = 0, originalTotal = 0;
-    var prices = new HashMap<String, MembershipModels.Pricing>();
-    for (String productId : productIds) {
-      var pricing = memberships.price(userId, MembershipModels.Scope.SHOP, products.get(productId).priceCents());
-      prices.put(productId, pricing);
-      total += (long) pricing.priceCents() * quantities.get(productId);
-      originalTotal += (long) pricing.originalPriceCents() * quantities.get(productId);
+    var prices = new HashMap<Selection, MembershipModels.Pricing>();
+    for (var row : lines.entrySet()) {
+      var selection = row.getKey();
+      int base = variantPrice(products.get(selection.productId()), selection.variant());
+      var pricing = memberships.price(userId, MembershipModels.Scope.SHOP, base);
+      prices.put(selection, pricing);
+      total += (long) pricing.priceCents() * row.getValue();
+      originalTotal += (long) pricing.originalPriceCents() * row.getValue();
     }
+    if (input.expectedTotalCents() == null && lines.keySet().stream().anyMatch(row -> !row.variant().isEmpty()))
+      throw ApiException.conflict("PRICE_CONFIRMATION_REQUIRED", "请获取款式最新报价并确认后下单");
     if (input.expectedTotalCents() != null && input.expectedTotalCents() != total)
       throw ApiException.conflict("PRICE_CHANGED", "会员价或商品价格已变化，请刷新报价后重新确认");
     if (total > 100000000 || originalTotal > 100000000) throw new ApiException(400, "INVALID_ORDER_TOTAL", "订单金额超出范围");
@@ -570,22 +618,24 @@ public class ShopService {
       String productId = selection.productId();
       Product product = products.get(productId);
       int quantity = line.getValue();
+      var price = prices.get(selection);
       db.update(
-          "INSERT INTO shop_order_item(id,order_id,product_id,product_name,image_url,price_cents,quantity,original_price_cents,membership_tier_id,membership_tier_name,membership_tier_version,pricing_mode,pricing_value,product_size,product_color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO shop_order_item(id,order_id,product_id,product_name,image_url,price_cents,quantity,original_price_cents,membership_tier_id,membership_tier_name,membership_tier_version,pricing_mode,pricing_value,product_size,product_color,product_variant) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           UUID.randomUUID().toString(),
           id,
           productId,
           product.name(),
           product.imageUrl(),
-          prices.get(productId).priceCents(),
+          price.priceCents(),
           quantity,
-          product.priceCents(),
-          prices.get(productId).tierId(),
-          prices.get(productId).tierName(),
-          prices.get(productId).tierVersion(),
-          prices.get(productId).pricingMode(),
-          prices.get(productId).pricingValue(),
-          selection.size().isEmpty() ? null : selection.size(), selection.color().isEmpty() ? null : selection.color());
+          price.originalPriceCents(),
+          price.tierId(),
+          price.tierName(),
+          price.tierVersion(),
+          price.pricingMode(),
+          price.pricingValue(),
+          selection.size().isEmpty() ? null : selection.size(), selection.color().isEmpty() ? null : selection.color(),
+          selection.variant().isEmpty() ? null : selection.variant());
     }
     for (String productId : productIds) {
       int quantity = quantities.get(productId);
@@ -596,7 +646,7 @@ public class ShopService {
     return order(id, userId, false);
   }
 
-  private record Selection(String productId, String size, String color) {}
+  private record Selection(String productId, String size, String color, String variant) {}
   private static String choice(String value) { return value == null ? "" : value.strip(); }
   private static void validateSelection(List<String> options, String selected, String label) {
     if (options.isEmpty() ? !selected.isEmpty() : !options.contains(selected))
@@ -613,7 +663,11 @@ public class ShopService {
       if (input.fulfillment() == Fulfillment.PICKUP)
         fields.addAll(List.of("fulfillment-pickup-v1", choice(input.pickupInstructions())));
       // Preserve fingerprints of orders created by older clients without options.
-      if (lines.keySet().stream().anyMatch(line -> !line.size().isEmpty() || !line.color().isEmpty())) {
+      if (lines.keySet().stream().anyMatch(line -> !line.variant().isEmpty())) {
+        fields.add("product-variants-v1");
+        lines.forEach((line, quantity) -> fields.addAll(List.of(
+            line.productId(), line.size(), line.color(), line.variant(), quantity.toString())));
+      } else if (lines.keySet().stream().anyMatch(line -> !line.size().isEmpty() || !line.color().isEmpty())) {
         fields.add("product-options-v1");
         lines.forEach((line, quantity) -> fields.addAll(List.of(line.productId(), line.size(), line.color(), quantity.toString())));
       }

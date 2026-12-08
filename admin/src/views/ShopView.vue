@@ -17,6 +17,8 @@ import { ApiError, currentUser, errorMessage, request } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import FormModal from "../components/FormModal.vue";
 import ProductGallery from "../components/ProductGallery.vue";
+import ProductVariants from "../components/ProductVariants.vue";
+import { parseProductVariants, variantDrafts, variantStartingPrice, type VariantDraft } from "../product-variants";
 import ProductOptions from "../components/ProductOptions.vue";
 import { configuredColorImages, productColors } from "../product-options";
 import { parseProductPriceCents, productPriceInput } from "../product-price";
@@ -51,6 +53,7 @@ const products = ref<Product[]>([]),
     name: "",
     description: "",
     imageUrl: "",
+    variants: [] as VariantDraft[],
     sizes: [] as string[],
     colorsText: "",
     colorImages: {} as Record<string, string>,
@@ -60,7 +63,7 @@ const products = ref<Product[]>([]),
     stock: "0",
     status: "ON_SALE" as ProductStatus,
   }),
-  baseline = ref({ categoryId: "", priceCents: 0 }),
+  baseline = ref({ categoryId: "", priceCents: 0, variants: "[]" }),
   pendingPayload = ref<(ProductInput & { version?: number }) | null>(null),
   pendingSummary = ref("");
 let generation = 0;
@@ -211,6 +214,7 @@ function openNew() {
     name: "",
     description: "",
     imageUrl: "",
+    variants: [] as VariantDraft[],
     sizes: [] as string[],
     colorsText: "",
     colorImages: {} as Record<string, string>,
@@ -220,7 +224,7 @@ function openNew() {
     stock: "0",
     status: "ON_SALE",
   };
-  baseline.value = { categoryId: "", priceCents: 0 };
+  baseline.value = { categoryId: "", priceCents: 0, variants: "[]" };
   formSnapshot = JSON.stringify(form.value);
   formOpen.value = true;
 }
@@ -233,6 +237,7 @@ function edit(product: Product) {
     name: product.name,
     description: product.description,
     imageUrl: product.imageUrl,
+    variants: variantDrafts(product.variants),
     sizes: [...(product.sizes || [])],
     colorsText: (product.colors || []).join("\n"),
     colorImages: { ...product.colorImages },
@@ -244,7 +249,7 @@ function edit(product: Product) {
   };
   baseline.value = {
     categoryId: product.categoryId ?? "",
-    priceCents: product.priceCents,
+    priceCents: product.priceCents, variants: JSON.stringify(product.variants || []),
   };
   formSnapshot = JSON.stringify(form.value);
   formOpen.value = true;
@@ -270,6 +275,7 @@ async function reset(saved = false) {
     name: "",
     description: "",
     imageUrl: "",
+    variants: [] as VariantDraft[],
     sizes: [] as string[],
     colorsText: "",
     colorImages: {} as Record<string, string>,
@@ -344,7 +350,12 @@ async function save() {
     showFormError("商品图片须为 HTTPS 或 /assets/ 路径");
     return;
   }
-  const priceCents = parseProductPriceCents(form.value.priceYuan);
+  const variants = parseProductVariants(form.value.variants);
+  if (!variants) {
+    showFormError("请填写每个款式的名称和价格，名称不能重复");
+    return;
+  }
+  const priceCents = variants.length ? variantStartingPrice(variants, 0) : parseProductPriceCents(form.value.priceYuan);
   if (priceCents === null) {
     showFormError("请输入有效的商品价格");
     return;
@@ -365,6 +376,7 @@ async function save() {
     name,
     description: form.value.description,
     imageUrl,
+    ...(variants.length || baseline.value.variants !== "[]" ? { variants } : {}),
     sizes: form.value.sizes,
     colors: productColors(form.value.colorsText),
     colorImages: configuredColorImages(form.value.colorsText, form.value.colorImages, [imageUrl, ...form.value.galleryUrls]),
@@ -377,13 +389,14 @@ async function save() {
   };
   const commercialChange =
     priceCents !== baseline.value.priceCents ||
+    JSON.stringify(variants) !== baseline.value.variants ||
     form.value.categoryId !== baseline.value.categoryId;
   if (id && commercialChange && categories.value.length) {
     const categoryName =
       categories.value.find((c) => c.id === form.value.categoryId)?.name ||
       "未分类";
     pendingPayload.value = payload;
-    pendingSummary.value = `分类「${categoryName}」、商品价格 ${money(priceCents)}`;
+    pendingSummary.value = `分类「${categoryName}」、商品价格 ${money(priceCents)}${variants.length ? " 起（" + variants.length + " 款）" : ""}`;
     return;
   }
   await submitProduct(payload);
@@ -571,7 +584,7 @@ useForegroundRefresh(() => {
                   <td role="cell" data-label="分类">
                     {{ categories.find((category) => category.id === product.categoryId)?.name || product.categoryName || "未分类" }}
                   </td>
-                  <td role="cell" data-label="商品价格">{{ money(product.priceCents) }}</td>
+                  <td role="cell" data-label="商品价格">{{ money(product.priceCents) }}{{ product.variants?.some(row => row.priceCents !== product.priceCents) ? " 起" : "" }}</td>
                   <td role="cell" data-label="库存">
                     <span
                       :class="{
@@ -686,7 +699,7 @@ useForegroundRefresh(() => {
           </select></label
         >
         <label
-          >商品价格（元）<input
+          v-if="!form.variants.length">商品价格（元）<input
             v-model="form.priceYuan"
             name="price"
             inputmode="decimal"
@@ -716,6 +729,7 @@ useForegroundRefresh(() => {
             :disabled="busy"
           />
         </label>
+        <ProductVariants v-model="form.variants" :disabled="busy" />
         <ProductOptions v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="busy" />
         <ProductGallery v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="busy" @busy="galleryBusy = $event" />
       </form>

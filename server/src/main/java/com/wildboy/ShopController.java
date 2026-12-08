@@ -33,8 +33,8 @@ public class ShopController {
 
   @GetMapping("/shop/products/{id}/quote")
   Quote quote(@PathVariable String id, @RequestParam(defaultValue="1") int quantity,
-      @AuthenticationPrincipal Models.User user) {
-    return shop.quote(id, quantity, user.id());
+      @RequestParam(required=false) String variant, @AuthenticationPrincipal Models.User user) {
+    return shop.quote(id, quantity, user.id(), variant);
   }
 
   @PostMapping("/orders")

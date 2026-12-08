@@ -836,6 +836,42 @@ test("a valid unit quote updates quantity and discounted total together without 
   assert.equal(p.data.order,null); assert.ok(!requests.some(x=>x.path.endsWith("/pay")));
 });
 
+test("checkout binds the quote and submitted amount to the selected style", async () => {
+  const p=checkout(), save=api.request;
+  p.setData({variant:"成人款",product:{id:"product-1",stock:3,variants:[
+    {name:"儿童款",priceCents:500},{name:"成人款",priceCents:1000}]}});
+  let different=true;
+  api.request=async(path,method,data)=>{
+    if(path.includes("/quote?")){
+      requests.push({path,method,data});
+      const u=new URL(path,"https://local.invalid");
+      assert.equal(u.searchParams.get("variant"),"成人款");
+      const variant=different?"儿童款":"成人款";
+      const cents=different?500:1000;
+      return {...standardQuote,variant,originalTotalCents:cents,totalCents:cents,
+        pricing:{...standardQuote.pricing,originalPriceCents:cents,priceCents:cents}};
+    }
+    if(path==="/orders" && method==="POST"){
+      requests.push({path,method,data});
+      return {...baseOrder,status:"PAID",totalCents:2000};
+    }
+    return save(path,method,data);
+  };
+  await p.refreshQuote();
+  assert.match(p.data.quoteError,/报价异常/);
+  await p.submit();
+  assert.ok(!requests.some(x=>x.method==="POST"));
+  different=false;
+  await p.refreshQuote();
+  p.changeQuantity({currentTarget:{dataset:{delta:1}}});
+  assert.equal(p.data.totalText,"¥20.00");
+  await p.submit();
+  const order=requests.find(x=>x.path==="/orders");
+  assert.equal(order.data.expectedTotalCents,2000);
+  assert.equal(order.data.items[0].variant,"成人款");
+  assert.equal(order.data.items[0].quantity,2);
+});
+
 test("local quantity math preserves free prices and rejects totals beyond the order cap", () => {
   const p=checkout(), step=()=>p.changeQuantity({currentTarget:{dataset:{delta:1}}});
   p.setData({quote:{...standardQuote,totalCents:0,pricing:{...standardQuote.pricing,priceCents:0}}});

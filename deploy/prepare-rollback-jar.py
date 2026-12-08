@@ -20,6 +20,7 @@ SESSION_RENEWAL = MIGRATIONS + "V61__mini_program_session_renewal.sql"
 ACTIVITY_APPEND = MIGRATIONS + "V62__activity_additional_bookings.sql"
 LEADER_PRICING = MIGRATIONS + "V63__leader_activity_pricing.sql"
 APPEND_FINGERPRINT = MIGRATIONS + "V64__registration_append_fingerprint.sql"
+PRODUCT_VARIANTS = MIGRATIONS + "V65__product_priced_variants.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -63,7 +64,7 @@ def prepare(previous, candidate, rollback):
         # Old booking code still serializes by account and rejects any existing active
         # order before create. Existing extra orders and receipt rows are retained.
         if SESSION_RENEWAL in old_names:
-            for entry in (ACTIVITY_APPEND, LEADER_PRICING, APPEND_FINGERPRINT):
+            for entry in (ACTIVITY_APPEND, LEADER_PRICING, APPEND_FINGERPRINT, PRODUCT_VARIANTS):
                 if entry not in new_names:
                     continue
                 if entry in old_names and old.read(entry) != new.read(entry):

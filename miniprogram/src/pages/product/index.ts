@@ -31,6 +31,8 @@ Page({
     galleryIndex: 0,
     galleryHeights: [] as number[],
     galleryHeightPercent: DEFAULT_GALLERY_HEIGHT_PERCENT,
+    selectedVariant: "",
+    variantRows: [] as { name: string; priceText: string }[],
     selectedSize: "",
     selectedColor: "",
     colorPictureRows: [] as { color: string; image: string; index: number }[],
@@ -81,16 +83,19 @@ Page({
   },
   async refreshQuote() {
     this.clearQuote();
-    const { id, product, quantity } = this.data;
-    if (!this._visible || !id || !product || quantity > product.stock || !hasSession()) return;
+    const { id, product, quantity, selectedVariant } = this.data;
+    if (!this._visible || !id || !product || quantity > product.stock || !hasSession()
+        || (product.variants?.length && !selectedVariant)) return;
     const n = this._quoteGeneration, session = sessionVersion();
     const current = () => this._visible && n === this._quoteGeneration &&
-      isSessionCurrent(session) && id === this.data.id && quantity === this.data.quantity;
+      isSessionCurrent(session) && id === this.data.id && quantity === this.data.quantity
+      && selectedVariant === this.data.selectedVariant;
     this.setData({ quoteLoading: true });
     try {
-      const quote = await request<ShopQuote>(`/shop/products/${id}/quote?quantity=${quantity}`);
+      const quote = await request<ShopQuote>(`/shop/products/${id}/quote?quantity=${quantity}`
+        + (selectedVariant ? "&variant=" + encodeURIComponent(selectedVariant) : ""));
       if (!current()) return;
-      if (!validShopQuote(quote, id, quantity)) throw new Error("报价异常，请重新获取");
+      if (!validShopQuote(quote, id, quantity, selectedVariant)) throw new Error("报价异常，请重新获取");
       if (quote.totalCents < quote.originalTotalCents)
         this.setData({ memberPriceText: priceText(quote.pricing.priceCents), memberTotalText: priceText(quote.totalCents), tierName: quote.pricing.tierName || "" });
     } catch (error) {
@@ -107,9 +112,14 @@ Page({
       const product = await request<Product>(`/shop/products/${this.data.id}`);
       if (epoch.valid(current)) {
         const quantity = Math.max(1, Math.min(this.data.quantity, product.stock, 99));
+        const variants = product.variants || [];
+        const selected = variants.find(row => row.name === this.data.selectedVariant);
+        const unit = selected?.priceCents ?? product.priceCents;
         this.setData({
           quantity,
-          product: { ...product, sizes: product.sizes || [], colors: product.colors || [], imageUrl: mediaUrl(product.imageUrl) },
+          selectedVariant: selected?.name ?? "",
+          variantRows: variants.map(row => ({name: row.name, priceText: priceText(row.priceCents)})),
+          product: { ...product, variants, sizes: product.sizes || [], colors: product.colors || [], imageUrl: mediaUrl(product.imageUrl) },
           colorPictureRows: (product.colors || []).map((color, index) => ({ color, index,
             image: typeof product.colorImages?.[color] === "string" ? mediaUrl(product.colorImages[color]) : "",
           })),
@@ -120,12 +130,12 @@ Page({
           selectedSize: product.sizes?.includes(this.data.selectedSize) ? this.data.selectedSize : "",
           selectedColor: product.colors?.includes(this.data.selectedColor) ? this.data.selectedColor : "",
           // Quantity math uses the current price only; the higher original is display-only.
-          priceText: priceText(product.priceCents),
-          originalPriceText: originalPriceText(
+          priceText: priceText(unit) + (!selected && variants.some(row => row.priceCents !== unit) ? " 起" : ""),
+          originalPriceText: variants.length ? "" : originalPriceText(
             product.priceCents,
             product.originalPriceCents,
           ),
-          totalText: priceText(product.priceCents * quantity),
+          totalText: priceText(unit * quantity),
         });
         void this.refreshQuote();
       }
@@ -165,7 +175,8 @@ Page({
     if (quantity < 1 || quantity === this.data.quantity) return;
     this.setData({
       quantity,
-      totalText: priceText(this.data.product.priceCents * quantity),
+      totalText: priceText((this.data.product.variants?.find(row => row.name === this.data.selectedVariant)?.priceCents
+        ?? this.data.product.priceCents) * quantity),
     });
     this.clearQuote();
     this._quoteTimer = setTimeout(() => void this.refreshQuote(), 250);
@@ -201,6 +212,14 @@ Page({
   },
   selectOption(event: WechatMiniprogram.TouchEvent) {
     const { kind, value } = event.currentTarget.dataset;
+    if (kind === "variant") {
+      const variant = this.data.product?.variants?.find(row => row.name === value);
+      if (!variant || variant.name === this.data.selectedVariant) return;
+      this.setData({selectedVariant:variant.name, priceText:priceText(variant.priceCents),
+        totalText:priceText(variant.priceCents * this.data.quantity)});
+      void this.refreshQuote();
+      return;
+    }
     if (kind === "size" && this.data.product?.sizes?.includes(value)) this.setData({ selectedSize: value });
     if (kind === "color" && this.data.product?.colors?.includes(value)) this.setData({ selectedColor: value });
   },
@@ -220,7 +239,7 @@ Page({
   buy() {
     const product = this.data.product;
     if (!product?.stock || this._checkoutOpening || this.data.loading || this.data.error) return;
-    if (product.sizes?.length || product.colors?.length) {
+    if (product.variants?.length || product.sizes?.length || product.colors?.length) {
       if (!this.data.purchaseSheetOpen) this.setData({ purchaseSheetOpen: true });
       return;
     }
@@ -234,12 +253,13 @@ Page({
     if (this.data.purchaseSheetOpen) this.goToCheckout();
   },
   goToCheckout() {
-    const { product, selectedSize, selectedColor, id, quantity } = this.data;
+    const { product, selectedSize, selectedColor, selectedVariant, id, quantity } = this.data;
     if (this._checkoutOpening || this.data.loading || this.data.error || !safeId(id) ||
         !product?.stock || !Number.isInteger(quantity) || quantity < 1 ||
-        quantity > Math.min(99, product.stock) || selectionError(product, selectedSize, selectedColor)) return;
+        quantity > Math.min(99, product.stock) || selectionError(product, selectedSize, selectedColor, selectedVariant)) return;
     const options = (selectedSize ? "&size=" + encodeURIComponent(selectedSize) : "")
-      + (selectedColor ? "&color=" + encodeURIComponent(selectedColor) : "");
+      + (selectedColor ? "&color=" + encodeURIComponent(selectedColor) : "")
+      + (selectedVariant ? "&variant=" + encodeURIComponent(selectedVariant) : "");
     this._checkoutOpening = true;
     wx.navigateTo({ url: "/pages/checkout/index?id=" + id + "&quantity=" + quantity + options,
       success: () => {

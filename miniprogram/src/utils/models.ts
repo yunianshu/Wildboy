@@ -151,6 +151,7 @@ export interface AuthResult {
   user: User;
 }
 export interface Product {
+  variants?: { name: string; priceCents: number }[];
   sizes?: string[];
   colors?: string[];
   colorImages?: Record<string, string>;
@@ -171,6 +172,7 @@ export interface Product {
 }
 export type OrderStatus = "PENDING_PAYMENT" | "PAID" | "CONFIRMED_FREE" | "CANCELLED" | "SHIPPED" | "REFUNDED";
 export interface OrderItem {
+  variant?: string | null;
   size?: string | null;
   color?: string | null;
   originalPriceCents?: number;

@@ -300,7 +300,8 @@ public class ApiController {
                         "categoryName", product.categoryName() == null ? "" : product.categoryName(),
                         "priceCents", product.priceCents(),
                         "originalPriceCents", product.originalPriceCents(),
-                        "priceLabel", String.format("¥%.2f", product.priceCents() / 100.0)))
+                        "priceLabel", String.format("¥%.2f", product.priceCents() / 100.0)
+                    + (product.variants().stream().anyMatch(v -> v.priceCents() != product.priceCents()) ? " 起" : "")))
             .toList(),
         "paymentEnabled",
         pay.enabled());

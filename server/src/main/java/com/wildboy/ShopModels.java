@@ -22,6 +22,10 @@ public final class ShopModels {
     CONFIRMED_FREE
   }
 
+  public record ProductVariant(
+      @NotBlank @Size(max = 40) String name,
+      @NotNull @Min(1) @Max(100000000) @JsonDeserialize(using = StrictIntegerDeserializer.class) Integer priceCents) {}
+
   public record Product(
       String id,
       String name,
@@ -36,7 +40,7 @@ public final class ShopModels {
       long version,
       OffsetDateTime createdAt,
       OffsetDateTime updatedAt,
-      List<String> sizes, List<String> colors, List<String> galleryUrls, Map<String, String> colorImages) {}
+      List<String> sizes, List<String> colors, List<String> galleryUrls, Map<String, String> colorImages, List<ProductVariant> variants) {}
 
   public record ProductInput(
       @NotBlank @Size(max = 120) String name,
@@ -51,12 +55,13 @@ public final class ShopModels {
       @Size(max = 5) List<@NotBlank @Size(max = 3) String> sizes,
       @Size(max = 20) List<@NotBlank @Size(max = 32) String> colors,
       @Size(max = 8) List<@NotBlank @Size(max = 2048) String> galleryUrls,
-      @Size(max = 20) Map<@NotBlank @Size(max = 32) String, @NotBlank @Size(max = 2048) String> colorImages) {
+      @Size(max = 20) Map<@NotBlank @Size(max = 32) String, @NotBlank @Size(max = 2048) String> colorImages,
+      @Size(max = 20) List<@NotNull @Valid ProductVariant> variants) {
     public ProductInput(String name, String description, String imageUrl, String categoryId, int priceCents,
         Integer originalPriceCents, int stock, ProductStatus status, Long version, List<String> sizes,
         List<String> colors, List<String> galleryUrls) {
       this(name, description, imageUrl, categoryId, priceCents, originalPriceCents, stock, status, version,
-          sizes, colors, galleryUrls, null);
+          sizes, colors, galleryUrls, null, null);
     }
     public ProductInput(String name, String description, String imageUrl, String categoryId, int priceCents,
         Integer originalPriceCents, int stock, ProductStatus status, Long version) {
@@ -71,8 +76,11 @@ public final class ShopModels {
 
   public record OrderItemInput(
       @NotBlank String productId, @Min(1) @Max(99) int quantity,
-      @Size(max = 3) String size, @Size(max = 32) String color) {
-    public OrderItemInput(String productId, int quantity) { this(productId, quantity, null, null); }
+      @Size(max = 3) String size, @Size(max = 32) String color, @Size(max = 40) String variant) {
+    public OrderItemInput(String productId, int quantity, String size, String color) {
+      this(productId, quantity, size, color, null);
+    }
+    public OrderItemInput(String productId, int quantity) { this(productId, quantity, null, null, null); }
   }
 
   public enum Fulfillment { COURIER, PICKUP }
@@ -111,10 +119,10 @@ public final class ShopModels {
       int priceCents,
       int quantity,
       int originalPriceCents,
-      String tierName, String size, String color) {
+      String tierName, String size, String color, String variant) {
     public OrderItem(String id, String productId, String productName, String imageUrl,
         int priceCents, int quantity, int originalPriceCents, String tierName) {
-      this(id, productId, productName, imageUrl, priceCents, quantity, originalPriceCents, tierName, null, null);
+      this(id, productId, productName, imageUrl, priceCents, quantity, originalPriceCents, tierName, null, null, null);
     }
   }
 
@@ -148,7 +156,7 @@ public final class ShopModels {
       String confirmReminderStatus,
       Integer confirmReminderErrcode, Fulfillment fulfillment, String pickupInstructions) {}
 
-  public record Quote(String productId, int quantity, int originalTotalCents, int totalCents, MembershipModels.Pricing pricing, PickupSettings pickup) {}
+  public record Quote(String productId, int quantity, int originalTotalCents, int totalCents, MembershipModels.Pricing pricing, PickupSettings pickup, String variant) {}
 
   public record PaymentRequest(
       String timeStamp,

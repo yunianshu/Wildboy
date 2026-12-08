@@ -124,7 +124,9 @@ export interface Registration {
   orderStatus?: ActivityOrderStatus | null;
 }
 export type ProductStatus = "ON_SALE" | "OFF_SHELF";
+export interface ProductVariant { name: string; priceCents: number; }
 export interface ProductInput {
+  variants?: ProductVariant[];
   sizes?: string[];
   colors?: string[];
   colorImages?: Record<string, string>;
@@ -218,6 +220,7 @@ export type OrderStatus =
   | "SHIPPED"
   | "REFUNDED";
 export interface OrderItem {
+  variant?: string | null;
   size?: string | null;
   color?: string | null;
   originalPriceCents?: number;

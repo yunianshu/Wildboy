@@ -41,6 +41,7 @@ Page({
     session: -1,
     quantity: 1,
     size: "",
+    variant: "",
     color: "",
     product: null as Product | null,
     totalText: "",
@@ -84,7 +85,7 @@ Page({
       : 1;
     this._hadSession = hasSession();
     this._draftAccount = sessionAccountId();
-    this.setData({ id, quantity, size: parseProductChoice(options.size, 3), color: parseProductChoice(options.color, 32), session: sessionVersion() });
+    this.setData({ id, quantity, size: parseProductChoice(options.size, 3), variant: parseProductChoice(options.variant, 40), color: parseProductChoice(options.color, 32), session: sessionVersion() });
     if (!id) this.setData({ loading: false, error: "商品链接无效" });
   },
   _showGeneration: 0,
@@ -170,7 +171,7 @@ Page({
       if (await this.recoverIntent(valid) || !valid()) return;
       const product = await request<Product>(`/shop/products/${this.data.id}`);
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
-      const invalid = selectionError(product, this.data.size, this.data.color);
+      const invalid = selectionError(product, this.data.size, this.data.color, this.data.variant);
       if (invalid) { this.setData({ product: null, error: invalid + "，请返回商品详情重新选择" }); return; }
       if (this.data.quantity > product.stock) {
         this.setData({
@@ -194,8 +195,8 @@ Page({
   },
   async recoverIntent(current: () => boolean): Promise<boolean> {
     if (!hasSession()) return false;
-    const { id, quantity, size, color } = this.data;
-    const intentProduct = checkoutProductKey(id, size, color);
+    const { id, quantity, size, color, variant } = this.data;
+    const intentProduct = checkoutProductKey(id, size, color, variant);
     const user = await getCurrentUser();
     if (!current()) return false;
     this._draftAccount = user.id;
@@ -225,7 +226,7 @@ Page({
     if (next < 1 || next === quantity) return;
     const { quote, id, quoteSession, quoteLoading } = this.data;
     if (quote && !quoteLoading && hasSession() && isSessionCurrent(quoteSession)
-        && validShopQuote(quote, id, quantity)) {
+        && validShopQuote(quote, id, quantity, this.data.variant)) {
       // The shop API prices per unit. Reuse the current account's validated unit
       // prices here; order creation still compares the full displayed total.
       const totalCents = quote.pricing.priceCents * next;
@@ -267,7 +268,7 @@ Page({
   },
   async refreshQuote(nextQuantity?: number) {
     const n = quoteEpoch.next(), session = sessionVersion();
-    const { id, product, order } = this.data;
+    const { id, product, order, variant } = this.data;
     const quantity = nextQuantity ?? this.data.quantity;
     const ready = !!id && !!product && !order;
     const authenticated = ready && hasSession();
@@ -281,11 +282,12 @@ Page({
     });
     if (!fetching) return;
     const current = () => quoteEpoch.valid(n) && isSessionCurrent(session) &&
-      id === this.data.id && quantity === this.data.quantity && !this.data.order;
+      id === this.data.id && quantity === this.data.quantity && variant === this.data.variant && !this.data.order;
     try {
-      const quote = await request<ShopQuote>("/shop/products/" + id + "/quote?quantity=" + quantity);
+      const quote = await request<ShopQuote>("/shop/products/" + id + "/quote?quantity=" + quantity
+        + (variant ? "&variant=" + encodeURIComponent(variant) : ""));
       if (!current()) return;
-      if (!validShopQuote(quote, id, quantity)) throw new Error("报价异常，请重新获取");
+      if (!validShopQuote(quote, id, quantity, variant)) throw new Error("报价异常，请重新获取");
       const pickupAvailable = quote.pickup?.enabled === true && !!quote.pickup.instructions;
       this.setData({ pickupAvailable, pickupInstructions: pickupAvailable ? quote.pickup!.instructions : "",
         ...(pickupAvailable ? {} : { fulfillment: "COURIER" }), quote, quoteSession: session, totalText: money(quote.totalCents), originalTotalText: money(quote.originalTotalCents), tierName: quote.pricing.tierName || "", quoteLoading: false });
@@ -420,14 +422,14 @@ Page({
       return;
     }
     if (!this.data.quote || this.data.quoteLoading || !isSessionCurrent(this.data.quoteSession)
-        || !validShopQuote(this.data.quote, this.data.id, this.data.quantity)) {
+        || !validShopQuote(this.data.quote, this.data.id, this.data.quantity, this.data.variant)) {
       this.setData({ error: "请重新获取当前账号的价格并确认" });
       return;
     }
     const expectedTotalCents = this.data.quote.totalCents;
-    const { size, color, fulfillment, pickupInstructions, pickupName, pickupPhone } = this.data;
+    const { size, color, variant, fulfillment, pickupInstructions, pickupName, pickupPhone } = this.data;
     const pickup = fulfillment === "PICKUP";
-    const intentProduct = checkoutProductKey(this.data.id, size, color);
+    const intentProduct = checkoutProductKey(this.data.id, size, color, variant);
     this.setData({ busy: true, error: "" });
     const current = epoch.next();
     const session = sessionVersion();
@@ -497,7 +499,7 @@ Page({
       const order = await request<Order>("/orders", "POST", {
         requestId,
         expectedTotalCents,
-        items: [{ productId: this.data.id, quantity: this.data.quantity, ...(size ? { size } : {}), ...(color ? { color } : {}) }],
+        items: [{ productId: this.data.id, quantity: this.data.quantity, ...(size ? { size } : {}), ...(color ? { color } : {}), ...(variant ? { variant } : {}) }],
         ...(pickup ? { fulfillment, pickupInstructions, recipientName: pickupName.trim(), phone: pickupPhone.trim() }
           : { recipientName: this.data.recipientName.trim(), phone: this.data.phone.trim(), address: this.data.address.trim() }),
         ...versions,

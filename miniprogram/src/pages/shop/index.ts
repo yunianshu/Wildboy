@@ -36,7 +36,7 @@ function catalogItems(products: Product[]): CatalogItem[] {
   return (Array.isArray(products) ? products : []).map((product) => ({
     ...product,
     imageUrl: mediaUrl(product.imageUrl || ""),
-    priceText: priceText(product.priceCents),
+    priceText: priceText(product.priceCents) + (product.variants?.some(row => row.priceCents !== product.priceCents) ? " 起" : ""),
     originalPriceText: originalPriceText(
       product.priceCents,
       product.originalPriceCents,

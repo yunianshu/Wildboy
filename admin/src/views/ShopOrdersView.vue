@@ -441,7 +441,7 @@ useForegroundRefresh(() => {
         </div>
         <div v-if="detailed.has(order.id)" class="order-detail">
           <p v-for="item in order.items" :key="item.id" class="muted">
-            {{ item.productName }}<template v-if="item.size || item.color">（{{ [item.size, item.color].filter(Boolean).join(" / ") }}）</template> × {{ item.quantity }} ·
+            {{ item.productName }}<template v-if="item.variant || item.size || item.color">（{{ [item.variant, item.size, item.color].filter(Boolean).join(" / ") }}）</template> × {{ item.quantity }} ·
             {{ money(item.priceCents * item.quantity) }}
             <span v-if="item.tierName">
               · {{ item.tierName }}优惠价 {{ money(item.priceCents) }} /
@@ -508,7 +508,7 @@ useForegroundRefresh(() => {
           <dt>商品</dt>
           <dd>
             <span v-for="item in shipping.items" :key="item.id">
-              {{ item.productName }}<template v-if="item.size || item.color">（{{ [item.size, item.color].filter(Boolean).join(" / ") }}）</template> × {{ item.quantity }}
+              {{ item.productName }}<template v-if="item.variant || item.size || item.color">（{{ [item.variant, item.size, item.color].filter(Boolean).join(" / ") }}）</template> × {{ item.quantity }}
             </span>
           </dd>
         </div>

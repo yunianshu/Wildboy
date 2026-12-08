@@ -33,7 +33,7 @@
         <view wx:if="{{contentError}}" class="muted" bindtap="loadRichContent">{{contentError}} · 重试</view>
       </block>
       <view class="notice">价格与库存以下单确认为准。</view>
-      <template wx:if="{{!product.sizes.length && !product.colors.length}}" is="quantity-controls" data="{{quantity: quantity, stock: product.stock}}"/>
+      <template wx:if="{{!variantRows.length && !product.sizes.length && !product.colors.length}}" is="quantity-controls" data="{{quantity: quantity, stock: product.stock}}"/>
     </view>
     <view class="sticky-action purchase-bar">
       <button
@@ -74,6 +74,14 @@
               <view class="section-title small-title">颜色</view>
               <view class="option-list"><button wx:for="{{product.colors}}" wx:key="*this" class="product-option {{selectedColor === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedColor === item ? '，已选' : ''}}" data-kind="color" data-value="{{item}}" bindtap="selectOption"><image wx:if="{{colorPictureRows[index].image}}" class="product-option-image" src="{{colorPictureRows[index].image}}" mode="aspectFit" data-index="{{index}}" data-url="{{colorPictureRows[index].image}}" binderror="hideColorImage" aria-hidden="{{true}}" /><text class="product-option-label">{{item}}</text></button></view>
             </view>
+            <view wx:if="{{variantRows.length}}" class="product-options" aria-label="商品款式">
+              <view class="section-title small-title">款式</view>
+              <view class="option-list purchase-sizes">
+                <button wx:for="{{variantRows}}" wx:key="name" class="product-option {{selectedVariant === item.name ? 'product-option-selected' : ''}}"
+                  aria-label="{{item.name}} {{item.priceText}}{{selectedVariant === item.name ? '，已选' : ''}}"
+                  data-kind="variant" data-value="{{item.name}}" bindtap="selectOption"><text class="product-option-label">{{item.name}} · {{item.priceText}}</text></button>
+              </view>
+            </view>
             <view wx:if="{{product.sizes.length}}" class="product-options" aria-label="商品规格">
               <view class="section-title small-title">规格</view>
               <view class="option-list purchase-sizes"><button wx:for="{{product.sizes}}" wx:key="*this" class="product-option {{selectedSize === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedSize === item ? '，已选' : ''}}" data-kind="size" data-value="{{item}}" bindtap="selectOption"><text class="product-option-label">{{item}}</text></button></view>
@@ -81,7 +89,7 @@
           </view>
         </scroll-view>
         <view class="purchase-sheet-footer" catchtouchmove="keepPurchasePageStill">
-          <button class="primary purchase-next" disabled="{{!product.stock || (product.sizes.length && !selectedSize) || (product.colors.length && !selectedColor)}}" bindtap="confirmPurchaseOptions">下一步 · {{memberTotalText || totalText}}</button>
+          <button class="primary purchase-next" disabled="{{!product.stock || (variantRows.length && !selectedVariant) || (product.sizes.length && !selectedSize) || (product.colors.length && !selectedColor)}}" bindtap="confirmPurchaseOptions">{{variantRows.length && !selectedVariant ? '请选择款式' : '下一步 · ' + (memberTotalText || totalText)}}</button>
         </view>
       </view>
     </view>

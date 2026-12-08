@@ -9,7 +9,7 @@ function launch({ sizes = [], colors = [], stock = 3 } = {}) {
   let definition;
   const options = [], toasts = [];
   global.Page = x => { definition = x; };
-  global.wx = { navigateTo: x => options.push(x), showToast: x => toasts.push(x.title) };
+  global.wx = { getStorageSync: () => undefined, navigateTo: x => options.push(x), showToast: x => toasts.push(x.title) };
   const file = require.resolve("../dist/pages/product/index.js");
   delete require.cache[file];
   require(file);
@@ -61,6 +61,24 @@ test("dismissal does not navigate; reopening retains valid choices; out-of-stock
   page.data.product.stock = 0;
   page.confirmPurchaseOptions();
   assert.equal(options.length, 0);
+});
+
+test("styles have independent prices before checkout and are encoded as their own choice", () => {
+  const { page, choose, options } = launch();
+  page.data.product.variants = [{name:"儿童款",priceCents:500},{name:"成人款",priceCents:1000}];
+  page.buy();
+  assert.equal(page.data.purchaseSheetOpen,true);
+  page.confirmPurchaseOptions();
+  assert.equal(options.length,0);
+  choose("variant","儿童款");
+  assert.equal(page.data.priceText,"¥5.00");
+  page.changeQuantity({ currentTarget:{ dataset:{delta:1} } });
+  assert.equal(page.data.totalText,"¥10.00");
+  choose("variant","成人款");
+  assert.equal(page.data.totalText,"¥20.00");
+  page.confirmPurchaseOptions();
+  assert.equal(new URL(options[0].url,"https://local.invalid").searchParams.get("variant"),"成人款");
+  page.onHide();
 });
 
 test("unconfigured variants go directly to checkout; sold-out button cannot navigate", () => {

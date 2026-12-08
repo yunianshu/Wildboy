@@ -8,6 +8,8 @@ import AppIcon from "../components/AppIcon.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import FormModal from "../components/FormModal.vue";
 import ProductGallery from "../components/ProductGallery.vue";
+import ProductVariants from "../components/ProductVariants.vue";
+import { parseProductVariants, variantDrafts, variantStartingPrice, type VariantDraft } from "../product-variants";
 import ProductOptions from "../components/ProductOptions.vue";
 import { configuredColorImages, productColors } from "../product-options";
 import { parseProductPriceCents, productPriceInput } from "../product-price";
@@ -73,6 +75,7 @@ const form = ref({
   name: "",
   description: "",
   imageUrl: "",
+  variants: [] as VariantDraft[],
   sizes: [] as string[],
   colorsText: "",
     colorImages: {} as Record<string, string>,
@@ -99,6 +102,7 @@ function syncFormFromProduct(p: Product) {
     name: p.name,
     description: p.description,
     imageUrl: p.imageUrl,
+    variants: variantDrafts(p.variants),
     sizes: [...(p.sizes || [])],
     colorsText: (p.colors || []).join("\n"),
     colorImages: { ...p.colorImages },
@@ -173,8 +177,9 @@ async function loadProduct() {
 }
 
 const previewProduct = computed<ProductPreviewData>(() => {
-  const priceCents =
-    parseProductPriceCents(form.value.priceYuan) ?? product.value?.priceCents ?? 0;
+  const variants = parseProductVariants(form.value.variants) || [];
+  const priceCents = variantStartingPrice(variants,
+    parseProductPriceCents(form.value.priceYuan) ?? product.value?.priceCents ?? 0);
   const prices = productPriceInput(priceCents, product.value?.priceCents);
   const parsedStock = Number(form.value.stock);
   const categoryName =
@@ -188,7 +193,8 @@ const previewProduct = computed<ProductPreviewData>(() => {
     galleryUrls: form.value.galleryUrls,
     categoryName,
     priceCents,
-    originalPriceCents: prices.originalPriceCents ?? product.value?.originalPriceCents,
+    variants,
+    originalPriceCents: variants.length ? priceCents : prices.originalPriceCents ?? product.value?.originalPriceCents,
     stock: Number.isFinite(parsedStock) && parsedStock >= 0 ? Math.floor(parsedStock) : 0,
     status: form.value.status,
   };
@@ -267,7 +273,12 @@ function validateBasicPayload(): (ProductInput & { version: number }) | null {
     showFormError("商品图片须为 HTTPS 或 /assets/ 路径");
     return null;
   }
-  const priceCents = parseProductPriceCents(form.value.priceYuan);
+  const variants = parseProductVariants(form.value.variants);
+  if (!variants) {
+    showFormError("请填写每个款式的名称和价格，名称不能重复");
+    return null;
+  }
+  const priceCents = variants.length ? variantStartingPrice(variants, 0) : parseProductPriceCents(form.value.priceYuan);
   if (priceCents === null) {
     showFormError("请输入有效的商品价格");
     return null;
@@ -287,6 +298,7 @@ function validateBasicPayload(): (ProductInput & { version: number }) | null {
     name,
     description: form.value.description,
     imageUrl,
+    ...(variants.length || product.value.variants?.length ? { variants } : {}),
     sizes: form.value.sizes,
     colors: productColors(form.value.colorsText),
     colorImages: configuredColorImages(form.value.colorsText, form.value.colorImages, [imageUrl, ...form.value.galleryUrls]),
@@ -360,13 +372,14 @@ async function saveAll(onlyBasic = false) {
     if (!payload) return;
     const commercialChange =
       payload.priceCents !== product.value?.priceCents ||
+      JSON.stringify(payload.variants || []) !== JSON.stringify(product.value?.variants || []) ||
       payload.categoryId !== (product.value?.categoryId ?? "");
     if (commercialChange && categories.value.length) {
       const categoryName =
         categories.value.find((c) => c.id === payload.categoryId)?.name ||
         "未分类";
       pendingPayload.value = payload;
-      pendingSummary.value = `分类「${categoryName}」、商品价格 ${money(payload.priceCents)}`;
+      pendingSummary.value = `分类「${categoryName}」、商品价格 ${money(payload.priceCents)}${payload.variants?.length ? " 起（" + payload.variants.length + " 款）" : ""}`;
       pendingSaveContent = needContent;
       return;
     }
@@ -609,7 +622,7 @@ onUnmounted(() => {
               </select></label
             >
             <label
-              >商品价格（元）<input
+              v-if="!form.variants.length">商品价格（元）<input
                 v-model="form.priceYuan"
                 name="price"
                 inputmode="decimal"
@@ -639,6 +652,7 @@ onUnmounted(() => {
                 :disabled="basicBusy"
               />
             </label>
+            <ProductVariants v-model="form.variants" :disabled="basicBusy" />
             <ProductOptions class="product-purchase-options" v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="basicBusy" />
           </div>
           <ProductGallery :key="productId" v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="basicBusy" @busy="galleryBusy = $event" />

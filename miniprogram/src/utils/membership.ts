@@ -34,11 +34,12 @@ export function tierInput(f: TierForm, version: number | null) {
 }
 export interface ShopQuote {
   pickup?: { enabled: boolean; instructions: string };
+  variant?: string | null;
   productId: string; quantity: number; originalTotalCents: number; totalCents: number;
   pricing: {originalPriceCents: number; priceCents: number; tierId: string | null; tierName: string | null; tierVersion: number | null; pricingMode: PricingMode | null; pricingValue: number | null};
 }
-export function validShopQuote(q: ShopQuote, id: string, quantity: number): boolean {
-  return !!q && q.productId === id && q.quantity === quantity && !!q.pricing
+export function validShopQuote(q: ShopQuote, id: string, quantity: number, variant = ""): boolean {
+  return !!q && q.productId === id && q.quantity === quantity && (q.variant || "") === variant && !!q.pricing
     && [q.originalTotalCents,q.totalCents,q.pricing.originalPriceCents,q.pricing.priceCents].every(v=>Number.isSafeInteger(v)&&v>=0)
     && q.pricing.priceCents <= q.pricing.originalPriceCents
     && q.totalCents === q.pricing.priceCents*quantity && q.originalTotalCents === q.pricing.originalPriceCents*quantity;
