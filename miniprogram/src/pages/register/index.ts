@@ -235,22 +235,33 @@ Page({
         participants: this.data.participants.map(restoreChoice),
       });
       this.clearQuote();
-      if (activity.usesActivityOrders && hasSession()) {
+      if ((activity.usesActivityOrders || this.data.append) && hasSession()) {
         try {
           const user = await getCurrentUser();
           if (!epoch.valid(n) || !isSessionCurrent(session)) return;
           const key = pendingActivityIntent(user.id, a.id, this.data.append);
           if (key) {
-            const existing = await this.findActivityOrder(key);
-            if (!epoch.valid(n) || !isSessionCurrent(session)) return;
-            if (existing) {
-              this.openPaidOrder(existing, user.id, key);
-              return;
+            if (activity.usesActivityOrders) {
+              const existing = await this.findActivityOrder(key);
+              if (!epoch.valid(n) || !isSessionCurrent(session)) return;
+              if (existing) {
+                this.openPaidOrder(existing, user.id, key);
+                return;
+              }
+            } else {
+              const existing = await this.findFreeAppend(a.id, key);
+              if (!epoch.valid(n) || !isSessionCurrent(session)) return;
+              if (existing) {
+                this.finishFreeAppend(user.id, key, true);
+                return;
+              }
+              this.setData({ recoveryNeeded: false });
             }
           }
         } catch (error) {
           if (!epoch.valid(n) || !isSessionCurrent(session)) return;
-          this.setData({ fieldError: message(error) });
+          const verifyFree = this.data.append && !activity.usesActivityOrders;
+          this.setData({ fieldError: message(error), ...(verifyFree ? { recoveryNeeded: true } : {}) });
         }
       }
       try {
@@ -508,7 +519,7 @@ Page({
     });
   },
   async submit() {
-    if (this.data.submitting || this.data.success || this._participantEditor) return;
+    if ((this.data.append && this.data.loading) || this.data.submitting || this.data.success || this._participantEditor) return;
     if (this.data.recoveryNeeded) {
       await this.recoverRegistration();
       return;
@@ -598,10 +609,22 @@ Page({
       // Until the server outcome is known, do not let a retry become a new draft.
       this.setData({ recoveryNeeded: true });
       if (this.data.append) {
+        const priorKey = pendingActivityIntent(user.id, this.data.id, true);
+        if (priorKey) {
+          const earlier = await this.findFreeAppend(this.data.id, priorKey);
+          if (!epoch.valid(n) || !isSessionCurrent(session)) return;
+          if (earlier) {
+            this.finishFreeAppend(user.id, priorKey, true);
+            return;
+          }
+        }
         const key = activityIntent(user.id, this.data.id, true);
         const result = await request<Registration>(`/activities/${this.data.id}/registrations/me/append`,
           "POST", {requestKey:key, registration:{participants, ...versions}});
-        if (!confirmedRegistration(result, this.data.id)) throw new Error("增加报名结果尚未确认");
+        if (!confirmedRegistration(result, this.data.id) || !participants.every(person =>
+          result.participants.some(confirmed => confirmed.participantName === person.participantName
+            && confirmed.phone === person.phone)))
+          throw new Error("本次增加的人员尚未全部确认");
         if (epoch.valid(n) && isSessionCurrent(session)) this.finishFreeAppend(user.id,key);
         return;
       }
@@ -632,6 +655,10 @@ Page({
             this.setData({ fieldError: "费用已变化，请核对最新费用后重新提交" });
           return;
         }
+        if (this.data.append && e instanceof ApiError && e.code === "APPEND_REQUEST_ALREADY_USED") {
+          this.setData({ recoveryNeeded: true, fieldError: "检测到上一次加报，请先核对；本次填写名单尚未提交成功。" });
+          return;
+        }
         if (e instanceof ApiError && ((e.status >= 400 && e.status < 500 && e.status !== 408)
             || e.code === "LEGAL_NOT_READY"))
           this.setData({ recoveryNeeded: false });
@@ -657,10 +684,15 @@ Page({
       }
     }
   },
-  finishFreeAppend(userId: string, key: string) {
+  async findFreeAppend(activityId: string, key: string): Promise<Registration | null> {
+    const result = await request<Registration | null>(`/activities/${activityId}/registrations/me/append/${encodeURIComponent(key)}`);
+    if (result === null || confirmedRegistration(result, activityId)) return result;
+    throw new Error("上一次加报结果暂未确认，请重新核对");
+  },
+  finishFreeAppend(userId: string, key: string, recovered = false) {
     finishActivityIntent(userId, this.data.id, key, true);
     this.setData({success:true,recoveryNeeded:false,fieldError:"",participants:[]});
-    wx.showToast?.({title:"报名已增加",icon:"success"});
+    wx.showToast?.({title:recovered ? "上次加报已确认" : "报名已增加",icon:"success"});
     this.backToBooking();
   },
   finishRegistration(result: Registration, recovered: boolean) {
@@ -681,9 +713,9 @@ Page({
         const user = await getCurrentUser();
         if (!epoch.valid(n) || !isSessionCurrent(session)) return;
         const key = pendingActivityIntent(user.id, this.data.id, true);
-        const result = key ? await request<Registration | null>(`/activities/${this.data.id}/registrations/me/append/${encodeURIComponent(key)}`) : null;
+        const result = key ? await this.findFreeAppend(this.data.id, key) : null;
         if (!epoch.valid(n) || !isSessionCurrent(session)) return;
-        if (key && confirmedRegistration(result, this.data.id)) this.finishFreeAppend(user.id,key);
+        if (key && result) this.finishFreeAppend(user.id,key,true);
         else this.setData({recoveryNeeded:false,fieldError:"暂未查到本次增加的报名，填写内容已保留，请核对后重新提交。"});
         return;
       }

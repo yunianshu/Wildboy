@@ -275,6 +275,12 @@ class ActivityOrderHttpContractTest {
     assertThat(second.path("participants").get(0).path("id")).isEqualTo(first.path("participants").get(0).path("id"));
     assertThat(second.path("participants").get(1).path("participantName").asText()).isEqualTo("追加人");
     assertThat(request("POST",append,ownerToken,input,200).path("participants")).hasSize(2);
+    assertThat(request("POST",append,ownerToken,Map.of("requestKey","free-append-one",
+        "registration",signup("其他人")),409).path("code").asText()).isEqualTo("APPEND_REQUEST_ALREADY_USED");
+    assertSeats(id,2,2);
+    // A pre-V64 receipt is readable but cannot certify a replay's payload.
+    db.update("UPDATE registration_append_receipt SET request_fingerprint=NULL WHERE request_key='free-append-one'");
+    assertThat(request("POST",append,ownerToken,input,409).path("code").asText()).isEqualTo("APPEND_REQUEST_ALREADY_USED");
     assertThat(request("GET",append+"/free-append-one",ownerToken,null,200).path("participants")).hasSize(2);
     var other=auth.finishWechat("other-local-append-user",1L,1L);
     assertThat(request("GET",append+"/free-append-one",other.token(),null,200).isNull()).isTrue();

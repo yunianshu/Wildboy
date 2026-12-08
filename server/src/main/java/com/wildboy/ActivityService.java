@@ -1039,7 +1039,13 @@ public class ActivityService {
       throw ApiException.conflict("PAID_ACTIVITY_ORDER_REQUIRED", "请使用活动报名订单入口确认费用");
     Registration existing = own(id, user);
     if (existing == null) throw ApiException.conflict("APPEND_REQUIRES_REGISTRATION", "暂无有效报名，请从活动详情报名");
-    if (appendReceiptExists(existing.id(), key)) return existing;
+    String fingerprint = appendFingerprint(existing.id(),key,input);
+    var receipts = db.query("SELECT request_fingerprint FROM registration_append_receipt WHERE registration_id=? AND request_key=?",
+        (r,n) -> r.getString(1),existing.id(),key);
+    if (!receipts.isEmpty()) {
+      if (fingerprint.equals(receipts.getFirst())) return existing;
+      throw ApiException.conflict("APPEND_REQUEST_ALREADY_USED", "该次加报已有结果，请先核对上一次报名");
+    }
     enrollmentOpen(activity);
     requireRegistrationContact(user);
     legal.requireCurrent(input.privacyVersion(), input.termsVersion());
@@ -1058,7 +1064,8 @@ public class ActivityService {
     db.update("UPDATE registration SET version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?", existing.id());
     db.update("UPDATE activity SET registered_count=registered_count+?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
         people.size(), id);
-    db.update("INSERT INTO registration_append_receipt(registration_id,request_key) VALUES(?,?)", existing.id(), key);
+    db.update("INSERT INTO registration_append_receipt(registration_id,request_key,request_fingerprint) VALUES(?,?,?)",
+        existing.id(),key,fingerprint);
     legal.accept(user, input.privacyVersion(), input.termsVersion(), "REGISTRATION");
     audit(user, id, "REGISTER_APPEND");
     return own(id, user);
@@ -1067,6 +1074,24 @@ public class ActivityService {
   Registration appendedRegistration(String id, String user, String key) {
     Registration existing = own(id, user);
     return existing != null && appendReceiptExists(existing.id(), key) ? existing : null;
+  }
+
+  private String appendFingerprint(String registrationId, String key, RegistrationInput input) {
+    // Bind the receipt to this roster, consent versions and request key. Never store the raw payload.
+    var people = input.participants().stream().map(p -> List.of(
+        normalized(p.participantName()), normalized(p.phone()),
+        normalized(p.idNumber()).toUpperCase(Locale.ROOT), normalized(p.boardingPoint()))).toList();
+    try {
+      var bytes = json.writeValueAsBytes(List.of("free-append-v1",registrationId,key,
+          input.privacyVersion(),input.termsVersion(),people));
+      return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException("Cannot fingerprint activity add-on",e);
+    }
+  }
+
+  private static String normalized(String value) {
+    return value == null ? "" : value.strip();
   }
 
   private boolean appendReceiptExists(String id, String key) {

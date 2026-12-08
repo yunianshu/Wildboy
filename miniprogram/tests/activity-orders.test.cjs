@@ -251,6 +251,53 @@ test('free append recovers its own receipt after a lost response, not the prior 
   assert.equal(calls.filter(x=>x.m==='POST').length,1);
   assert.equal(activityOrders.pendingActivityIntent('u-1','a-1',true),undefined);
 });
+test('reopened free add-on recovers the old request before a new person gets a fresh key', async () => {
+  const first = signup();
+  first.data.activity.priceCents=0;
+  first.data.append=true;
+  const a={id:'a-1',title:'免费活动',status:'PUBLISHED',priceCents:0,capacity:10,registeredCount:2,
+    startAt:'2099-12-31T00:00:00Z',registrationDeadline:'2099-12-30T00:00:00Z',galleryUrls:[]};
+  const roster={id:'r-1',activityId:'a-1',status:'CONFIRMED',participants:[
+    {participantName:'原报名',phone:'13800000001'},{participantName:'测试',phone:'13800000000'}]};
+  let previousKey;
+  const toasts=[];
+  wx.showToast = o=>toasts.push(o.title);
+  respond=async(url,method,data)=>{
+    if (url === '/activities/a-1') return a;
+    if (url === '/activities/a-1/registrations/me/append/'+previousKey && method!=='POST') return roster;
+    if (url.endsWith('/registrations/me/append') && method==='POST') {
+      if (!previousKey) {
+        previousKey=data.requestKey;
+        throw new Error('response lost after committing');
+      }
+      assert.notEqual(data.requestKey,previousKey);
+      assert.deepEqual(data.registration.participants.map(p=>p.participantName),['下一位']);
+      return {...roster,participants:[...roster.participants,{participantName:'下一位',phone:'13800000002'}]};
+    }
+    throw new Error('unexpected request: '+url);
+  };
+  await first.submit();
+  assert.equal(first.data.recoveryNeeded,true);
+  assert.equal(activityOrders.pendingActivityIntent('u-1','a-1',true),previousKey);
+
+  const reopen=signup();
+  reopen.data.append=true;
+  await reopen.load();
+  assert.equal(reopen.data.success,true);
+  assert.deepEqual(toasts,['上次加报已确认']);
+  assert.equal(calls.filter(x=>x.m==='POST').length,1);
+  assert.equal(activityOrders.pendingActivityIntent('u-1','a-1',true),undefined);
+
+  const next=signup();
+  next.data.append=true;
+  next.data.activity.priceCents=0;
+  next.data.participants=[{participantName:'下一位',phone:'13800000002',idNumber:''}];
+  await next.submit();
+  assert.equal(next.data.success,true);
+  assert.equal(calls.filter(x=>x.m==='POST').length,2);
+  assert.deepEqual(toasts,['上次加报已确认','报名已增加']);
+});
+
 test('leader pricing is not presented as a membership tier', () => {
   const lines=quote.quote.lines.map(x=>({...x,tierId:null,tierName:'领队'}));
   assert.match(activityOrders.priceLines({...quote.quote,lines})[0].label,/领队价.*8.00/);

@@ -195,7 +195,7 @@ class MembershipMergeMigrationTest {
       var paidBeforeMigration = db.queryForMap("SELECT * FROM activity_order WHERE id='paid-before-append'");
       var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
-          .containsExactly("62", "63");
+          .containsExactly("62", "63", "64");
       assertThat(db.queryForMap("SELECT * FROM activity_order WHERE id='paid-before-append'")).isEqualTo(paidBeforeMigration);
       assertThat(db.queryForObject("SELECT enabled FROM leader_activity_pricing WHERE id=1",Boolean.class)).isFalse();
       assertThat(db.queryForObject("SELECT count(*) FROM registration_append_receipt",Integer.class)).isZero();
