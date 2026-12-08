@@ -220,6 +220,10 @@ public class ActivityOrderService {
   }
   public Order create(String activityId, String user, Models.RegistrationInput input, String key,
       int expectedTotalCents, String expectedQuoteToken) {
+    return create(activityId,user,input,key,expectedTotalCents,expectedQuoteToken,false);
+  }
+  public Order create(String activityId, String user, Models.RegistrationInput input, String key,
+      int expectedTotalCents, String expectedQuoteToken, boolean append) {
     return tx.execute(s->{
       lockBookingUser(user);
       String fingerprint=requestFingerprint(activityId,input);
@@ -232,7 +236,7 @@ public class ActivityOrderService {
       var preview = quoteLocked(activityId, user, ids.size(), ids);
       if (preview.totalCents() != expectedTotalCents || !Objects.equals(preview.quoteToken(), expectedQuoteToken))
         throw ApiException.conflict("ACTIVITY_PRICE_CHANGED", "报名价格已更新，请重新确认");
-      return reserve(activityId,user,input,preview.quote(),key);
+      return reserve(activityId,user,input,preview.quote(),key,append);
     });
   }
   public Models.Activity setPrice(String id,int price,long version,String actor) {
@@ -311,6 +315,9 @@ public class ActivityOrderService {
 
   /** Internal server-only entry point. Caller must resolve the approved pricing policy first. */
   Order reserve(String activityId,String user,Models.RegistrationInput input,Quote quote,String key) {
+    return reserve(activityId,user,input,quote,key,false);
+  }
+  private Order reserve(String activityId,String user,Models.RegistrationInput input,Quote quote,String key,boolean append) {
     if (key==null||!key.matches("[A-Za-z0-9_-]{8,80}")) throw new ApiException(400,"INVALID_IDEMPOTENCY_KEY","请提供有效请求标识");
     return tx.execute(s->{
       lockBookingUser(user);
@@ -330,8 +337,20 @@ public class ActivityOrderService {
       var selected = selectedPrices(a, participants.size(), optionIds);
       verifySelectedPrices(selected, quote);
       verifyEarlyBirdQuote(a,quote);
-      if(activities.own(activityId,user)!=null || db.queryForObject("SELECT COUNT(*) FROM activity_order WHERE activity_id=? AND user_id=? AND status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')",Integer.class,activityId,user)>0)
+      Order active=activeForActivity(activityId,user);
+      if (append) {
+        if (active != null && active.status().equals("PENDING_PAYMENT"))
+          throw ApiException.conflict("ACTIVITY_ORDER_PENDING", "请先支付或取消待付款订单，再增加报名");
+        if (active == null || !Set.of("PAID","CONFIRMED_FREE").contains(active.status()))
+          throw ApiException.conflict("APPEND_REQUIRES_REGISTRATION", "暂无已确认报名，请从活动详情报名");
+        activities.rejectRepeatParticipants(participants, """
+            SELECT p.participant_name,p.id_number,p.phone FROM activity_order_roster p
+            JOIN activity_order o ON o.id=p.order_id WHERE o.activity_id=? AND o.user_id=?
+              AND o.status IN ('PAID','CONFIRMED_FREE','REFUND_PENDING')
+            """,activityId,user);
+      } else if (active != null || activities.own(activityId,user)!=null) {
         throw ApiException.conflict("ALREADY_REGISTERED","已有有效报名或待付款订单");
+      }
       if(participants.size()>a.capacity()-a.registeredCount())throw ApiException.conflict("ACTIVITY_FULL","活动剩余名额不足");
       if(a.identityRequired())identity.requireReady();
       int total,original;
@@ -606,6 +625,15 @@ public class ActivityOrderService {
       db.update("UPDATE activity_order_refund SET status=?,gateway_refund_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND is_current=TRUE",remote.status(),remote.refundId(),o.id());
       activities.audit(o.userId(),o.id(),"ACTIVITY_REFUND_"+remote.status());
     });
+  }
+  Order activeForActivity(String activityId,String user) {
+    var ids=db.queryForList("""
+        SELECT id FROM activity_order WHERE activity_id=? AND user_id=?
+          AND status IN ('PENDING_PAYMENT','PAID','CONFIRMED_FREE','REFUND_PENDING')
+        ORDER BY CASE WHEN status='PENDING_PAYMENT' THEN 0
+          WHEN status IN ('PAID','CONFIRMED_FREE') THEN 1 ELSE 2 END, created_at DESC, id LIMIT 1
+        """,String.class,activityId,user);
+    return ids.isEmpty()?null:get(ids.getFirst(),user);
   }
   public Models.Page<Order> list(String user,int page,int size) {
     return list(user,null,page,size);

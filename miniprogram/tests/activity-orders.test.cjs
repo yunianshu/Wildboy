@@ -180,13 +180,78 @@ test('a paid activity loads own scoped active order and navigates there even whe
       startAt: "2099-01-01T00:00:00Z", endAt: "2099-01-01T12:00:00Z",
       registrationDeadline: "2098-12-31T00:00:00Z", galleryUrls: [], coverUrl: "",
     };
-    assert.equal(path, "/me/activity-orders?page=0&size=20&activityId=a-1");
-    return { items: [{ ...order, id: "closed", status: "CLOSED" }, order] };
+    assert.equal(path, "/activities/a-1/orders/me");
+    return order;
   };
   await p.load();
   assert.equal(p.data.activity.enabled, false);
   assert.equal(p.data.activeOrder.id, order.id);
-  assert.match(p.data.activeOrderText, /待支付/);
   p.register();
-  assert.deepEqual(nav, ["/pages/activity-orders/index?activityId=a-1&id=ao-1"]);
+  assert.deepEqual(nav, ["/pages/activity-orders/index?activityId=a-1&booking=1"]);
+});
+
+test('my booking lists orders but opens an append form only when confirmed and still bookable', async () => {
+  const p = page('activity-orders');
+  p.onLoad({ activityId:'a-1', booking:'1' });
+  let status='PAID', registeredCount=1;
+  respond = async url => {
+    if (url === '/activities/a-1') return {id:'a-1',title:'活动',status:'PUBLISHED',
+      startAt:'2099-12-20T08:00:00Z',registrationDeadline:'2099-12-19T07:00:00Z',capacity:2,registeredCount,priceCents:1000};
+    if (url.endsWith('/orders/me')) return {...order,status};
+    return {items:[{...order,status}],page:0,hasMore:false};
+  };
+  await p.load();
+  p.appendBooking();
+  assert.deepEqual(nav,['/pages/register/index?id=a-1&append=1']);
+  status='PENDING_PAYMENT';
+  await p.load();
+  p.appendBooking();
+  registeredCount=2;
+  status='PAID';
+  await p.load();
+  p.appendBooking();
+  assert.equal(nav.length,1);
+});
+test('paid append uses a distinct intent, adds only the new person, and never starts payment', async () => {
+  const original = activityOrders.activityIntent('u-1','a-1');
+  const p = signup();
+  p.data.append=true;
+  p.applyProfile({id:'u-1',role:'USER',profileCompleted:true,realName:'原报名人',phone:'13900000000'});
+  assert.equal(p._participantPrefill,null);
+  await p.submit();
+  const sent = calls.find(x=>x.p==='/activities/a-1/orders');
+  assert.equal(sent.d.append,true);
+  assert.notEqual(sent.d.requestKey,original);
+  assert.equal(sent.d.registration.participants[0].participantName,'测试');
+  assert.equal(sent.d.expectedTotalCents,800);
+  assert.equal(payments,0);
+  assert.deepEqual(nav,['/pages/activity-orders/index?activityId=a-1&booking=1']);
+  assert.equal(activityOrders.pendingActivityIntent('u-1','a-1'),original);
+});
+test('free append recovers its own receipt after a lost response, not the prior signup', async () => {
+  const p = signup();
+  p.data.activity.priceCents=0;
+  p.data.append=true;
+  const registration={id:'r-1',activityId:'a-1',status:'CONFIRMED',participants:[
+    {participantName:'原报名',phone:'13800000001'},{participantName:'测试',phone:'13800000000'}]};
+  let key;
+  respond=async(url,method,data)=>{
+    if (url.endsWith('/registrations/me/append') && method==='POST') {
+      key=data.requestKey;
+      assert.equal(data.registration.participants.length,1);
+      throw new Error('lost response');
+    }
+    if (url === '/activities/a-1/registrations/me/append/'+key) return registration;
+    throw new Error('unexpected request: '+url);
+  };
+  await p.submit();
+  assert.equal(p.data.recoveryNeeded,true);
+  await p.recoverRegistration();
+  assert.equal(p.data.success,true);
+  assert.equal(calls.filter(x=>x.m==='POST').length,1);
+  assert.equal(activityOrders.pendingActivityIntent('u-1','a-1',true),undefined);
+});
+test('leader pricing is not presented as a membership tier', () => {
+  const lines=quote.quote.lines.map(x=>({...x,tierId:null,tierName:'领队'}));
+  assert.match(activityOrders.priceLines({...quote.quote,lines})[0].label,/领队价.*8.00/);
 });

@@ -27,6 +27,12 @@ const baseUser = {
   version: 2,
   createdAt: "2026-11-01T00:00:00Z",
 };
+const baseLeaderPricing = {
+  enabled: false, pricingMode: "DISCOUNT", pricingValue: 10000,
+  participantPricing: null, version: 0,
+};
+let leaderPricing: typeof baseLeaderPricing;
+
 let tier: typeof baseTier,
   user: typeof baseUser,
   fetcher: ReturnType<typeof vi.fn>,
@@ -49,9 +55,15 @@ beforeEach(() => {
     user: { id: "admin", nickname: "管理员", role: "ADMIN" },
   });
   vi.spyOn(confirmation, "askConfirm").mockResolvedValue(true);
+  leaderPricing = { ...baseLeaderPricing };
   tier = structuredClone(baseTier);
   user = { ...baseUser };
   fetcher = vi.fn(async (url: string, options: any = {}) => {
+    if (url.endsWith("/leader-activity-pricing")) {
+      if (options.method === "PUT")
+        leaderPricing = { ...JSON.parse(options.body), version: leaderPricing.version + 1 };
+      return ok({ ...leaderPricing });
+    }
     if (options.method) {
       const body = JSON.parse(options.body);
       if (url.includes("/tiers")) {
@@ -99,6 +111,32 @@ async function submit(w: VueWrapper) {
   await flushPromises();
 }
 describe("membership administration", () => {
+  it("configures leader activity pricing without writing memberships or user identities", async () => {
+    const { w } = await view();
+    await button(w, "领队优惠").trigger("click");
+    await flushPromises();
+    expect(w.get('[role="dialog"]').text()).toContain("不绑定会员等级");
+    const enabled = w.get('[aria-label="启用领队优惠"]');
+    expect((enabled.element as HTMLInputElement).checked).toBe(false);
+    await enabled.setValue(true);
+    await submit(w);
+    expect(w.text()).toContain("请选择领队活动的多人优惠范围");
+    expect(writes()).toHaveLength(0);
+    await w.get('[aria-label="领队多人优惠范围"]').setValue("ACCOUNT_ALL");
+    await w.get('[aria-label="领队优惠方式"]').setValue("FIXED");
+    await w.get('[aria-label="领队优惠数值"]').setValue("10");
+    await submit(w);
+    expect(confirmation.askConfirm).toHaveBeenCalledOnce();
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0][0]).toContain("/admin/membership/leader-activity-pricing");
+    expect(JSON.parse(writes()[0][1].body)).toEqual({
+      enabled: true, pricingMode: "FIXED", pricingValue: 1000, participantPricing: "ACCOUNT_ALL", version: 0,
+    });
+    expect(w.text()).toContain("已保存");
+    await enabled.setValue(false);
+    await submit(w);
+    expect(JSON.parse(writes()[1][1].body)).toMatchObject({ enabled: false, pricingValue: 1000, version: 1 });
+  });
   it("loads real users and paginates using the applied server search", async () => {
     const { w } = await view();
     expect(w.text()).toContain("小野");

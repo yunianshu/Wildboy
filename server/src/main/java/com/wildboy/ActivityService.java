@@ -1029,6 +1029,67 @@ public class ActivityService {
   }
 
   @Transactional
+  public Registration appendRegistration(String id, String user, RegistrationInput input, String key) {
+    if (db.queryForList("SELECT id FROM app_user WHERE id=? AND deleted_at IS NULL FOR NO KEY UPDATE",
+        String.class, user).isEmpty())
+      throw new ApiException(401, "UNAUTHENTICATED", "请重新登录");
+    var activity = lock(id);
+    if (activity.status().equals("DRAFT")) throw ApiException.notFound();
+    if (activity.usesActivityOrders())
+      throw ApiException.conflict("PAID_ACTIVITY_ORDER_REQUIRED", "请使用活动报名订单入口确认费用");
+    Registration existing = own(id, user);
+    if (existing == null) throw ApiException.conflict("APPEND_REQUIRES_REGISTRATION", "暂无有效报名，请从活动详情报名");
+    if (appendReceiptExists(existing.id(), key)) return existing;
+    enrollmentOpen(activity);
+    requireRegistrationContact(user);
+    legal.requireCurrent(input.privacyVersion(), input.termsVersion());
+    var people = validatedParticipants(input, activity);
+    if (people.size() > activity.capacity() - activity.registeredCount())
+      throw ApiException.conflict("ACTIVITY_FULL", "活动剩余名额不足");
+    if (activity.identityRequired()) identity.requireReady();
+    rejectRepeatParticipants(people, "SELECT participant_name,id_number,phone FROM registration_participant WHERE registration_id=?", existing.id());
+    int next = db.queryForObject("SELECT COALESCE(MAX(position),-1)+1 FROM registration_participant WHERE registration_id=?",
+        Integer.class, existing.id());
+    for (var person : people) {
+      db.update("INSERT INTO registration_participant(id,registration_id,participant_name,id_number,phone,position,boarding_point) VALUES(?,?,?,?,?,?,?)",
+          UUID.randomUUID().toString(), existing.id(), person.participantName(), identity.encrypt(person.idNumber()),
+          person.phone(), next++, person.boardingPoint());
+    }
+    db.update("UPDATE registration SET version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?", existing.id());
+    db.update("UPDATE activity SET registered_count=registered_count+?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        people.size(), id);
+    db.update("INSERT INTO registration_append_receipt(registration_id,request_key) VALUES(?,?)", existing.id(), key);
+    legal.accept(user, input.privacyVersion(), input.termsVersion(), "REGISTRATION");
+    audit(user, id, "REGISTER_APPEND");
+    return own(id, user);
+  }
+
+  Registration appendedRegistration(String id, String user, String key) {
+    Registration existing = own(id, user);
+    return existing != null && appendReceiptExists(existing.id(), key) ? existing : null;
+  }
+
+  private boolean appendReceiptExists(String id, String key) {
+    return Boolean.TRUE.equals(db.queryForObject(
+        "SELECT EXISTS(SELECT 1 FROM registration_append_receipt WHERE registration_id=? AND request_key=?)",
+        Boolean.class, id, key));
+  }
+
+  private List<String> participantKey(String name, String phone, String idNumber) {
+    return idNumber != null && !idNumber.isBlank() ? List.of("ID", idNumber.strip().toUpperCase(Locale.ROOT))
+        : List.of("CONTACT", name.strip(), phone.replaceAll("[^0-9]", ""));
+  }
+
+  // Use only this account's active roster, and never return a stored identity number.
+  void rejectRepeatParticipants(List<ParticipantInput> people, String rosterSql, Object... rosterArgs) {
+    var seen = new HashSet<>(db.query(rosterSql, (r,n) -> participantKey(r.getString("participant_name"),
+        r.getString("phone"), identity.reveal(r.getString("id_number"))), rosterArgs));
+    for (var person : people)
+      if (!seen.add(participantKey(person.participantName(), person.phone(), person.idNumber())))
+        throw ApiException.conflict("DUPLICATE_PARTICIPANT", "名单中有重复参与人，请只添加未报名的人员");
+  }
+
+  @Transactional
   public void cancelOwn(String id, String user) {
     Activity a = lock(id);
     Registration existing = own(id, user);

@@ -218,10 +218,10 @@ test("returning from a native map keeps the paid signup button steady during ref
   let resolveOrders;
   response = async (path) => {
     if (path === "/activities/" + activity.id) return paid;
-    if (path.startsWith("/me/activity-orders")) return new Promise(resolve => { resolveOrders = resolve; });
+    if (path.endsWith("/orders/me")) return new Promise(resolve => { resolveOrders = resolve; });
     return { items: [], blocks: [] };
   };
-  const emptyOrders = { items: [] };
+  const emptyOrders = null;
   p.onLoad({ id: activity.id });
   p.onShow();
   await waitForActivitySearch();
@@ -245,22 +245,24 @@ test("returning from a native map keeps the paid signup button steady during ref
   assert.ok(updates.every(update => !("pageMotionClass" in update) && update.showSignupLoading !== true));
   p.register();
   assert.deepEqual(navigations, ["/pages/register/index?id=activity-1"]);
-  assert.equal(calls.filter(call => call.path.startsWith("/me/activity-orders")).length, 2);
+  assert.equal(calls.filter(call => call.path.endsWith("/orders/me")).length, 2);
 });
 
 test("a returning detail refresh picks up a new order and hides it when the account changes", async () => {
   const p = page("detail");
   const paid = { ...activity, priceCents: 8800 };
   const order = { id: "order-1", activityId: activity.id, status: "PENDING_PAYMENT" };
-  let results = { items: [] };
-  response = async path => path.startsWith("/me/activity-orders") ? results :
+  let results = null;
+  response = async path => path.endsWith("/orders/me") ? results :
     path === "/activities/" + activity.id ? paid : { items: [], blocks: [] };
   p.onLoad({ id: activity.id });
   await p.load();
-  results = { items: [order] };
+  results = order;
   p.onHide();
   await p.load();
   assert.equal(p.data.activeOrder.id, order.id);
+  p.activityOrders();
+  assert.equal(navigations.pop(), "/pages/activity-orders/index?activityId=activity-1&booking=1");
   let resolveOrders;
   results = new Promise(resolve => { resolveOrders = resolve; });
   p.onHide();
@@ -274,10 +276,10 @@ test("a returning detail refresh picks up a new order and hides it when the acco
   const nextAccount = p.load();
   assert.equal(p.data.activeOrder, null);
   assert.equal(p.data.showSignupLoading, true);
-  results = { items: [] };
+  results = null;
   await nextAccount;
   // The older refresh must not put the previous account's order back.
-  resolveOrders({ items: [order] });
+  resolveOrders(order);
   await pending;
   assert.equal(p.data.activeOrder, null);
   assert.equal(p.data.showSignupLoading, false);

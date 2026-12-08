@@ -20,7 +20,7 @@
     <button class="secondary" bindtap="myActivities">我的报名</button>
   </view>
   <block wx:else>
-    <view class="title">活动报名</view>
+    <view class="title">{{append ? '增加报名' : '活动报名'}}</view>
     <ui-state wx:if="{{loading}}" kind="loading">正在确认活动…</ui-state>
     <ui-state wx:elif="{{error}}" kind="error">
       {{error}}
@@ -42,7 +42,7 @@
         <view wx:elif="{{quote}}">
           <view>应付 {{quoteTotal}}<text wx:if="{{quote.originalTotalCents > quote.totalCents}}" class="muted"> · 优惠前 {{quoteOriginal}}</text></view>
           <view wx:for="{{quoteLines}}" wx:key="key">{{item.label}}</view>
-          <view wx:if="{{quote.participantPricing}}" class="muted">{{quote.participantPricing === 'ACCOUNT_ALL' ? '同行按报名账号等级优惠' : '每单最多 1 个会员优惠名额'}}</view>
+          <view wx:if="{{quote.participantPricing}}" class="muted">{{quote.participantPricing === 'ACCOUNT_ALL' ? '同行均享报名账号优惠' : '每单最多 1 个优惠名额'}}</view>
           <view wx:if="{{quoteEarlyBird}}" class="notice">{{quoteEarlyBird}}</view>
         </view>
         <view wx:elif="{{quoteLoginRequired}}">登录后确认报价<button class="secondary" bindtap="login">微信登录</button></view>
@@ -99,7 +99,7 @@
         <button class="secondary" bindtap="retry" disabled="{{submitting}}">重试</button>
       </view>
       <view class="notice">
-        每个账号每场活动限一笔有效报名，可添加多位参与人。
+        {{append ? "只填写本次增加的参与人，不影响原报名。" : "可一次添加多位参与人。报名成功后还能在「我的报名」增加同行人。"}}
       </view>
       <view wx:if="{{fieldError}}" class="error form-error">
         {{fieldError}}

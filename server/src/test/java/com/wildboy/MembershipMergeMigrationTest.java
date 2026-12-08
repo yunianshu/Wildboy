@@ -183,9 +183,22 @@ class MembershipMergeMigrationTest {
       assertThat(Flyway.configure().dataSource(source).target("46").load().migrate().migrationsExecuted).isEqualTo(1);
       db.update("UPDATE shop_order SET status='SHIPPED',shipped_at=CURRENT_TIMESTAMP-INTERVAL '4 days',confirm_reminded_at=CURRENT_TIMESTAMP WHERE id='order'");
       var legacyAttempt = db.queryForObject("SELECT confirm_reminded_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class);
+      var beforeAdditionalBooking = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).target("61").load();
+      assertThat(beforeAdditionalBooking.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
+          .containsExactlyInAnyOrder("47", "47.1", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61");
+      db.update("""
+          INSERT INTO activity_order (id,order_no,activity_id,activity_title,user_id,request_key,request_fingerprint,
+              status,party_size,original_total_cents,total_cents,quote_json,expires_at)
+          VALUES ('paid-before-append','QA_BEFORE_APPEND','first','QA hike','owner','old-key',repeat('a',64),
+              'PAID',1,1000,800,'{}',CURRENT_TIMESTAMP)
+          """);
+      var paidBeforeMigration = db.queryForMap("SELECT * FROM activity_order WHERE id='paid-before-append'");
       var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
-          .containsExactlyInAnyOrder("47", "47.1", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59");
+          .containsExactly("62", "63");
+      assertThat(db.queryForMap("SELECT * FROM activity_order WHERE id='paid-before-append'")).isEqualTo(paidBeforeMigration);
+      assertThat(db.queryForObject("SELECT enabled FROM leader_activity_pricing WHERE id=1",Boolean.class)).isFalse();
+      assertThat(db.queryForObject("SELECT count(*) FROM registration_append_receipt",Integer.class)).isZero();
       assertThat(db.queryForList("SELECT id FROM activity WHERE archived_at IS NULL ORDER BY id", String.class))
           .containsExactly("first", "second");
       assertThat(db.queryForObject("SELECT legacy_reminder_attempt_at FROM shop_order WHERE id='order'", java.time.OffsetDateTime.class)).isEqualTo(legacyAttempt);

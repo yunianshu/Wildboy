@@ -50,11 +50,12 @@ export function validActivityQuote(q: ActivityQuote, count: number, priceOptionI
   return remaining.size === 0;
 }
 export function priceLines(q:ActivityQuote['quote']) {return (q?.lines||[]).map((x,i)=>{
-  let source=x.tierName ? x.tierName+'会员价' : '标准价';
+  const benefited = x.tierName ? x.tierName + (x.tierId === null && x.tierName === '领队' ? '' : '会员') : '';
+  let source=benefited ? benefited+'价' : '标准价';
   if(x.earlyBird) {
-    source=x.earlyBird.stacked&&x.tierName ? x.tierName+'会员 + 早鸟价'
+    source=x.earlyBird.stacked&&benefited ? benefited+' + 早鸟价'
       :!x.earlyBird.stacked&&x.chargedUnitPriceCents<x.earlyBird.standaloneUnitPriceCents ? source+'（优于早鸟）'
-      :'早鸟价'+(x.tierName&&!x.earlyBird.stacked?'（与会员取较低价）':'');
+      :'早鸟价'+(x.tierName&&!x.earlyBird.stacked?(x.tierId === null && x.tierName === '领队' ? '（与领队价取较低价）' : '（与会员取较低价）'):'');
   }
   const optionLabel = x.priceOptionName ? `${x.priceOptionName} · ` : '';
   return {...x,key:String(i),label:`${optionLabel}${source} ${money(x.chargedUnitPriceCents)} × ${x.quantity} 人${x.earlyBird?.unitDiscountCents ? ` · 早鸟减 ${money(x.earlyBird.unitDiscountCents*x.quantity)}` : ''}`};
@@ -68,9 +69,10 @@ export function earlyBirdQuoteLabel(q:ActivityQuote) {
   if (offer.eligibleParticipants === 0) return '';
   return `本单 ${offer.eligibleParticipants} 人获早鸟资格 · 早鸟减免 ${money(savings)} · ${rule}`;
 }
-export const activityIntent = (user:string,id:string) => checkoutRequestId(user,`activity:${id}`,1);
-export const pendingActivityIntent = (user:string,id:string) => pendingCheckoutRequestId(user,`activity:${id}`,1);
-export const finishActivityIntent = (user:string,id:string,key:string) => finishCheckoutIntent(user,`activity:${id}`,1,key);
+const intentScope = (id:string, append=false) => append ? `activity-append:${id}` : `activity:${id}`;
+export const activityIntent = (user:string,id:string,append=false) => checkoutRequestId(user,intentScope(id,append),1);
+export const pendingActivityIntent = (user:string,id:string,append=false) => pendingCheckoutRequestId(user,intentScope(id,append),1);
+export const finishActivityIntent = (user:string,id:string,key:string,append=false) => finishCheckoutIntent(user,intentScope(id,append),1,key);
 export async function verifyActivityPayment(id:string,current:()=>boolean=()=>true):Promise<ActivityOrder> {
   const s=sessionVersion(); const order=await request<ActivityOrder>(`/activity-orders/${encodeURIComponent(id)}/verify`,'POST');
   if(!current()||!isSessionCurrent(s)) throw new Error('页面或账号已改变，请在活动订单核对');

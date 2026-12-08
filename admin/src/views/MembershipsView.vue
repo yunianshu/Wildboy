@@ -58,6 +58,9 @@ function rulePayload(r: RuleForm): PricingRule {
     ),
   };
 }
+type LeaderActivityPricing = Omit<PricingRule, "scope"> & { version: number };
+const leaderPricingPath = "/admin/membership/leader-activity-pricing";
+
 type Tier = {
   id: string;
   name: string;
@@ -91,7 +94,7 @@ const loading = ref(false),
   error = ref(""),
   success = ref(""),
   conflict = ref(false);
-const opened = ref<"tier" | "user" | null>(null),
+const opened = ref<"tier" | "user" | "leader" | null>(null),
   selectedTier = ref<Tier | null>(null),
   selectedUser = ref<Member | null>(null);
 const route = inject(routeLocationKey, null);
@@ -155,11 +158,13 @@ const userForm = reactive({
   customerType: "GUEST" as CustomerType,
   tierId: "",
 });
+const leaderConfig = ref<LeaderActivityPricing | null>(null);
+const leaderForm = reactive<RuleForm>(rulesForForm()[0]);
 const snapshot = ref("");
 const dirty = computed(
   () =>
     !!opened.value &&
-    JSON.stringify(opened.value === "tier" ? tierForm : userForm) !==
+    JSON.stringify(opened.value === "tier" ? tierForm : opened.value === "leader" ? leaderForm : userForm) !==
       snapshot.value,
 );
 let epoch = 0;
@@ -177,6 +182,8 @@ function reset() {
     rules: rulesForForm(),
   });
   Object.assign(userForm, { customerType: "GUEST", tierId: "" });
+  leaderConfig.value = null;
+  Object.assign(leaderForm, rulesForForm()[0]);
   query.value = "";
   customerType.value = "";
   applied.query = "";
@@ -276,6 +283,29 @@ function openTier(t: Tier | null) {
   error.value = "";
   success.value = "";
 }
+function fillLeader(config: LeaderActivityPricing) {
+  leaderConfig.value = config;
+  Object.assign(leaderForm, rulesForForm([{ ...config, scope: "ACTIVITY" }])[0]);
+  snapshot.value = JSON.stringify(leaderForm);
+}
+async function openLeader() {
+  if (busy.value || loading.value || !currentUser.value) return;
+  const n = epoch, actor = currentUser.value;
+  busy.value = true;
+  error.value = "";
+  success.value = "";
+  try {
+    const config = await request<LeaderActivityPricing>(leaderPricingPath);
+    if (n !== epoch || actor !== currentUser.value) return;
+    fillLeader(config);
+    opened.value = "leader";
+    conflict.value = false;
+  } catch (e) {
+    if (n === epoch) failure(e);
+  } finally {
+    if (n === epoch) busy.value = false;
+  }
+}
 function openUser(u: Member) {
   if (busy.value || loading.value || !currentUser.value) return;
   fillUser(u);
@@ -321,6 +351,13 @@ async function reloadEditor() {
   busy.value = true;
   error.value = "";
   try {
+    if (opened.value === "leader") {
+      const latest = await request<LeaderActivityPricing>(leaderPricingPath);
+      if (n !== epoch || actor !== currentUser.value) return;
+      fillLeader(latest);
+      conflict.value = false;
+      return;
+    }
     const t = await request<Tier[]>("/admin/membership/tiers");
     let u: Member | undefined;
     if (opened.value === "user" && selectedUser.value) {
@@ -381,6 +418,22 @@ async function save() {
         return;
       }
     }
+  } else if (opened.value === "leader") {
+    if (!leaderConfig.value) return;
+    if (leaderForm.enabled && !leaderForm.participantPricing) {
+      error.value = "请选择领队活动的多人优惠范围";
+      return;
+    }
+    const discount = leaderForm.pricingMode === "DISCOUNT";
+    const scaled = Number(leaderForm.value) * (discount ? 1000 : 100);
+    if (leaderForm.enabled && (leaderForm.value === "" || !Number.isFinite(scaled) ||
+        Math.abs(scaled - Math.round(scaled)) > 0.000001 ||
+        scaled < (discount || leaderForm.pricingMode === "REDUCTION" ? 1 : 0) ||
+        scaled > (discount ? 10000 : 100000000))) {
+      error.value = discount ? "请输入 0.001–10 折，最多三位小数"
+        : "请输入有效的金额，最多两位小数；减免金额须大于 0 元。";
+      return;
+    }
   } else if (
     userForm.customerType === "MEMBER" &&
     !tiers.value.some((t) => t.id === userForm.tierId && t.enabled)
@@ -435,6 +488,27 @@ async function save() {
           ? { ...u, tierName: saved.name, tierEnabled: saved.enabled }
           : u,
       );
+    } else if (opened.value === "leader" && leaderConfig.value) {
+      const { pricingMode, pricingValue, participantPricing } = leaderForm.enabled
+        ? rulePayload(leaderForm) : leaderConfig.value;
+      if (leaderForm.enabled && dirty.value) {
+        const confirmed = await askConfirm({
+          title: "保存领队活动优惠？",
+          description: "这条规则适用于所有领队账号之后的新报名，不影响普通会员、商品或已生成的订单。",
+          confirmLabel: "确认保存",
+        });
+        if (!confirmed || n !== epoch || actor !== currentUser.value) return;
+      }
+      const saved = await request<LeaderActivityPricing>(leaderPricingPath, {
+        method: "PUT",
+        body: JSON.stringify({
+          enabled: leaderForm.enabled,
+          pricingMode, pricingValue, participantPricing,
+          version: leaderConfig.value.version,
+        }),
+      });
+      if (n !== epoch || actor !== currentUser.value) return;
+      fillLeader(saved);
     } else if (selectedUser.value) {
       const saved = await request<Member>(
         `/admin/membership/users/${encodeURIComponent(selectedUser.value.id)}`,
@@ -482,15 +556,20 @@ useForegroundRefresh(() => {
   <main class="workspace member-workspace">
     <header class="page-heading">
       <h1>会员管理</h1>
-      <button
-        v-if="section === 'tiers'"
-        class="primary"
-        type="button"
-        :disabled="busy || loading"
-        @click="openTier(null)"
-      >
-        <AppIcon name="plus" :size="16" />新建等级
-      </button>
+      <div class="member-header-actions">
+        <button class="secondary" type="button" :disabled="busy || loading" @click="openLeader">
+          领队优惠
+        </button>
+        <button
+          v-if="section === 'tiers'"
+          class="primary"
+          type="button"
+          :disabled="busy || loading"
+          @click="openTier(null)"
+        >
+          <AppIcon name="plus" :size="16" />新建等级
+        </button>
+      </div>
     </header>
     <nav class="task-tabs" aria-label="会员管理视图">
       <button
@@ -680,14 +759,14 @@ useForegroundRefresh(() => {
               ? selectedTier
                 ? "编辑会员等级"
                 : "新建会员等级"
-              : "编辑用户身份"
+              : opened === "leader" ? "领队活动优惠" : "编辑用户身份"
           }}
         </h2></template
       >
       <p v-if="error" class="error-box" role="alert">{{ error }}</p>
       <p v-if="success" role="status">{{ success }}</p>
       <button
-        v-if="selectedTier || selectedUser"
+        v-if="selectedTier || selectedUser || opened === 'leader'"
         class="member-reload"
         :class="conflict ? 'secondary' : 'text-button'"
         :disabled="busy"
@@ -787,6 +866,43 @@ useForegroundRefresh(() => {
               </div>
             </div>
           </template>
+          <template v-else-if="opened === 'leader'">
+            <p class="member-field-note">
+              只适用于「用户业务身份」设为领队的账号，不绑定会员等级。只影响新的活动报名，不影响商城或历史订单。
+            </p>
+            <label class="checkbox-field">
+              <input v-model="leaderForm.enabled" aria-label="启用领队优惠" type="checkbox" />
+              启用领队活动优惠
+            </label>
+            <template v-if="leaderForm.enabled">
+              <label>
+                多人优惠范围
+                <select v-model="leaderForm.participantPricing" aria-label="领队多人优惠范围" required>
+                  <option :value="null">请选择</option>
+                  <option value="ACCOUNT_ALL">同行全部享受领队价</option>
+                  <option value="ONE_BENEFIT">每单最多 1 个优惠名额</option>
+                </select>
+              </label>
+              <div class="member-pricing">
+                <label>
+                  优惠方式
+                  <select v-model="leaderForm.pricingMode" aria-label="领队优惠方式"
+                    @change="leaderForm.value = leaderForm.pricingMode === 'DISCOUNT' ? 10 : ''">
+                    <option value="DISCOUNT">打折</option>
+                    <option value="FIXED">固定价格</option>
+                    <option value="REDUCTION">减免金额</option>
+                  </select>
+                </label>
+                <label>
+                  {{ leaderForm.pricingMode === "DISCOUNT" ? "折扣（折）" : "金额（元）" }}
+                  <input v-model.number="leaderForm.value" aria-label="领队优惠数值" type="number"
+                    :min="leaderForm.pricingMode === 'DISCOUNT' ? 0.001 : leaderForm.pricingMode === 'REDUCTION' ? 0.01 : 0"
+                    :max="leaderForm.pricingMode === 'DISCOUNT' ? 10 : 1000000"
+                    :step="leaderForm.pricingMode === 'DISCOUNT' ? 0.001 : 0.01" required />
+                </label>
+              </div>
+            </template>
+          </template>
           <template v-else
             ><div class="member-identity">
               <strong>{{ selectedUser?.nickname }}</strong
@@ -821,7 +937,7 @@ useForegroundRefresh(() => {
               </select></label
             >
             <p class="member-field-note">
-              只有会员关联等级；散客和领队不关联等级。领队不获得管理员权限。
+              散客和领队不绑定会员等级。领队不获得管理员权限。领队活动价在「领队优惠」单独配置。
             </p>
           </template>
         </fieldset>
@@ -835,7 +951,7 @@ useForegroundRefresh(() => {
             关闭
           </button>
           <button class="primary" type="submit" :disabled="busy || conflict">
-            {{ busy ? "保存中…" : opened === "tier" ? "保存等级" : "保存身份" }}
+            {{ busy ? "保存中…" : opened === "tier" ? "保存等级" : opened === "leader" ? "保存领队优惠" : "保存身份" }}
           </button>
         </div>
       </form>
@@ -843,6 +959,11 @@ useForegroundRefresh(() => {
   </main>
 </template>
 <style scoped>
+.member-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .rule-card {
   border: 1px solid var(--admin-line);
   border-radius: 14px;

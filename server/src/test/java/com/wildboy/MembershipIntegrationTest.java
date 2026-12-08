@@ -120,6 +120,94 @@ class MembershipIntegrationTest {
     assertThat(memberships.price(user.id(),Scope.ACTIVITY,1000).priceCents()).isEqualTo(500);
     assertThat(memberships.price(user.id(),Scope.SHOP,1000).priceCents()).isEqualTo(900);
   }
+  @Test void leaderPricingIsSeparateExplicitAndKeepsExistingOrderPrices() throws Exception {
+    final String endpoint="/api/v1/admin/membership/leader-activity-pricing";
+    final String assignPath="/api/v1/admin/membership/users/"+user.id();
+    // A misleading tier name must not connect that tier to the LEADER role.
+    var legacyTier=memberships.create(new TierInput("领队",0,true,
+        List.of(new PricingRule(Scope.ACTIVITY,true,PricingMode.FIXED,999,"ACCOUNT_ALL"),
+            new PricingRule(Scope.SHOP,true,PricingMode.FIXED,500)),null),admin.id());
+    mvc.perform(put(assignPath).header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(new Assignment(CustomerType.LEADER,null,0L))))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.customerType").value("LEADER"))
+        .andExpect(jsonPath("$.tierId").doesNotExist());
+
+    mvc.perform(get(endpoint).header("Authorization",adminToken))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false))
+        .andExpect(jsonPath("$.version").value(0));
+    assertThat(memberships.price(user.id(),Scope.ACTIVITY,2000).priceCents()).isEqualTo(2000);
+
+    var rule=new LeaderActivityPricing(true,PricingMode.FIXED,1000,"ACCOUNT_ALL",0L);
+    var body=json.writeValueAsString(rule);
+    mvc.perform(get(endpoint).header("Authorization",token)).andExpect(status().isForbidden());
+    mvc.perform(put(endpoint).header("Authorization",token).contentType("application/json").content(body))
+        .andExpect(status().isForbidden());
+    mvc.perform(put(endpoint).header("Authorization",adminToken).contentType("application/json")
+        .content(body.replace("\"ACCOUNT_ALL\"","null"))).andExpect(status().isBadRequest());
+    mvc.perform(put(endpoint).header("Authorization",adminToken).contentType("application/json")
+        .content(body.replace("1000","1000.5"))).andExpect(status().isBadRequest());
+    mvc.perform(put(endpoint).header("Authorization",adminToken).contentType("application/json").content(body))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+
+    assertThat(memberships.me(user.id()).customerType()).isEqualTo("LEADER");
+    assertThat(memberships.me(user.id()).tierId()).isNull();
+    assertThat(memberships.price(user.id(),Scope.SHOP,1001).priceCents()).isEqualTo(1001);
+    var another=auth.user("qa:leader-price-"+UUID.randomUUID(),"Tier comparison","USER");
+    assertThat(memberships.price(another.id(),Scope.ACTIVITY,2000).priceCents()).isEqualTo(2000);
+    memberships.assign(another.id(),new Assignment(CustomerType.MEMBER,legacyTier.id(),0L),admin.id());
+    assertThat(memberships.price(another.id(),Scope.ACTIVITY,2000).priceCents()).isEqualTo(999);
+
+    var start=java.time.OffsetDateTime.now().plusDays(8);
+    var draft=mvc.perform(post("/api/v1/admin/activities").header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(Map.ofEntries(
+            Map.entry("title","Local leader pricing fixture"),Map.entry("category","WEEKLY"),
+            Map.entry("coverUrl","/assets/category-weekly.jpg"),Map.entry("galleryUrls",List.of()),
+            Map.entry("summary","Local fixture"),Map.entry("description","Synthetic hike"),
+            Map.entry("location","测试地点"),Map.entry("meetingPoint","测试集合点"),
+            Map.entry("startAt",start.toString()),Map.entry("endAt",start.plusHours(4).toString()),
+            Map.entry("registrationDeadline",start.minusDays(1).toString()),Map.entry("capacity",8),
+            Map.entry("priceCents",0),Map.entry("identityRequired",false)))))
+        .andExpect(status().isCreated()).andReturn();
+    var activity=json.readTree(draft.getResponse().getContentAsByteArray());
+    String activityId=activity.path("id").asText();
+    String api="/api/v1/activities/"+activityId;
+    String adminApi="/api/v1/admin/activities/"+activityId;
+    var priced=mvc.perform(post(adminApi+"/price").header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(Map.of("priceCents",2000,"version",activity.path("version").asLong()))))
+        .andExpect(status().isOk()).andReturn();
+    var pricedVersion=json.readTree(priced.getResponse().getContentAsByteArray()).path("version").asLong();
+    mvc.perform(post(adminApi+"/publish").header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(Map.of("version",pricedVersion)))).andExpect(status().isOk());
+    mvc.perform(get(api+"/quote").header("Authorization",token).param("participants","2"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(2000))
+        .andExpect(jsonPath("$.participantPricing").value("ACCOUNT_ALL"))
+        .andExpect(jsonPath("$.quote.lines[0].tierName").value("领队"))
+        .andExpect(jsonPath("$.quote.lines[0].tierId").doesNotExist());
+    db.update("UPDATE app_user SET real_name=?,phone=?,profile_completed_at=CURRENT_TIMESTAMP WHERE id=?","测试账号","13800000000",user.id());
+    var registration=Map.of("participants",List.of(
+        Map.of("participantName","测试甲","phone","13800000000"),
+        Map.of("participantName","测试乙","phone","13800000001")),"privacyVersion",1,"termsVersion",1);
+    var booking=mvc.perform(post(api+"/orders").header("Authorization",token).contentType("application/json")
+        .content(json.writeValueAsString(Map.of("requestKey","local-leader-booking","registration",registration,
+            "expectedTotalCents",2000))))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(2000)).andReturn();
+    var orderId=json.readTree(booking.getResponse().getContentAsByteArray()).path("id").asText();
+    mvc.perform(put(endpoint).header("Authorization",adminToken).contentType("application/json").content(body))
+        .andExpect(status().isConflict());
+    var oneBenefit=new LeaderActivityPricing(true,PricingMode.FIXED,1000,"ONE_BENEFIT",1L);
+    mvc.perform(put(endpoint).header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(oneBenefit))).andExpect(status().isOk());
+    mvc.perform(get(api+"/quote").header("Authorization",token).param("participants","2"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(3000));
+    var off=new LeaderActivityPricing(false,PricingMode.FIXED,1000,"ONE_BENEFIT",2L);
+    mvc.perform(put(endpoint).header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(off))).andExpect(status().isOk());
+    mvc.perform(get(api+"/quote").header("Authorization",token).param("participants","2"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(4000));
+    mvc.perform(get("/api/v1/activity-orders/"+orderId).header("Authorization",token))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(2000))
+        .andExpect(jsonPath("$.quote.lines[0].tierVersion").value(1));
+  }
   @Test void onlyActivityAndShopRulesAreAcceptedByApiAndDatabase() throws Exception {
     assertThat(Scope.values()).containsExactly(Scope.ACTIVITY,Scope.SHOP);
     var tier=tier(PricingMode.FIXED,500);

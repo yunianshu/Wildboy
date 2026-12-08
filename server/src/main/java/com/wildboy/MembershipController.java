@@ -13,6 +13,11 @@ public class MembershipController {
   private final MembershipService memberships;
   public MembershipController(MembershipService memberships) { this.memberships=memberships; }
   @GetMapping("/me/membership") MembershipUser me(@AuthenticationPrincipal Models.User user) { return memberships.me(user.id()); }
+  @GetMapping("/admin/membership/leader-activity-pricing")
+  LeaderActivityPricing leaderActivityPricing() { return memberships.leaderActivityPricing(); }
+  @PutMapping("/admin/membership/leader-activity-pricing")
+  LeaderActivityPricing saveLeaderActivityPricing(@Valid @RequestBody LeaderActivityPricing input,
+      @AuthenticationPrincipal Models.User user) { return memberships.saveLeaderActivityPricing(input,user.id()); }
   @GetMapping("/admin/membership/tiers") List<Tier> tiers() { return memberships.tiers(); }
   @PostMapping("/admin/membership/tiers") ResponseEntity<Tier> create(@Valid @RequestBody TierInput input,@AuthenticationPrincipal Models.User user) { return ResponseEntity.status(201).body(memberships.create(input,user.id())); }
   @PutMapping("/admin/membership/tiers/{id}") Tier edit(@PathVariable String id,@Valid @RequestBody TierInput input,@AuthenticationPrincipal Models.User user) { return memberships.edit(id,input,user.id()); }

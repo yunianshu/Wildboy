@@ -1,10 +1,28 @@
 <view class="page activity-orders-page page-motion {{pageMotionClass}}">
-  <view class="title">我的活动订单</view>
-  <view class="muted page-intro">收费活动的报名订单在此支付、核对与退款；免费活动记录在“报名记录”。</view>
+  <view class="title">{{booking ? '我的报名' : '我的活动订单'}}</view>
+  <view class="muted page-intro">{{booking ? bookingTitle : '收费活动的报名订单在此支付、核对与退款；免费活动记录在“报名记录”。'}}</view>
+  <view wx:if="{{booking && loggedIn && !loading && bookingAllowed}}" class="page-intro">
+    <button wx:if="{{(freeBooking && freeRegistration) || bookingStatus === 'PAID' || bookingStatus === 'CONFIRMED_FREE'}}"
+      class="primary ui-button ui-button-block" bindtap="appendBooking" disabled="{{!!busyId}}">增加报名</button>
+    <view wx:elif="{{bookingStatus === 'PENDING_PAYMENT'}}" class="muted">请先支付或取消待付款订单，再增加报名。</view>
+  </view>
+  <block wx:if="{{freeBooking && loggedIn}}">
+    <view wx:if="{{freeRegistration}}" class="order-card">
+      <view class="order-head"><text class="order-title">已报名 {{freeRegistration.participants.length}} 人</text><text class="badge ok">免费报名</text></view>
+      <view wx:for="{{freeRegistration.participants}}" wx:key="id" class="participant-row">
+        <text class="participant-name">{{item.participantName}}</text>
+      </view>
+      <view wx:if="{{freeCanCancel}}" class="order-actions">
+        <button class="secondary small-button" bindtap="cancelFree" disabled="{{!!busyId}}">取消全部报名</button>
+      </view>
+    </view>
+    <ui-state wx:else kind="empty">暂无有效报名</ui-state>
+    <view wx:if="{{error}}" class="error">{{error}}</view>
+  </block>
   <ui-state wx:if="{{!loggedIn}}" kind="empty">登录后查看自己的活动订单<button class="primary ui-button ui-button-block" bindtap="login">微信登录</button></ui-state>
-  <section-tabs wx:if="{{loggedIn}}" class="section-tabs activity-order-tabs" items="{{filters}}" selected="{{status}}"
+  <section-tabs wx:if="{{loggedIn && !freeBooking}}" class="section-tabs activity-order-tabs" items="{{filters}}" selected="{{status}}"
     label="订单状态" fill="{{true}}" disabled="{{!!busyId}}" bind:select="filterStatus" />
-  <view class="{{loggedIn ? 'section-tab-panel' : ''}}">
+  <view wx:if="{{!freeBooking}}" class="{{loggedIn ? 'section-tab-panel' : ''}}">
     <ui-state wx:if="{{loading}}" kind="loading">正在加载活动订单…</ui-state>
     <ui-state wx:if="{{loggedIn && error && !items.length}}" kind="error">
       {{error}}

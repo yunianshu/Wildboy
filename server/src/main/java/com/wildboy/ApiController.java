@@ -95,6 +95,24 @@ public class ApiController {
     return ResponseEntity.status(r.created() ? 201 : 200).body(r.registration());
   }
 
+  public record AppendRegistrationInput(
+      @jakarta.validation.constraints.Pattern(regexp="[A-Za-z0-9_-]{8,80}")
+      @jakarta.validation.constraints.NotNull String requestKey,
+      @jakarta.validation.constraints.NotNull @Valid RegistrationInput registration) {}
+
+  @PostMapping("/activities/{id}/registrations/me/append")
+  Registration appendRegistration(@PathVariable String id, @AuthenticationPrincipal User user,
+      @Valid @RequestBody AppendRegistrationInput input) {
+    return activities.appendRegistration(id, user.id(), input.registration(), input.requestKey());
+  }
+
+  @GetMapping("/activities/{id}/registrations/me/append/{key}")
+  Object appendedRegistration(@PathVariable String id, @AuthenticationPrincipal User user, @PathVariable String key) {
+    activities.get(id, false);
+    var result = activities.appendedRegistration(id, user.id(), key);
+    return result == null ? com.fasterxml.jackson.databind.node.NullNode.getInstance() : result;
+  }
+
   @DeleteMapping("/activities/{id}/registrations/me")
   ResponseEntity<Void> cancelOwn(@PathVariable String id, @AuthenticationPrincipal User user) {
     activities.cancelOwn(id, user.id());

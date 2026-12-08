@@ -107,22 +107,62 @@ public class MembershipService {
     db.update("UPDATE app_user SET customer_type=?,membership_tier_id=?,membership_version=membership_version+1 WHERE id=?",input.customerType().name(),tierId,id);
     activities.audit(actor,id,"MEMBERSHIP_ASSIGN");return me(id);
   }
+  public LeaderActivityPricing leaderActivityPricing() {
+    return leaderActivityPricing(false);
+  }
+  private LeaderActivityPricing leaderActivityPricing(boolean lock) {
+    return db.queryForObject("""
+        SELECT enabled,pricing_mode,pricing_value,participant_pricing,version
+        FROM leader_activity_pricing WHERE id=1
+        """ + (lock ? " FOR SHARE" : ""),
+        (r,n) -> new LeaderActivityPricing(r.getBoolean(1), PricingMode.valueOf(r.getString(2)),
+            r.getInt(3),r.getString(4),r.getLong(5)));
+  }
+  @Transactional
+  public LeaderActivityPricing saveLeaderActivityPricing(LeaderActivityPricing input,String actor) {
+    var mode = input.pricingMode();
+    var value = input.pricingValue();
+    var participantPricing = input.participantPricing();
+    if (input.enabled()==null || mode==null || value==null || value<0 || value>100000000
+        || (mode==PricingMode.DISCOUNT && (value<1 || value>10000))
+        || (input.enabled() && mode==PricingMode.REDUCTION && value==0))
+      throw new ApiException(400,"INVALID_PRICING_RULES","领队优惠数值无效，请核对金额或折扣");
+    if (participantPricing==null ? input.enabled() : !Set.of("ACCOUNT_ALL","ONE_BENEFIT").contains(participantPricing))
+      throw new ApiException(400,"PARTICIPANT_PRICING_REQUIRED","启用领队优惠时，请明确选择多人优惠范围");
+    int updated=db.update("""
+        UPDATE leader_activity_pricing SET enabled=?,pricing_mode=?,pricing_value=?,participant_pricing=?,
+            version=version+1 WHERE id=1 AND version=?
+        """, input.enabled(),mode.name(),value,participantPricing,input.version());
+    if(updated!=1) throw ApiException.conflict("STALE_VERSION","领队活动优惠已被修改，请重新加载后保存");
+    activities.audit(actor,"leader-activity-pricing","LEADER_ACTIVITY_PRICING_EDIT");
+    return leaderActivityPricing();
+  }
   @Transactional
   public String activityParticipantPricing(String userId) {
     var user=db.query("SELECT customer_type,membership_tier_id FROM app_user WHERE id=? FOR SHARE",(r,n)->new String[]{r.getString(1),r.getString(2)},userId).stream().findFirst().orElseThrow(ApiException::notFound);
+    if("LEADER".equals(user[0])) {
+      var rule=leaderActivityPricing(true);
+      return rule.enabled() ? rule.participantPricing() : null;
+    }
     if(!"MEMBER".equals(user[0]) || user[1]==null) return null;
     var tier=tier(user[1],true);
     if(!tier.enabled()) return null;
     return tier.rules().stream().filter(r->r.scope()==Scope.ACTIVITY && r.enabled()).map(PricingRule::participantPricing).findFirst().orElse(null);
   }
 
-  // Lock order: app_user -> membership_tier -> commerce resource. Admin edits never lock in reverse.
+  // Lock order: app_user -> price policy (member tier or leader rule) -> commerce resource.
   // Public quotations are estimates; order creation always re-runs this inside its own transaction.
   @Transactional
   public Pricing price(String userId,Scope scope,int basePriceCents) {
     if(scope==null || basePriceCents<0 || basePriceCents>100000000) throw new ApiException(400,"INVALID_PRICE","金额或业务范围无效");
     var user=db.query("SELECT customer_type,membership_tier_id FROM app_user WHERE id=? FOR SHARE",(r,n)->new String[]{r.getString(1),r.getString(2)},userId).stream().findFirst().orElseThrow(ApiException::notFound);
     var original=new Pricing(basePriceCents,basePriceCents,null,null,null,null,null);
+    if("LEADER".equals(user[0]) && scope==Scope.ACTIVITY) {
+      var rule=leaderActivityPricing(true);
+      // A labelled pricing snapshot with no tier ID is role pricing, not membership.
+      return rule.enabled() ? priceWithRule(basePriceCents,null,"领队",rule.version(),
+          rule.pricingMode().name(),rule.pricingValue()) : original;
+    }
     if(!"MEMBER".equals(user[0]) || user[1]==null) return original;
     var tier=tier(user[1],true);
     if(!tier.enabled()) return original;

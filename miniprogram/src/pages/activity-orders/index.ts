@@ -1,8 +1,8 @@
 import { enterPage } from "../../utils/page-motion";
 import { ApiError, request, hasSession, sessionVersion, isSessionCurrent, isAccessDenied } from '../../utils/api';
-import { message, safeId, dateLabel } from '../../utils/domain';
+import { activityView, message, safeId, dateLabel } from '../../utils/domain';
 import { money } from '../../utils/shop';
-import { Participant } from '../../utils/models';
+import { Activity, Participant, Registration } from '../../utils/models';
 import { ActivityOrder, ActivityRefund, activityOrderStatus, activityRefundStatus, payActivityOrder, verifyActivityPayment, priceLines } from '../../utils/activity-orders';
 type Row=ActivityOrder & {statusText:string;totalText:string;originalText:string;expiresText:string;lines:ReturnType<typeof priceLines>};
 Page({
@@ -13,6 +13,8 @@ Page({
       { code: "PAID", name: "已付款" },
       { code: "REFUND_PENDING", name: "退款中" },
     ],
+    booking: false, freeBooking: false, bookingAllowed: false, bookingStatus: "", bookingTitle: "",
+    freeRegistration: null as Registration | null, freeCanCancel: false,
     pageMotionClass: "", items: [] as Row[], loggedIn: false, status: "",
     loading: false, loadingMore: false, error: "",
     paymentNotice: null as { orderId: string; text: string } | null,
@@ -21,7 +23,11 @@ Page({
     refundStatus: "", reason: "", refundError: "", participantsId: "", participants: [] as Participant[],
   },
   _epoch:0,_session:-1,
-  onLoad(o:Record<string,string>){this.setData({selectedId:safeId(o.id),activityId:safeId(o.activityId)});},
+  onLoad(o:Record<string,string>) {
+    const activityId = safeId(o.activityId);
+    this.setData({ selectedId:safeId(o.id), activityId, booking: !!activityId && o.booking === "1" });
+    if (activityId && o.booking === "1") wx.setNavigationBarTitle?.({ title: "我的报名" });
+  },
   async onShow() {
     enterPage(this);
     const session = sessionVersion();
@@ -34,6 +40,8 @@ Page({
   clear(loggedIn = false) {
     this._epoch++;
     this.setData({
+      freeBooking: false, bookingAllowed: false, bookingStatus: "", bookingTitle: "",
+      freeRegistration: null, freeCanCancel: false,
       items: [], loggedIn, loading: false, loadingMore: false, busyId: "", paymentNotice: null,
       page: 0, hasMore: false, confirmId: "", confirmAction: "", refundId: "", refund: null,
       refundStatus: "", reason: "", refundError: "", participantsId: "", participants: [],
@@ -66,6 +74,10 @@ Page({
     this.setData({loggedIn,loading:!more,loadingMore:more,error:'',...(more?{}:{items:[],hasMore:false})});
     if(!loggedIn){this.setData({loading:false,loadingMore:false});return;}
     try {
+      if (!more && this.data.booking) {
+        await this.loadBooking(n,s);
+        if (!this.current(n,s) || this.data.freeBooking) return;
+      }
       const filter = this.data.activityId ? `&activityId=${this.data.activityId}` : '';
       const status = this.data.status ? '&status=' + encodeURIComponent(this.data.status) : '';
       const result=await request<{items:ActivityOrder[];page:number;hasMore:boolean}>(`/me/activity-orders?page=${page}&size=20${filter}${status}`);
@@ -80,6 +92,44 @@ Page({
       this.setData({items:[...previous,...rows.filter(o=>!ids.has(o.id))],page:result.page,hasMore:result.hasMore});
     }catch(e){if(this.checkAccess(n,s,e))this.setData({error:message(e)});}
     finally{if(this.checkAccess(n,s))this.setData({loading:false,loadingMore:false});}
+  },
+  async loadBooking(n:number, s:number) {
+    const id = this.data.activityId;
+    const a = activityView(await request<Activity>(`/activities/${id}`));
+    if (!this.current(n,s)) return;
+    if (a.usesActivityOrders) {
+      const order = await request<Pick<ActivityOrder,"status"> | null>(`/activities/${id}/orders/me`);
+      if (this.current(n,s)) this.setData({bookingAllowed:a.enabled, bookingTitle:a.title, bookingStatus:order?.status || ""});
+    } else {
+      const registration = await request<Registration | null>(`/activities/${id}/registrations/me`);
+      if (this.current(n,s)) this.setData({freeBooking:true, bookingAllowed:a.enabled, bookingTitle:a.title,
+        freeRegistration:registration, freeCanCancel:a.canCancel});
+    }
+  },
+  appendBooking() {
+    if (!this.data.booking || !this.data.bookingAllowed || !this.canAct()) return;
+    const eligible = this.data.freeBooking ? this.data.freeRegistration?.status === "CONFIRMED"
+      : ["PAID","CONFIRMED_FREE"].includes(this.data.bookingStatus);
+    if (eligible) wx.navigateTo({url: `/pages/register/index?id=${this.data.activityId}&append=1`});
+  },
+  async cancelFree() {
+    if (!this.data.freeCanCancel || !this.data.freeRegistration || !this.canAct()) return;
+    const n=this._epoch, s=this._session;
+    this.setData({busyId:"free-registration"});
+    try {
+      const result = await wx.showModal({title:"取消报名？", content:"已登记的所有参与人都会取消，包含后来增加的人员。",
+        confirmText:"确认取消", confirmColor:"#8A4B31"});
+      if (!result.confirm || !this.current(n,s)) return;
+      await request(`/activities/${this.data.activityId}/registrations/me`, "DELETE");
+      if (this.current(n,s)) {
+        this.setData({freeRegistration:null,freeCanCancel:false});
+        wx.showToast({title:"报名已取消",icon:"success"});
+      }
+    } catch (e) {
+      if (this.checkAccess(n,s,e)) this.setData({error:message(e)});
+    } finally {
+      if (this.checkAccess(n,s)) this.setData({busyId:""});
+    }
   },
   filterStatus(event: WechatMiniprogram.CustomEvent<{ code: string }>) {
     const status = event.detail.code;
@@ -103,7 +153,16 @@ Page({
     if (row?.orderNo && this.canAct()) wx.setClipboardData({ data: row.orderNo });
   },
   more(){void this.load(true);},retry(){void this.load();},login(){wx.navigateTo({url:'/pages/login/index'});},
-  update(o:ActivityOrder){this.setData({items:this.data.items.map(x=>x.id===o.id?this.row(o):x)});},
+  update(o:ActivityOrder){
+    this.setData({items:this.data.items.map(x=>x.id===o.id?this.row(o):x)});
+    if (this.data.booking) {
+      const n=this._epoch,s=this._session;
+      this.setData({bookingAllowed:false});
+      void this.loadBooking(n,s).catch((e:unknown)=>{
+        if (this.checkAccess(n,s,e)) this.setData({error:message(e)});
+      });
+    }
+  },
   async pay(e:WechatMiniprogram.TouchEvent){
     const row=this.data.items.find(o=>o.id===e.currentTarget.dataset.id);if(!this.canAct()||!row||row.status!=='PENDING_PAYMENT'||row.totalCents<=0)return;
     const n=this._epoch,s=this._session;this.setData({busyId:row.id,error:'',paymentNotice:null});

@@ -247,6 +247,104 @@ class ActivityOrderHttpContractTest {
         "expectedQuoteToken", quote.path("quoteToken").asText()), 200);
     assertThat(order.path("status").asText()).isEqualTo("CONFIRMED_FREE");
     assertSeats(activity.path("id").asText(), 1, 1);
+    var next=request("POST",path+"/orders",ownerToken,Map.of(
+        "requestKey","free-option-append","expectedTotalCents",0,"append",true,
+        "expectedQuoteToken",quote.path("quoteToken").asText(),
+        "registration",Map.of("participants",List.of(Map.of("participantName","新志愿者",
+            "phone","13800000001","priceOptionId",optionId)), "privacyVersion",1,"termsVersion",1)),200);
+    assertThat(next.path("id")).isNotEqualTo(order.path("id"));
+    assertThat(next.path("status").asText()).isEqualTo("CONFIRMED_FREE");
+    assertSeats(activity.path("id").asText(), 2, 2);
+  }
+
+  private Map<String,Object> signup(String person) {
+    return Map.of("participants",List.of(Map.of("participantName",person,"phone","13800000000")),
+        "privacyVersion",1,"termsVersion",1);
+  }
+
+  @Test
+  void freeAppendPreservesOriginalAndRetriesDoNotOccupyMoreSeats() throws Exception {
+    String id=createActivity(false).path("id").asText(), path="/activities/"+id+"/registrations";
+    var first=request("POST",path,ownerToken,signup("原报名"),201);
+    String append=path+"/me/append";
+    var input=Map.of("requestKey","free-append-one","registration",signup("追加人"));
+    var duplicate=Map.of("requestKey","free-append-dup","registration",signup("原报名"));
+    assertThat(request("POST",append,ownerToken,duplicate,409).path("code").asText()).isEqualTo("DUPLICATE_PARTICIPANT");
+    var second=request("POST",append,ownerToken,input,200);
+    assertThat(second.path("id").asText()).isEqualTo(first.path("id").asText());
+    assertThat(second.path("participants").get(0).path("id")).isEqualTo(first.path("participants").get(0).path("id"));
+    assertThat(second.path("participants").get(1).path("participantName").asText()).isEqualTo("追加人");
+    assertThat(request("POST",append,ownerToken,input,200).path("participants")).hasSize(2);
+    assertThat(request("GET",append+"/free-append-one",ownerToken,null,200).path("participants")).hasSize(2);
+    var other=auth.finishWechat("other-local-append-user",1L,1L);
+    assertThat(request("GET",append+"/free-append-one",other.token(),null,200).isNull()).isTrue();
+    assertThat(request("POST",append,ownerToken,Map.of("requestKey","free-append-two","registration",signup("超额人")),409)
+        .path("code").asText()).isEqualTo("ACTIVITY_FULL");
+    assertSeats(id,2,2);
+    request("DELETE",path+"/me",ownerToken,null,204);
+    assertSeats(id,0,0);
+  }
+
+  @Test
+  void paidAppendRequiresConfirmationKeepsOriginalAndOnlyReservesNewPeople() throws Exception {
+    String id=createPaidActivity().path("id").asText(), path="/activities/"+id, orders=path+"/orders";
+    var firstInput=Map.of("requestKey","paid-append-first","expectedTotalCents",800,"registration",signup("原报名"));
+    var addition=Map.of("requestKey","paid-append-second","expectedTotalCents",800,"registration",signup("追加人"),"append",true);
+    assertThat(request("POST",orders,ownerToken,addition,409).path("code").asText()).isEqualTo("APPEND_REQUIRES_REGISTRATION");
+    var first=request("POST",orders,ownerToken,firstInput,200);
+    assertThat(request("POST",orders,ownerToken,addition,409).path("code").asText()).isEqualTo("ACTIVITY_ORDER_PENDING");
+    String firstId=first.path("id").asText();
+    // Advance the synthetic original to paid without contacting a merchant.
+    db.update("UPDATE activity_order SET status='PAID' WHERE id=?",firstId);
+    assertThat(request("POST",orders,ownerToken,Map.of("requestKey","paid-append-repeat","expectedTotalCents",800,
+        "registration",signup("原报名"),"append",true),409).path("code").asText()).isEqualTo("DUPLICATE_PARTICIPANT");
+    assertThat(request("POST",orders,ownerToken,Map.of("requestKey","paid-legacy-retry","expectedTotalCents",800,
+        "registration",signup("追加人")),409).path("code").asText()).isEqualTo("ALREADY_REGISTERED");
+    var second=request("POST",orders,ownerToken,addition,200);
+    String secondId=second.path("id").asText();
+    assertThat(secondId).isNotEqualTo(firstId);
+    assertThat(second.path("partySize").asInt()).isEqualTo(1);
+    assertThat(second.path("totalCents").asInt()).isEqualTo(800);
+    assertThat(request("GET",orders+"/me",ownerToken,null,200).path("id").asText()).isEqualTo(secondId);
+    assertThat(request("POST",orders,ownerToken,addition,200).path("id").asText()).isEqualTo(secondId);
+    var rows=request("GET","/me/activity-orders?activityId="+id,ownerToken,null,200).path("items");
+    assertThat(rows.findValuesAsText("id")).contains(firstId,secondId);
+    assertSeats(id,2,1);
+    request("POST","/activity-orders/"+secondId+"/cancel",ownerToken,null,200);
+    assertThat(request("GET",orders+"/me",ownerToken,null,200).path("id").asText()).isEqualTo(firstId);
+    assertThat(request("GET","/activity-orders/"+firstId+"/participants",ownerToken,null,200)).hasSize(1);
+    assertSeats(id,1,1);
+  }
+
+  @Test
+  void twoAccountsAddingForTheLastSeatCannotOversell() throws Exception {
+    String id=createPaidActivity().path("id").asText(), path="/activities/"+id;
+    db.update("UPDATE activity SET capacity=3 WHERE id=?",id);
+    var other = auth.finishWechat("other-local-append-race",1L,1L);
+    request("PUT","/me/profile",other.token(),Map.of("realName","另一联系人","phone","13900000000",
+        "privacyVersion",1,"termsVersion",1),200);
+    var first=request("POST",path+"/orders",ownerToken,Map.of("requestKey","race-base-one",
+        "expectedTotalCents",800,"registration",signup("原报名甲")),200);
+    var second=request("POST",path+"/orders",other.token(),Map.of("requestKey","race-base-two",
+        "expectedTotalCents",1000,"registration",signup("原报名乙")),200);
+    db.update("UPDATE activity_order SET status='PAID' WHERE id IN (?,?)",
+        first.path("id").asText(),second.path("id").asText());
+    var uri=URI.create("http://127.0.0.1:"+port+"/api/v1"+path+"/orders");
+    var left=sendAppend(uri,ownerToken,"race-addon-one",800,"新同行甲");
+    var right=sendAppend(uri,other.token(),"race-addon-two",1000,"新同行乙");
+    var replies=List.of(left.get(10,java.util.concurrent.TimeUnit.SECONDS),right.get(10,java.util.concurrent.TimeUnit.SECONDS));
+    assertThat(replies.stream().map(HttpResponse::statusCode).toList()).containsExactlyInAnyOrder(200,409);
+    var loser=replies.stream().filter(r->r.statusCode()==409).findFirst().orElseThrow();
+    assertThat(json.readTree(loser.body()).path("code").asText()).isEqualTo("ACTIVITY_FULL");
+    assertSeats(id,3,2);
+  }
+
+  private java.util.concurrent.CompletableFuture<HttpResponse<String>> sendAppend(
+      URI uri,String token,String key,int total,String person) throws Exception {
+    return http.sendAsync(HttpRequest.newBuilder(uri).header("Content-Type","application/json")
+        .header("Authorization","Bearer "+token).POST(HttpRequest.BodyPublishers.ofString(
+            json.writeValueAsString(Map.of("requestKey",key,"expectedTotalCents",total,"registration",signup(person),"append",true))))
+        .build(),HttpResponse.BodyHandlers.ofString());
   }
 
   @Test

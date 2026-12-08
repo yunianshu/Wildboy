@@ -16,6 +16,10 @@ public final class MembershipModels {
       this(scope, enabled, pricingMode, pricingValue, null);
     }
   }
+  public record LeaderActivityPricing(@NotNull Boolean enabled, @NotNull PricingMode pricingMode,
+      @NotNull @Min(0) @Max(100000000) Integer pricingValue,
+      @Pattern(regexp="ACCOUNT_ALL|ONE_BENEFIT") String participantPricing,
+      @NotNull @Min(0) Long version) {}
   public record Tier(String id, String name, int sortOrder, boolean enabled,
       List<PricingRule> rules, long version) {}
   public record TierInput(@NotBlank @Size(max=40) String name, @Min(0) @Max(10000) int sortOrder,

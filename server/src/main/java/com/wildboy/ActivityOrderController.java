@@ -17,7 +17,7 @@ public class ActivityOrderController {
   public ActivityOrderController(ActivityOrderService orders,WechatPayService pay){this.orders=orders;this.pay=pay;}
   public record CreateInput(@NotBlank @Size(min=8,max=80) String requestKey,@NotNull @Valid Models.RegistrationInput registration,
       @JsonDeserialize(using=StrictIntegerDeserializer.class) @NotNull @Min(0) @Max(100000000) Integer expectedTotalCents,
-      @Pattern(regexp="[a-f0-9]{64}") String expectedQuoteToken) {}
+      @Pattern(regexp="[a-f0-9]{64}") String expectedQuoteToken, boolean append) {}
   public record OptionQuoteInput(@NotEmpty @Size(max=10000) List<@NotBlank @Size(max=36) String> priceOptionIds) {}
   public record PriceInput(@JsonDeserialize(using=StrictIntegerDeserializer.class) @NotNull @Min(0) @Max(100000000) Integer priceCents,
       @NotNull @Min(0) Long version, @Valid Models.EarlyBirdInput earlyBird,
@@ -28,7 +28,13 @@ public class ActivityOrderController {
       @Size(max=200) String note) {}
   @PostMapping("/activities/{id}/orders")
   ActivityOrderModels.Order create(@PathVariable String id,@AuthenticationPrincipal Models.User user,@Valid @RequestBody CreateInput in) {
-    return orders.create(id,user.id(),in.registration(),in.requestKey(),in.expectedTotalCents(),in.expectedQuoteToken());
+    return orders.create(id,user.id(),in.registration(),in.requestKey(),in.expectedTotalCents(),in.expectedQuoteToken(),in.append());
+  }
+  @GetMapping("/activities/{id}/orders/me")
+  Object activeOrder(@PathVariable String id,@AuthenticationPrincipal Models.User user) {
+    var order=orders.activeForActivity(id,user.id());
+    return order == null ? com.fasterxml.jackson.databind.node.NullNode.getInstance()
+        : Map.of("id",order.id(),"activityId",order.activityId(),"status",order.status());
   }
   @GetMapping("/activities/{id}/quote")
   ActivityOrderModels.Preview quote(@PathVariable String id,@AuthenticationPrincipal Models.User user,@RequestParam int participants){return orders.preview(id,user.id(),participants);}

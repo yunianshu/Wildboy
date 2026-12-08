@@ -86,6 +86,24 @@ class RollbackArtifactTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rollback.prepare(result, new, old)
 
+
+    def test_v61_rollback_preserves_code_and_validates_v62_and_v63(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old, new, result = (Path(directory) / name for name in ("old.jar", "new.jar", "rollback.jar"))
+            entries = (rollback.ACTIVITY_APPEND, rollback.LEADER_PRICING)
+            with ZipFile(old, "w") as jar:
+                jar.writestr(rollback.SESSION_RENEWAL, b"v61")
+                jar.writestr("BOOT-INF/classes/ActivityService.class", b"v61 API")
+            with ZipFile(new, "w") as jar:
+                for entry in entries:
+                    jar.writestr(entry, entry.encode())
+            self.assertTrue(rollback.prepare(old, new, result))
+            with ZipFile(result) as jar:
+                self.assertEqual(jar.read("BOOT-INF/classes/ActivityService.class"), b"v61 API")
+                for entry in entries:
+                    self.assertEqual(jar.read(entry), entry.encode())
+            self.assertFalse(rollback.prepare(result, new, old))
+
 @unittest.skipUnless(SHELL, "a POSIX shell is required")
 class HttpsReleaseTest(unittest.TestCase):
     def setUp(self):

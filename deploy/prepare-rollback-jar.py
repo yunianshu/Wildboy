@@ -17,6 +17,8 @@ ATTENDEE_LAYOUT = MIGRATIONS + "V58__attendee_preview_layout.sql"
 NEW_ACTIVITY_NOTICE = MIGRATIONS + "V59__new_activity_notice.sql"
 AVATAR_REMINDER = MIGRATIONS + "V60__legacy_avatar_reminder.sql"
 SESSION_RENEWAL = MIGRATIONS + "V61__mini_program_session_renewal.sql"
+ACTIVITY_APPEND = MIGRATIONS + "V62__activity_additional_bookings.sql"
+LEADER_PRICING = MIGRATIONS + "V63__leader_activity_pricing.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -57,6 +59,16 @@ def prepare(previous, candidate, rollback):
                     raise ValueError(f"Rollback migration differs from deployed migration: {SESSION_RENEWAL}")
             else:
                 additions[SESSION_RENEWAL] = new.read(SESSION_RENEWAL)
+        # Old booking code still serializes by account and rejects any existing active
+        # order before create. Existing extra orders and receipt rows are retained.
+        if SESSION_RENEWAL in old_names:
+            for entry in (ACTIVITY_APPEND, LEADER_PRICING):
+                if entry not in new_names:
+                    continue
+                if entry in old_names and old.read(entry) != new.read(entry):
+                    raise ValueError(f"Rollback migration differs from deployed migration: {entry}")
+                if entry not in old_names:
+                    additions[entry] = new.read(entry)
         if not additions:
             return False
 

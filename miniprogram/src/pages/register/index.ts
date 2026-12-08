@@ -73,6 +73,7 @@ Page({
     pageMotionClass: "",
     id: "",
     session: -1,
+    append: false,
     quote: null as ActivityQuote | null,
     quoteSession: -1,
     quoteLoading: false,
@@ -105,7 +106,9 @@ Page({
     const id = safeId(o.id);
     this._hadSession = hasSession();
     this._draftAccount = sessionAccountId();
-    this.setData({ id, session: sessionVersion() });
+    const append = o.append === "1";
+    this.setData({ id, append, session: sessionVersion() });
+    if (append) wx.setNavigationBarTitle?.({ title: "增加报名" });
     if (id) void this.load();
     else this.setData({ error: "活动链接无效", loading: false });
   },
@@ -236,7 +239,7 @@ Page({
         try {
           const user = await getCurrentUser();
           if (!epoch.valid(n) || !isSessionCurrent(session)) return;
-          const key = pendingActivityIntent(user.id, a.id);
+          const key = pendingActivityIntent(user.id, a.id, this.data.append);
           if (key) {
             const existing = await this.findActivityOrder(key);
             if (!epoch.valid(n) || !isSessionCurrent(session)) return;
@@ -332,11 +335,25 @@ Page({
     const id = safeId(order?.id);
     if (!id || order.activityId !== this.data.id) throw new Error("订单结果未确认，请到活动订单核对");
     this.setData({ participants: [], consent: false });
+    if (this.data.append) {
+      finishActivityIntent(userId, order.activityId, key, true);
+      this.backToBooking();
+      return;
+    }
     wx.redirectTo({
       url: `/pages/activity-orders/index?id=${id}`,
       success: () => finishActivityIntent(userId, order.activityId, key),
       fail: () => this.setData({ fieldError: "订单已保留，请在活动订单查看。" }),
     });
+  },
+  backToBooking() {
+    const id = this.data.id;
+    const previous = typeof getCurrentPages === "function" ? getCurrentPages().slice(-2, -1)[0] : undefined;
+    if (previous?.route === "pages/activity-orders/index" && previous.options?.activityId === id) {
+      wx.navigateBack();
+    } else {
+      wx.redirectTo({url:`/pages/activity-orders/index?activityId=${id}&booking=1`});
+    }
   },
   login() {
     wx.navigateTo({ url: "/pages/login/index" });
@@ -562,7 +579,7 @@ Page({
         ...(this.data.activity?.priceOptions?.length && participant.priceOptionId ? { priceOptionId: participant.priceOptionId } : {}),
       }));
       if (usesOrders && quote) {
-        const key = activityIntent(user.id, this.data.id);
+        const key = activityIntent(user.id, this.data.id, this.data.append);
         const existing = await this.findActivityOrder(key);
         if (!epoch.valid(n) || !isSessionCurrent(session)) return;
         if (existing) {
@@ -571,6 +588,7 @@ Page({
         }
         const order = await request<ActivityOrder>(`/activities/${this.data.id}/orders`, "POST", {
           requestKey: key, expectedTotalCents: quote.totalCents,
+          ...(this.data.append ? {append: true} : {}),
           ...(quote.quoteToken ? { expectedQuoteToken: quote.quoteToken } : {}),
           registration: { participants, ...versions },
         });
@@ -579,6 +597,14 @@ Page({
       }
       // Until the server outcome is known, do not let a retry become a new draft.
       this.setData({ recoveryNeeded: true });
+      if (this.data.append) {
+        const key = activityIntent(user.id, this.data.id, true);
+        const result = await request<Registration>(`/activities/${this.data.id}/registrations/me/append`,
+          "POST", {requestKey:key, registration:{participants, ...versions}});
+        if (!confirmedRegistration(result, this.data.id)) throw new Error("增加报名结果尚未确认");
+        if (epoch.valid(n) && isSessionCurrent(session)) this.finishFreeAppend(user.id,key);
+        return;
+      }
       const result = await request<Registration>(
         `/activities/${this.data.id}/registrations`,
         "POST",
@@ -631,6 +657,12 @@ Page({
       }
     }
   },
+  finishFreeAppend(userId: string, key: string) {
+    finishActivityIntent(userId, this.data.id, key, true);
+    this.setData({success:true,recoveryNeeded:false,fieldError:"",participants:[]});
+    wx.showToast?.({title:"报名已增加",icon:"success"});
+    this.backToBooking();
+  },
   finishRegistration(result: Registration, recovered: boolean) {
     this.setData({ success: true, recoveryNeeded: false, fieldError: "",
       recoveredRegistration: recovered ? result : null, participants: [] });
@@ -645,6 +677,16 @@ Page({
     try {
       await requireSession();
       if (!epoch.valid(n) || !isSessionCurrent(session)) return;
+      if (this.data.append) {
+        const user = await getCurrentUser();
+        if (!epoch.valid(n) || !isSessionCurrent(session)) return;
+        const key = pendingActivityIntent(user.id, this.data.id, true);
+        const result = key ? await request<Registration | null>(`/activities/${this.data.id}/registrations/me/append/${encodeURIComponent(key)}`) : null;
+        if (!epoch.valid(n) || !isSessionCurrent(session)) return;
+        if (key && confirmedRegistration(result, this.data.id)) this.finishFreeAppend(user.id,key);
+        else this.setData({recoveryNeeded:false,fieldError:"暂未查到本次增加的报名，填写内容已保留，请核对后重新提交。"});
+        return;
+      }
       const result = await request<Registration | null>(`/activities/${this.data.id}/registrations/me`);
       if (!epoch.valid(n) || !isSessionCurrent(session)) return;
       if (result === null) {
@@ -665,7 +707,7 @@ Page({
   // Use the saved contact only as a suggestion for the first new entry.
   applyProfile(user: User) {
     if (!isActivityUser(user) || user.profileCompleted !== true) return;
-    this._participantPrefill = { participantName: user.realName || "", phone: user.phone || "" };
+    if (!this.data.append) this._participantPrefill = { participantName: user.realName || "", phone: user.phone || "" };
   },
   done() {
     const id = this.data.id;

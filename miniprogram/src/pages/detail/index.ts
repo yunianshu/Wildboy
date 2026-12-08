@@ -12,9 +12,8 @@ import {
   NavigationPoint,
   Registration,
   RouteDetails,
-  PageResult,
 } from "../../utils/models";
-import { ActivityOrder, activityOrderStatus } from "../../utils/activity-orders";
+import { ActivityOrder } from "../../utils/activity-orders";
 import {
   activityView,
   dateLabel,
@@ -166,7 +165,6 @@ Page({
     attendeeCollapsedCount: ATTENDEE_DEFAULT_ROWS * ATTENDEE_DEFAULT_PER_ROW,
     registration: null as SignupSummary | null,
     activeOrder: null as Pick<ActivityOrder, "id"> | null,
-    activeOrderText: "",
     loading: true,
     error: "",
     registrationError: "",
@@ -237,12 +235,11 @@ Page({
         registrationError: "",
         registration: null,
         activeOrder: null,
-        activeOrderText: "",
       }),
     });
     if (!keepSignup) this._verifiedSignupSession = undefined;
     let registration: SignupSummary | null = null;
-    let activeOrder: ActivityOrder | null = null;
+    let activeOrder: Pick<ActivityOrder, "id" | "activityId" | "status"> | null = null;
     let registrationError = "";
     let signupVerified = false;
     try {
@@ -271,20 +268,9 @@ Page({
       if (signedIn && isSessionCurrent(session)) {
         try {
           if (facts.usesActivityOrders) {
-            const orders = await request<PageResult<ActivityOrder>>(
-              `/me/activity-orders?page=0&size=20&activityId=${a.id}`,
-            );
-            activeOrder = orders.items.find(
-              (order) =>
-                order.activityId === a.id &&
-                safeId(order.id) &&
-                [
-                  "PENDING_PAYMENT",
-                  "PAID",
-                  "CONFIRMED_FREE",
-                  "REFUND_PENDING",
-                ].includes(order.status),
-            ) || null;
+            const order = await request<Pick<ActivityOrder, "id" | "activityId" | "status"> | null>(`/activities/${a.id}/orders/me`);
+            if (order && order.activityId === a.id && safeId(order.id) &&
+                ["PENDING_PAYMENT","PAID","CONFIRMED_FREE","REFUND_PENDING"].includes(order.status)) activeOrder = order;
           } else if (a.priceCents === 0) {
             const result = await request<Registration | null>(
               `/activities/${a.id}/registrations/me`,
@@ -314,7 +300,6 @@ Page({
           showSignupLoading: false,
           registration: currentSession ? registration : null,
           activeOrder: currentSession && activeOrder ? { id: activeOrder.id } : null,
-          activeOrderText: currentSession && activeOrder ? activityOrderStatus(activeOrder.status) : "",
           registrationError: currentSession ? registrationError : hasSession() ? "登录状态已变化，请重试" : "",
         });
       }
@@ -487,15 +472,13 @@ Page({
     void this.loadAttendees();
   },
   activityOrders() {
-    if (this.data.registrationSyncing || !this.data.activity?.usesActivityOrders || !this.data.id) return;
-    const orderId = safeId(this.data.activeOrder?.id);
-    wx.navigateTo({
-      url: `/pages/activity-orders/index?activityId=${this.data.id}${orderId ? "&id=" + orderId : ""}`,
-    });
+    if (!hasSession() || this.data.registrationSyncing || !this.data.id ||
+        (!this.data.activeOrder && this.data.registration?.status !== "CONFIRMED")) return;
+    wx.navigateTo({ url: `/pages/activity-orders/index?activityId=${this.data.id}&booking=1` });
   },
   register() {
     if (this.data.registrationSyncing) return;
-    if (this.data.activeOrder) this.activityOrders();
+    if (this.data.activeOrder || this.data.registration?.status === "CONFIRMED") this.activityOrders();
     else if (this.data.activity?.enabled && !this.data.registrationError)
       wx.navigateTo({ url: `/pages/register/index?id=${this.data.id}` });
   },
