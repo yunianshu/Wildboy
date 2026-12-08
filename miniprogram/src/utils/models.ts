@@ -132,6 +132,7 @@ export type AccountSource = "WECHAT" | "PASSWORD" | "DEMO" | "OTHER";
 export interface User {
   avatarUrl?: string | null;
   displayProfileCompleted?: boolean;
+  legacyAvatarOptional?: boolean;
   id: string;
   nickname: string;
   role: string;

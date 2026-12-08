@@ -37,6 +37,21 @@ class DisplayProfileIntegrationTest {
  @AfterAll static void cleanup()throws Exception{pg.close();try(var files=Files.list(media)){for(var file:files.toList())Files.deleteIfExists(file);}Files.deleteIfExists(media);}
  ResultActions save(Object input)throws Exception{return mvc.perform(put("/api/v1/me/display-profile").header("Authorization",bearer).contentType("application/json").content(json.writeValueAsString(input)));}
  static String png(int w,int h)throws Exception{var out=new ByteArrayOutputStream();ImageIO.write(new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB),"png",out);return Base64.getEncoder().encodeToString(out.toByteArray());}
+ @Test void onlyLegacyAccountsWithoutAvatarCanClaimTheReminderOnce() throws Exception {
+  String path="/api/v1/me/display-profile/avatar-reminder";
+  assertThat(user.legacyAvatarOptional()).isFalse();
+  mvc.perform(post(path)).andExpect(status().isUnauthorized());
+  mvc.perform(post(path).header("Authorization",bearer)).andExpect(status().isOk()).andExpect(jsonPath("$.show").value(false));
+  db.update("UPDATE app_user SET legacy_avatar_optional=true WHERE id=?",user.id());
+  mvc.perform(get("/api/v1/me").header("Authorization",bearer)).andExpect(status().isOk()).andExpect(jsonPath("$.legacyAvatarOptional").value(true));
+  mvc.perform(post(path).header("Authorization",bearer)).andExpect(status().isOk()).andExpect(jsonPath("$.show").value(true));
+  mvc.perform(post(path).header("Authorization",bearer)).andExpect(status().isOk()).andExpect(jsonPath("$.show").value(false));
+ }
+ @Test void existingAvatarSuppressesAnyLegacyReminder() throws Exception {
+  db.update("UPDATE app_user SET legacy_avatar_optional=true, avatar_url='/assets/uploads/existing.png' WHERE id=?",user.id());
+  mvc.perform(post("/api/v1/me/display-profile/avatar-reminder").header("Authorization",bearer))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.show").value(false));
+ }
  @Test void persistsDisplayFieldsWithoutChangingIdentityOrPhone()throws Exception{
   save(Map.of("nickname"," 新昵称 ","avatarBase64",png(3,2))).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(user.id())).andExpect(jsonPath("$.nickname").value("新昵称")).andExpect(jsonPath("$.displayProfileCompleted").value(true)).andExpect(jsonPath("$.profileCompleted").value(false));
   var saved=auth.byId(user.id());assertThat(saved.phone()).isEqualTo(user.phone());assertThat(saved.realName()).isEqualTo(user.realName());assertThat(saved.avatarUrl()).matches("/assets/uploads/avatar-[0-9a-f-]{36}\\.png");

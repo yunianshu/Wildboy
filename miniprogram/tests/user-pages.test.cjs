@@ -693,3 +693,32 @@ test("split activity feed uses real days, reloads from page one, and appends on 
   assert.equal(p.data.items[1].departureLabel, "时间待确认");
   assert.deepEqual(requested.map(path => /page=(\d)/.exec(path)?.[1]), ["0", "1"]);
 });
+
+test("legacy avatar prompt is skippable once; valid upload action opens personal profile", async () => {
+  const p = page("mine");
+  let withAvatar = false;
+  let id = "legacy-test-1";
+  let modal;
+  let prompts = 0;
+  const previous = wx.showModal;
+  wx.showModal = o => { modal = o; prompts++; };
+  api.getCurrentUser = async () => ({
+    id, role: "USER", accountSource: "WECHAT", wechatVerified: true,
+    legacyAvatarOptional: true, avatarUrl: withAvatar ? "/assets/uploads/exists.png" : null,
+  });
+  response = async path => path === "/me/display-profile/avatar-reminder" ? { show: true } : {};
+  try {
+    await p.load(); await new Promise(setImmediate);
+    assert.equal(prompts, 1);
+    modal.success({ confirm: false });
+    await p.load(); await new Promise(setImmediate);
+    assert.equal(prompts, 1); assert.deepEqual(navigations, []);
+    id = "legacy-test-2"; withAvatar = true;
+    await p.load(); await new Promise(setImmediate);
+    assert.equal(prompts, 1);
+    withAvatar = false;
+    await p.load(); await new Promise(setImmediate);
+    modal.success({ confirm: true });
+    assert.equal(prompts, 2); assert.deepEqual(navigations, ["/pages/display-profile/index"]);
+  } finally { wx.showModal = previous; }
+});

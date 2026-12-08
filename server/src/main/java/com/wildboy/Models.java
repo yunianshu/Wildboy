@@ -36,7 +36,7 @@ public final class Models {
       String realName,
       String phone,
       boolean profileCompleted,
-      long version, String avatarUrl, boolean displayProfileCompleted) {}
+      long version, String avatarUrl, boolean displayProfileCompleted, boolean legacyAvatarOptional) {}
 
   public record Login(String token, User user) {}
 

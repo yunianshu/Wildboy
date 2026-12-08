@@ -19,6 +19,8 @@ import { buildVersion } from "../../build-version";
 import { enterPage } from "../../utils/page-motion";
 
 const epoch = new RequestEpoch();
+const pendingAvatarReminders = new Set<string>();
+const checkedAvatarReminders = new Set<string>();
 const emptyMembership = {
   membership: null as MembershipUser | null,
   membershipSummary: "",
@@ -130,6 +132,38 @@ Page({
       if (epoch.valid(n)) this.setData({ loading: false });
     }
     await Promise.all([membershipStatus, legalStatus]);
+    const current = this.data.user;
+    if (current && epoch.valid(n) && isSessionCurrent(session) && !this.data.requiresConsent)
+      void this.offerLegacyAvatarReminder(current, n, session);
+  },
+  async offerLegacyAvatarReminder(user: User, n: number, session: number) {
+    if (user.legacyAvatarOptional !== true || !user.wechatVerified || displayAvatar(user) ||
+        typeof wx.showModal !== "function") return;
+    const id = user.id;
+    const active = () => epoch.valid(n) && isSessionCurrent(session) && this.data.user?.id === id;
+    try {
+      if (!pendingAvatarReminders.has(id)) {
+        if (checkedAvatarReminders.has(id)) return;
+        checkedAvatarReminders.add(id);
+        try {
+          const result = await request<{ show: boolean }>("/me/display-profile/avatar-reminder", "POST");
+          if (!result?.show) return;
+          pendingAvatarReminders.add(id);
+        } catch {
+          checkedAvatarReminders.delete(id);
+          return;
+        }
+      }
+      if (!active()) return;
+      pendingAvatarReminders.delete(id);
+      wx.showModal({
+        title: "添加头像",
+        content: "上传头像后，同行伙伴更容易认出你。现在不设置也可以继续使用。",
+        confirmText: "去上传",
+        cancelText: "暂不",
+        success: result => { if (result.confirm && active()) this.displayProfile(); },
+      });
+    } catch { /* Optional prompt must not block the current page. */ }
   },
   async loadMembership(n: number, session: number) {
     this.setData({ membershipLoading: true, membershipFailed: false });

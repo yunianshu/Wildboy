@@ -24,6 +24,15 @@ public class DisplayProfileService {
     this.db = db; this.auth = auth; this.activities = activities; this.root = media.root();
   }
 
+  boolean claimAvatarReminder(String userId) {
+    return db.update("""
+        UPDATE app_user SET avatar_reminder_claimed_at=CURRENT_TIMESTAMP
+        WHERE id=? AND legacy_avatar_optional AND avatar_reminder_claimed_at IS NULL
+          AND deleted_at IS NULL AND external_id LIKE 'wechat:%' AND wechat_verified_at IS NOT NULL
+          AND NULLIF(btrim(avatar_url),'') IS NULL
+        """,userId)==1;
+  }
+
   @Transactional
   public Models.User update(Models.User actor, DisplayProfileController.Input input) {
     if (actor == null) throw new ApiException(401, "UNAUTHENTICATED", "请先登录");

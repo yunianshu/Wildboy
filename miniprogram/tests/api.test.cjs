@@ -317,3 +317,14 @@ test("uploaded images use the configured HTTP API without a cloud transport", as
   assert.equal(api.mediaUrl(value.imageUrl), "https://wildboy.test" + path);
   assert.equal(requestCount, 1);
 });
+
+test("existing WeChat user without an avatar can sign in without mandatory onboarding", async () => {
+  reply = o => o.success({statusCode: 200, data: {
+    token: "legacy-avatar-optional",
+    user: { id: "legacy-user", role: "USER", accountSource: "WECHAT", wechatVerified: true, nickname: "", avatarUrl: null, legacyAvatarOptional: true },
+  }});
+  const result = await api.login(versions);
+  assert.equal(api.hasPendingSession(), false);
+  assert.equal(api.hasSession(), true);
+  assert.equal(require("../dist/utils/display-profile.js").shouldOfferDisplayProfile(result.user), false);
+});

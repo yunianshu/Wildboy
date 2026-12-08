@@ -12,7 +12,7 @@ export function hasCustomNickname(user: User | null): boolean {
   return !!nickname && nickname !== "微信用户";
 }
 export function shouldOfferDisplayProfile(user: User): boolean {
-  if (user.accountSource !== "WECHAT" || !user.wechatVerified) return false;
+  if (user.legacyAvatarOptional === true || user.accountSource !== "WECHAT" || !user.wechatVerified) return false;
   return !hasAvatar(user) || !hasCustomNickname(user);
 }
 export function markDisplayProfileSeen(userId: string): void {

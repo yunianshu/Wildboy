@@ -237,7 +237,7 @@ public class AuthService {
         r.getString("phone"),
         r.getObject("profile_completed_at", OffsetDateTime.class) != null,
         r.getLong("role_version"), r.getString("avatar_url"),
-        r.getObject("display_profile_updated_at") != null);
+        r.getObject("display_profile_updated_at") != null, r.getBoolean("legacy_avatar_optional"));
   }
 
   static String hash(String token) {

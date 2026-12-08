@@ -6,7 +6,7 @@ let loginPromise: Promise<AuthResult> | undefined;
 let sessionEpoch = 0;
 let authenticationAttempt = 0;
 function requiresMandatoryDisplayProfile(user: User): boolean {
-  if (user.accountSource !== "WECHAT" || user.wechatVerified !== true) return false;
+  if (user.legacyAvatarOptional === true || user.accountSource !== "WECHAT" || user.wechatVerified !== true) return false;
   const nickname = typeof user.nickname === "string" ? user.nickname.trim() : "";
   const hasAvatar = typeof user.avatarUrl === "string" && !!mediaUrl(user.avatarUrl);
   return !hasAvatar || !nickname || nickname === "微信用户";
