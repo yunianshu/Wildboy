@@ -463,3 +463,9 @@ button.shortcut-close {
   height: 0;
   color: transparent;
 }
+
+.notice-offer-actions { display: flex; gap: 12px; margin-top: 18px; }
+.notice-offer-actions button { flex: 1; min-width: 0; margin: 0; border: 0; line-height: 44px; border-radius: 12px; font-size: 15px; font-weight: 600; }
+.notice-offer-actions button::after { border: 0; }
+.notice-offer-later { color: var(--color-ink, #20372c); background: #eef2ef; }
+.notice-offer-accept { color: var(--color-on-primary, #fff); background: var(--color-primary, #247a52); }

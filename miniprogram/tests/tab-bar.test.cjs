@@ -21,6 +21,7 @@ function source(relative) {
     if (request.endsWith('/filter-scroll')) return source('utils/filter-scroll.ts');
     if (request.endsWith('/capsule-header')) return source('utils/capsule-header.ts');
     // Only onShow is exercised on real page definitions; business effects are replaced below.
+    if (request.endsWith('/api')) return { hasSession: () => false };
     if (request.endsWith('/domain')) return { categories: [], RequestEpoch: class {} };
     if (request.endsWith('/page-motion')) return source('utils/page-motion.ts');
     if (request.endsWith('/home')) return { fallbackBanners: [] };

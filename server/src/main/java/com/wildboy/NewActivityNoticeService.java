@@ -121,13 +121,15 @@ class NewActivityNoticeService {
       String status="SKIPPED";
       if(template.equals(job.template())) {
         var payload=db.query("""
-            SELECT substring(u.external_id FROM 8),a.title,COALESCE(a.location,''),a.start_at
+            SELECT substring(u.external_id FROM 8),a.title,COALESCE(a.location,''),CASE WHEN ? THEN (
+              SELECT MAX(e.created_at) FROM audit_event e WHERE e.entity_id=a.id AND e.action='ACTIVITY_PUBLISH'
+            ) ELSE a.start_at END
             FROM activity a CROSS JOIN app_user u WHERE a.id=? AND u.id=?
             AND u.deleted_at IS NULL AND u.external_id LIKE 'wechat:%'
             AND a.status='PUBLISHED' AND a.archived_at IS NULL AND a.start_at>CURRENT_TIMESTAMP
             """,(r,n)->new Payload(r.getString(1),r.getString(2),r.getString(3),r.getObject(4,OffsetDateTime.class)),
-            job.activityId(),job.userId()).stream().findFirst().orElse(null);
-        if(payload!=null) status=gateway.send(payload.openid(),job.activityId(),payload.title(),payload.location(),payload.start());
+            gateway.usesRegistrationOpenTime(),job.activityId(),job.userId()).stream().findFirst().orElse(null);
+        if(payload!=null && payload.start()!=null) status=gateway.send(payload.openid(),job.activityId(),payload.title(),payload.location(),payload.start());
       }
       db.update("""
           UPDATE new_activity_notice_delivery SET status=?,updated_at=CURRENT_TIMESTAMP

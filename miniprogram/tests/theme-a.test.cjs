@@ -12,15 +12,15 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // The home script hash was refreshed to turn on the system share menu (转发 / 分享到朋友圈) and adapt the Moments single-page mode.
 // The home layout hash was refreshed to give the shortcut cards a placeholder background: their default images load from the server now, not from the package.
 const protectedFiles = {
-  "pages/home/index.ts": "818c3a9873b02d087966a81318125866dc2db1fc776abd31d98392a85c97b398",
-  "pages/home/index.wxml": "38536b89182b23b6731ebaebe54c0894804e17e6485c8d8e38f6674df511364f",
+  "pages/home/index.ts": "f7cd68f000a3718b853936c6b5bdb09522c5193daa4563189d9bd418fe625a66",
+  "pages/home/index.wxml": "432fcbf6709915ac525c4d9a13f6b77bf3079ba6fbea3ea4680ab63af615264a",
   "pages/home/index.json": "5983938690a29e5e0c2c102a4d679490c6642acaa5b7db74d517b7785c686f12",
   "custom-tab-bar/index.ts": "49c31bba30887b7738d581e0855b4a0385b363c8d2a120845381ce777414f544",
   "custom-tab-bar/index.wxml": "293e5ce2fe4b104aa34447520d06b2f57449b6de0ee951ac99fe5a9f4c088719",
   "styles/motion.wxss": "6040376525990ea8d563df56dc22d0af1818f29b909ab367db8fb5209f3848bb"
 };
 const protectedLayouts = {
-  "pages/home/index.wxss": "f813472ea2c67700880ca1395cf44478b579915e0f1143712d12bcb7342580c1",
+  "pages/home/index.wxss": "86b4d03ee8c00850a393e09d85eae9abb607a5a0c8e909b4a2fd3fcd209d7e3c",
   "custom-tab-bar/index.wxss": "0ea3cabea3e9d427c3a031b6392b2459311db03b25998256860e1028101591eb",
   "app.wxss": "037600165cb1510c704d8b44b673b28f994f057704c9951f87a5b25d033eded8",
   "components/ui-state/index.wxss": "88a85d7ba144fc562dbc208aea491020a62588c04db6d3fa3b1b61e65c3846f2"

@@ -28,13 +28,20 @@ class NewActivityNoticeGateway {
     this.organizer=organizer.strip();
   }
 
+  boolean usesRegistrationOpenTime() { return placeKey.isEmpty(); }
+
   String templateId() {
-    boolean distinct = new HashSet<>(List.of(titleKey,timeKey,placeKey,organizerKey)).size()==4;
+    boolean distinct = distinctKeys();
     return enabled && !shared.appId.isBlank() && !shared.secret.isBlank()
         && template.matches("[A-Za-z0-9_-]{8,128}") && !template.equals(shared.template)
         && titleKey.matches("thing[0-9]+") && timeKey.matches("(time|date)[0-9]+")
-        && placeKey.matches("thing[0-9]+") && (organizerKey.isEmpty() || organizerKey.matches("thing[0-9]+"))
+        && (placeKey.matches("thing[0-9]+") || (placeKey.isEmpty() && !organizerKey.isEmpty())) && (organizerKey.isEmpty() || organizerKey.matches("thing[0-9]+"))
         && !organizer.isEmpty() && distinct ? template : "";
+  }
+
+  private boolean distinctKeys() {
+    var keys=List.of(titleKey,timeKey,placeKey,organizerKey).stream().filter(k->!k.isEmpty()).toList();
+    return new HashSet<>(keys).size()==keys.size();
   }
 
   Map<String,Object> payload(String openid, String id, String title, String location, OffsetDateTime start) {
@@ -42,7 +49,7 @@ class NewActivityNoticeGateway {
     data.put(titleKey, Map.of("value", WechatNotificationGateway.shortText(title)));
     data.put(timeKey, Map.of("value", start.atZoneSameInstant(ZoneId.of("Asia/Shanghai")).format(
         DateTimeFormatter.ofPattern(timeKey.startsWith("date") ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm"))));
-    data.put(placeKey, Map.of("value", WechatNotificationGateway.shortText(location.isBlank() ? "点击查看活动详情" : location)));
+    if (!placeKey.isEmpty()) data.put(placeKey, Map.of("value", WechatNotificationGateway.shortText(location.isBlank() ? "点击查看活动详情" : location)));
     if (!organizerKey.isEmpty()) data.put(organizerKey, Map.of("value", WechatNotificationGateway.shortText(organizer)));
     return Map.of("touser",openid,"template_id",template,"page","pages/detail/index?id="+id,
         "miniprogram_state","formal","lang","zh_CN","data",data);

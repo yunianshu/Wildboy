@@ -241,3 +241,14 @@
     </view>
   </view>
 </view>
+
+<view wx:if="{{noticeOffer}}" class="shortcut-mask" catchtouchmove="keepPopup">
+  <view class="shortcut-dialog motion-dialog-enter" aria-role="dialog" aria-modal="true" aria-label="订阅新活动提醒">
+    <view class="shortcut-title">订阅新活动提醒</view>
+    <view class="shortcut-text">订阅后，下次发布新活动时，你可以在微信「服务通知」收到一条提醒。</view>
+    <view class="notice-offer-actions">
+      <button class="notice-offer-later" bindtap="dismissNoticeOffer">暂不</button>
+      <button class="notice-offer-accept" bindtap="acceptNoticeOffer">订阅</button>
+    </view>
+  </view>
+</view>

@@ -1,5 +1,5 @@
 import { config } from "../../config";
-import { request, mediaUrl } from "../../utils/api";
+import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
 import { Home, Activity, PageResult } from "../../utils/models";
 import { message, RequestEpoch, safeId } from "../../utils/domain";
 import {
@@ -39,6 +39,12 @@ import { enterPage } from "../../utils/page-motion";
 // Keep in sync with the mask gutters and dialog padding/gap in index.wxss.
 const POPUP_EDGE_GUTTER = 24;
 const POPUP_DIALOG_CHROME = 44;
+
+const noticeOfferEpoch = new RequestEpoch();
+const noticeOfferPath = "/me/new-activity-notices";
+const noticeOfferKey = "wildboy:new-activity-offer:";
+const shownNoticeOffers = new Set<string>();
+type NoticeOffer = { ready: boolean; templateId: string; subscribed: boolean };
 
 const layoutEpoch = new RequestEpoch();
 const shortcutEpoch = new RequestEpoch();
@@ -92,6 +98,7 @@ Page({
     shortcutLoading: true,
     shortcutError: "",
     shortcutBusy: false,
+    noticeOffer: null as NoticeOffer | null,
     popup: null as null | { title: string; text: string; image: string },
     popupImages: [] as HomeQrImage[],
     popupImageError: false,
@@ -124,11 +131,57 @@ Page({
       void this.load();
     }
     this._shown = true;
+    void this.offerNewActivityNotice();
+  },
+
+  _noticeOfferSession: -1,
+  async offerNewActivityNotice() {
+    if (this._singlePage || !hasSession()) return;
+    const n = noticeOfferEpoch.next(), session = sessionVersion();
+    try {
+      const cfg = await request<NoticeOffer>(noticeOfferPath);
+      if (!noticeOfferEpoch.valid(n) || !isSessionCurrent(session) || this.data.popup ||
+          this.data.activeVideo || !cfg?.ready || cfg.subscribed || !cfg.templateId ||
+          shownNoticeOffers.has(cfg.templateId) || wx.getStorageSync(noticeOfferKey + cfg.templateId)) return;
+      this._noticeOfferSession = session;
+      this.setData({ noticeOffer: cfg });
+    } catch { /* Home remains usable when notification status is unavailable. */ }
+  },
+  finishNoticeOffer() {
+    const cfg = this.data.noticeOffer;
+    this.setData({ noticeOffer: null });
+    if (!cfg || !isSessionCurrent(this._noticeOfferSession)) return null;
+    shownNoticeOffers.add(cfg.templateId);
+    try { wx.setStorageSync(noticeOfferKey + cfg.templateId, true); } catch { /* In-memory suppression remains. */ }
+    return cfg;
+  },
+  dismissNoticeOffer() { this.finishNoticeOffer(); },
+  acceptNoticeOffer() {
+    const cfg = this.finishNoticeOffer();
+    if (!cfg) return;
+    const session = this._noticeOfferSession;
+    const unavailable = () => wx.showToast({ title: "未完成订阅，可在活动消息重试", icon: "none" });
+    if (typeof wx.requestSubscribeMessage !== "function") { unavailable(); return; }
+    wx.requestSubscribeMessage({
+      tmplIds: [cfg.templateId],
+      success: result => {
+        if (!isSessionCurrent(session) || result[cfg.templateId] !== "accept") return;
+        void request<NoticeOffer>(noticeOfferPath, "POST", { templateId: cfg.templateId, accepted: true })
+          .then(saved => {
+            if (!isSessionCurrent(session)) return;
+            if (!saved?.subscribed) { unavailable(); return; }
+            wx.showToast({ title: "已订阅新活动提醒", icon: "success" });
+          }).catch(() => { if (isSessionCurrent(session)) unavailable(); });
+      },
+      fail: () => { if (isSessionCurrent(session)) unavailable(); },
+    });
   },
   _shown: false,
   _popupSizeRequest: 0,
   _popupDisposed: false,
   onHide() {
+    noticeOfferEpoch.invalidate();
+    if (this.data.noticeOffer) this.setData({ noticeOffer: null });
     this._popupSizeRequest++;
     resetTabSwipe(this);
     layoutEpoch.invalidate();
@@ -142,6 +195,7 @@ Page({
     });
   },
   onUnload() {
+    noticeOfferEpoch.invalidate();
     this._popupDisposed = true;
     this._popupSizeRequest++;
     resetTabSwipe(this);
