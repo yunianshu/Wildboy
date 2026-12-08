@@ -905,6 +905,83 @@ test("pickup checkout sends contact and pinned instructions without a saved deli
   assert.equal(shop.orderStatusLabel("SHIPPED"),"已发货");
 });
 
+
+test("a stale style links back to the same product and never retries an unchanged selection", async () => {
+  const p = checkout();
+  p.setData({ variant: "成人款" });
+  api.request = async (path, method = "GET") => {
+    requests.push({path, method});
+    throw new api.ApiError("商品款式未选或已变更", 409, "INVALID_PRODUCT_SELECTION");
+  };
+  await p.refreshQuote();
+  assert.equal(p.data.selectionInvalid, true);
+  assert.equal(p.data.quote, null);
+  const count = requests.length;
+  p.retryQuote();
+  p.changeQuantity(event("ignored"));
+  await p.submit();
+  assert.equal(requests.length, count);
+  assert.equal(requests[0].method, "GET");
+
+  let back = 0;
+  wx.navigateBack = ({delta}) => { back += delta; };
+  const previousPages = global.getCurrentPages;
+  try {
+    global.getCurrentPages = () => [{route:"pages/product/index",data:{id:"product-1"}}, p];
+    p.reselectProduct();
+    assert.equal(back, 1);
+    assert.deepEqual(navigation, []);
+    global.getCurrentPages = () => [{route:"pages/product/index",data:{id:"another"}}, p];
+    p.reselectProduct();
+    assert.deepEqual(navigation, ["/pages/product/index?id=product-1"]);
+  } finally {
+    global.getCurrentPages = previousPages;
+  }
+});
+
+test("a missing choice detected before quoting requires reselection; a network failure still retries", async () => {
+  const p = checkout();
+  api.request = async (path, method = "GET") => {
+    requests.push({path, method});
+    return {id:"product-1", stock:3, variants:[{name:"儿童款",priceCents:500},{name:"成人款",priceCents:700}]};
+  };
+  await p.load();
+  assert.equal(p.data.selectionInvalid, true);
+  assert.equal(p.data.product, null);
+  assert.match(p.data.error, /款式/);
+  assert.deepEqual(requests.map(r=>r.path), ["/shop/products/product-1"]);
+
+  const retryable = checkout();
+  api.request = async (path, method = "GET") => {
+    requests.push({path, method});
+    if (requests.length === 2) throw new api.ApiError("网络不可用", 0, "NETWORK");
+    return standardQuote;
+  };
+  await retryable.refreshQuote();
+  assert.equal(retryable.data.selectionInvalid, false);
+  retryable.retryQuote();
+  await flush();
+  assert.equal(retryable.data.quote.totalCents, 1200);
+});
+
+test("a style changed at order submission clears the quote without opening payment", async () => {
+  const p = checkout();
+  p.setData({ variant:"成人款", quote:{ ...standardQuote, variant:"成人款" } });
+  const fallback = api.request;
+  api.request = async (path, method = "GET", data) => {
+    if (path === "/orders" && method === "POST") {
+      requests.push({path, method, data});
+      throw new api.ApiError("商品款式已变更",409,"INVALID_PRODUCT_SELECTION");
+    }
+    return fallback(path,method,data);
+  };
+  await p.submit();
+  assert.equal(p.data.selectionInvalid, true);
+  assert.equal(p.data.quote, null);
+  assert.equal(p.data.order, null);
+  assert.equal(requests.filter(x=>x.path.endsWith("/pay")).length, 0);
+});
+
 test("WeChat native checkout renders different inputs for pickup and courier", { skip: !process.env.WILDBOY_WCC }, () => {
   const {spawnSync} = require("node:child_process");
   const vm = require("node:vm");
@@ -930,6 +1007,16 @@ test("WeChat native checkout renders different inputs for pickup and courier", {
   const pickup = render({fulfillment:"PICKUP",addressError:"地址不可用"});
   assert.equal(pickup.some(x=>x.attr?.bindtap === "chooseAddress"),false);
   assert.equal(pickup.filter(x=>x.tag === "wx-input").length,2);
+  const modes = pickup.filter(x=>x.attr?.bindtap === "selectFulfillment");
+  assert.deepEqual(modes.map(x=>x.attr["data-mode"]), ["COURIER","PICKUP"]);
+  assert.equal(Boolean(modes[0].attr.ariaPressed),false);
+  assert.equal(Boolean(modes[1].attr.ariaPressed),true);
+  assert.deepEqual(pickup.filter(x=>x.tag === "wx-input").map(x=>x.attr.ariaLabel),["取货人姓名","联系手机号"]);
+  assert.equal(render({fulfillment:"COURIER",pickupAvailable:false}).some(x=>x.attr?.bindtap === "selectFulfillment"),false);
+  const stale = render({fulfillment:"COURIER",quote:null,quoteError:"款式已变更",selectionInvalid:true});
+  assert.ok(stale.some(x=>x.attr?.bindtap === "reselectProduct"));
+  assert.equal(stale.some(x=>x.attr?.bindtap === "retryQuote"),false);
+  assert.equal(Boolean(stale.find(x=>x.attr?.bindtap === "checkoutPrimaryAction").attr.disabled),true);
   assert.equal(Boolean(pickup.find(x=>x.attr?.bindtap === "checkoutPrimaryAction").attr.disabled),false);
 });
 

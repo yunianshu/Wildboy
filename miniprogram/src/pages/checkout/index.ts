@@ -51,6 +51,7 @@ Page({
     quoteSession: -1,
     quoteLoading: false,
     quoteError: "",
+    selectionInvalid: false,
     quoteLoginRequired: false,
     fulfillment: "COURIER" as "COURIER" | "PICKUP",
     pickupAvailable: false,
@@ -164,7 +165,7 @@ Page({
     if (this._loading || this.data.recoveringOrder || this.data.busy) return;
     this._loading = true;
     const current = epoch.next();
-    this.setData({ loading: true, error: "", recoveryError: "", legalUpdateRequired: false });
+    this.setData({ loading: true, error: "", recoveryError: "", legalUpdateRequired: false, selectionInvalid: false });
     const session = sessionVersion();
     const valid = () => epoch.valid(current) && isSessionCurrent(session);
     try {
@@ -172,7 +173,7 @@ Page({
       const product = await request<Product>(`/shop/products/${this.data.id}`);
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
       const invalid = selectionError(product, this.data.size, this.data.color, this.data.variant);
-      if (invalid) { this.setData({ product: null, error: invalid + "，请返回商品详情重新选择" }); return; }
+      if (invalid) { this.setData({ product: null, selectionInvalid: true, error: invalid }); return; }
       if (this.data.quantity > product.stock) {
         this.setData({
           error: "购买数量超过当前库存；如之前已提交，请先核对我的订单",
@@ -221,7 +222,7 @@ Page({
   changeQuantity(event: WechatMiniprogram.TouchEvent) {
     const { product, quantity, busy, recoveringOrder, recoveryError, order } = this.data;
     const delta = Number(event.currentTarget.dataset.delta);
-    if (!product || ![1, -1].includes(delta) || busy || recoveringOrder || recoveryError || order || this._loading) return;
+    if (!product || ![1, -1].includes(delta) || busy || recoveringOrder || recoveryError || order || this.data.selectionInvalid || this._loading) return;
     const next = Math.min(99, product.stock, Math.max(1, quantity + delta));
     if (next < 1 || next === quantity) return;
     const { quote, id, quoteSession, quoteLoading } = this.data;
@@ -256,7 +257,7 @@ Page({
     this.setData({ recoveringOrder: true, recoveryError: "" });
     try {
       if (await this.recoverIntent(current) || !current()) return;
-      await Promise.all([this.refreshQuote(), this.refreshAddress()]);
+      if (!this.data.selectionInvalid) await Promise.all([this.refreshQuote(), this.refreshAddress()]);
     } catch (error) {
       if (current()) this.setData({ recoveryError: message(error) });
     } finally {
@@ -264,7 +265,17 @@ Page({
     }
   },
   retryQuote() {
-    if (!this.data.busy && !this.data.recoveringOrder && !this.data.recoveryError && !this.data.order) void this.refreshQuote();
+    if (!this.data.selectionInvalid && !this.data.busy && !this.data.recoveringOrder && !this.data.recoveryError && !this.data.order) void this.refreshQuote();
+  },
+  reselectProduct() {
+    const { id, order, busy, recoveringOrder, recoveryError, selectionInvalid } = this.data;
+    if (!safeId(id) || !selectionInvalid || order || busy || recoveringOrder || recoveryError) return;
+    const pages = getCurrentPages();
+    const previous = pages[pages.length - 2];
+    const openDetail = () => wx.redirectTo({ url: "/pages/product/index?id=" + encodeURIComponent(id) });
+    if (previous?.route === "pages/product/index" && previous.data.id === id)
+      wx.navigateBack({ delta: 1, fail: openDetail });
+    else openDetail();
   },
   async refreshQuote(nextQuantity?: number) {
     const n = quoteEpoch.next(), session = sessionVersion();
@@ -292,7 +303,8 @@ Page({
       this.setData({ pickupAvailable, pickupInstructions: pickupAvailable ? quote.pickup!.instructions : "",
         ...(pickupAvailable ? {} : { fulfillment: "COURIER" }), quote, quoteSession: session, totalText: money(quote.totalCents), originalTotalText: money(quote.originalTotalCents), tierName: quote.pricing.tierName || "", quoteLoading: false });
     } catch(error) {
-      if (current()) this.setData({ quoteError: message(error), quoteLoading: false });
+      if (current()) this.setData({ quoteError: message(error), quoteLoading: false,
+        selectionInvalid: error instanceof ApiError && error.code === "INVALID_PRODUCT_SELECTION" });
     }
   },
   login() { wx.navigateTo({url:"/pages/login/index"}); },
@@ -520,6 +532,12 @@ Page({
         this.showOrder(paidOrder);
     } catch (error) {
       if (epoch.valid(current) && isSessionCurrent(session)) {
+        if (error instanceof ApiError && error.code === "INVALID_PRODUCT_SELECTION") {
+          quoteEpoch.invalidate();
+          this.setData({ selectionInvalid: true, quote: null, quoteSession: -1, quoteError: error.message,
+            quoteLoading: false, awaitingConfirmation: false });
+          return;
+        }
         if (error instanceof ApiError && error.code === "PICKUP_CHANGED") {
           await this.refreshQuote();
           if (epoch.valid(current) && isSessionCurrent(session)) this.setData({ error: error.message });

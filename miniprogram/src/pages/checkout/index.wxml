@@ -26,15 +26,23 @@
       <view wx:if="{{pickupAvailable}}" class="checkout-section">
         <view class="checkout-heading">取货方式</view>
         <view class="pickup-switch">
-          <button class="pickup-choice {{fulfillment === 'COURIER' ? 'chosen' : ''}}" data-mode="COURIER" bindtap="selectFulfillment" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'COURIER'}}">快递配送</button>
-          <button class="pickup-choice {{fulfillment === 'PICKUP' ? 'chosen' : ''}}" data-mode="PICKUP" bindtap="selectFulfillment" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'PICKUP'}}">自提</button>
+          <button class="pickup-choice {{fulfillment === 'COURIER' ? 'chosen' : ''}}" data-mode="COURIER" bindtap="selectFulfillment" hover-class="pickup-choice-pressed" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'COURIER'}}">快递配送</button>
+          <button class="pickup-choice {{fulfillment === 'PICKUP' ? 'chosen' : ''}}" data-mode="PICKUP" bindtap="selectFulfillment" hover-class="pickup-choice-pressed" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'PICKUP'}}">自提</button>
         </view>
       </view>
       <view wx:if="{{fulfillment === 'PICKUP'}}" class="checkout-section">
         <view class="checkout-heading">取货信息</view>
-        <view class="pickup-note">{{pickupInstructions}}</view>
-        <input class="pickup-field" placeholder="取货人姓名" aria-label="取货人姓名" maxlength="40" value="{{pickupName}}" bindinput="inputPickupName" disabled="{{busy}}" />
-        <input class="pickup-field" placeholder="联系手机号" aria-label="联系手机号" type="number" maxlength="11" value="{{pickupPhone}}" bindinput="inputPickupPhone" disabled="{{busy}}" />
+        <view class="pickup-card">
+          <view wx:if="{{pickupInstructions}}" class="pickup-note">{{pickupInstructions}}</view>
+          <label class="pickup-row">
+            <text class="pickup-label">取货人</text>
+            <input class="pickup-field" placeholder="请输入姓名" placeholder-class="pickup-placeholder" aria-label="取货人姓名" maxlength="40" value="{{pickupName}}" bindinput="inputPickupName" disabled="{{busy}}" />
+          </label>
+          <label class="pickup-row">
+            <text class="pickup-label">手机号</text>
+            <input class="pickup-field" placeholder="请输入手机号" placeholder-class="pickup-placeholder" aria-label="联系手机号" type="number" maxlength="11" value="{{pickupPhone}}" bindinput="inputPickupPhone" disabled="{{busy}}" />
+          </label>
+        </view>
       </view>
       <view wx:else class="checkout-section">
         <view class="checkout-heading">收货地址</view>
@@ -64,9 +72,9 @@
           <view class="checkout-quantity">
             <text class="checkout-quantity-label">购买数量</text>
             <view class="checkout-stepper">
-              <button class="checkout-step" data-delta="-1" bindtap="changeQuantity" disabled="{{busy || quantity <= 1 || recoveringOrder || !!recoveryError}}" aria-label="减少数量"><image class="checkout-step-icon" src="/assets/icons-slate/minus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
+              <button class="checkout-step" data-delta="-1" bindtap="changeQuantity" disabled="{{busy || quantity <= 1 || selectionInvalid || recoveringOrder || !!recoveryError}}" aria-label="减少数量"><image class="checkout-step-icon" src="/assets/icons-slate/minus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
               <text class="checkout-count" aria-label="数量 {{quantity}}">{{quantity}}</text>
-              <button class="checkout-step" data-delta="1" bindtap="changeQuantity" disabled="{{busy || quantity >= product.stock || quantity >= 99 || recoveringOrder || !!recoveryError}}" aria-label="增加数量"><image class="checkout-step-icon" src="/assets/icons-slate/plus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
+              <button class="checkout-step" data-delta="1" bindtap="changeQuantity" disabled="{{busy || quantity >= product.stock || quantity >= 99 || selectionInvalid || recoveringOrder || !!recoveryError}}" aria-label="增加数量"><image class="checkout-step-icon" src="/assets/icons-slate/plus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
             </view>
           </view>
         </view>
@@ -74,7 +82,7 @@
       <view class="checkout-help">价格与库存以下单确认为准。未完成支付可在「我的订单」继续。为订单履约处理收货与支付信息。</view>
       <view wx:if="{{error}}" class="error form-error" aria-role="status">{{error}}</view>
       <view wx:if="{{quoteLoginRequired}}" class="checkout-status" aria-role="status"><text>登录后确认订单金额</text><button class="text-button" bindtap="login">微信登录</button></view>
-      <view wx:elif="{{quoteError}}" class="checkout-status is-error" aria-role="status"><text>{{quoteError}}</text><button class="text-button" bindtap="retryQuote" disabled="{{busy || recoveringOrder}}">重试报价</button></view>
+      <view wx:elif="{{quoteError}}" class="checkout-status is-error" aria-role="status"><text>{{quoteError}}</text><button wx:if="{{selectionInvalid}}" class="text-button" bindtap="reselectProduct" disabled="{{busy || recoveringOrder}}">重新选择</button><button wx:else class="text-button" bindtap="retryQuote" disabled="{{busy || recoveringOrder}}">重试报价</button></view>
       <view wx:if="{{recoveryError || recoveringOrder}}" class="checkout-status" aria-role="status">
         <text>{{recoveringOrder ? '正在核对原订单…' : recoveryError}}</text>
         <button class="text-button" bindtap="resumeCheckout" disabled="{{busy || recoveringOrder}}">核对原订单</button>
@@ -91,5 +99,5 @@
     </view>
     <button class="primary checkout-submit" hover-class="none" aria-busy="{{busy}}" disabled="{{busy || (!order && (recoveringOrder || !!recoveryError || !quote || quoteLoading || legalUpdateRequired || (fulfillment !== 'PICKUP' && (addressLoading || addressError))))}}" bindtap="checkoutPrimaryAction">{{order ? (busy ? '支付处理中…' : '继续支付') : (busy ? '提交中…' : (quote && quote.totalCents === 0 ? '提交订单' : '提交并支付'))}}</button>
   </view>
-  <ui-state wx:if="{{error && !product && !order}}" kind="error">{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
+  <ui-state wx:if="{{error && !product && !order}}" kind="error">{{error}}<button wx:if="{{selectionInvalid}}" class="secondary ui-button ui-button-block" bindtap="reselectProduct">返回商品详情</button><button wx:else class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
 </view>
