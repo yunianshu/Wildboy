@@ -68,7 +68,15 @@ type AttendeeChip = {
 const ATTENDEE_DEFAULT_PER_ROW = 8;
 const ATTENDEE_MIN_PER_ROW = 4;
 const ATTENDEE_MAX_PER_ROW = 12;
-const ATTENDEE_COLLAPSED_ROWS = 3;
+const ATTENDEE_DEFAULT_ROWS = 1;
+const ATTENDEE_DEFAULT_SIZE = 32;
+function attendeeLayoutValue(value: unknown, min: number, max: number, fallback: number) {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+}
+function attendeeGridStyle(columns: number, size: number) {
+  const max = columns * size + (columns - 1) * 6;
+  return `--attendee-size:${size}px; grid-template-columns:repeat(${columns - 1},minmax(0,1fr)) ${size}px; max-width:${max}px;`;
+}
 
 export function attendeePerRow(value: unknown): number {
   const count = Number(value);
@@ -151,9 +159,11 @@ Page({
     attendees: [] as AttendeeChip[],
     visibleAttendees: [] as AttendeeChip[],
     attendeeTotalParticipants: 0,
-    attendeesExpanded: false,
+    attendeeSheetOpen: false,
     attendeeColumns: ATTENDEE_DEFAULT_PER_ROW,
-    attendeeCollapsedCount: ATTENDEE_COLLAPSED_ROWS * ATTENDEE_DEFAULT_PER_ROW,
+    attendeeSize: ATTENDEE_DEFAULT_SIZE,
+    attendeeLayoutStyle: attendeeGridStyle(ATTENDEE_DEFAULT_PER_ROW, ATTENDEE_DEFAULT_SIZE),
+    attendeeCollapsedCount: ATTENDEE_DEFAULT_ROWS * ATTENDEE_DEFAULT_PER_ROW,
     registration: null as SignupSummary | null,
     activeOrder: null as Pick<ActivityOrder, "id"> | null,
     activeOrderText: "",
@@ -189,6 +199,7 @@ Page({
     }
   },
   onHide() {
+    if (this.data.attendeeSheetOpen) this.closeAttendeeSheet();
     epoch.invalidate();
     this._attendeeGeneration++;
     this.setData({
@@ -328,40 +339,41 @@ Page({
           partySize: Number(item.partySize) > 1 ? Number(item.partySize) : 1,
         };
       });
-      const expanded = this.data.attendeesExpanded;
       const columns = attendeePerRow(res.avatarsPerRow);
-      const collapsedCount = ATTENDEE_COLLAPSED_ROWS * columns;
+      const rows = attendeeLayoutValue(res.previewRows, 1, 5, ATTENDEE_DEFAULT_ROWS);
+      const size = attendeeLayoutValue(res.avatarSize, 24, 48, ATTENDEE_DEFAULT_SIZE);
+      const collapsedCount = rows * columns;
       this.setData({
         attendees: chips,
         attendeeColumns: columns,
         attendeeCollapsedCount: collapsedCount,
-        visibleAttendees: expanded ? chips : chips.slice(0, collapsedCount),
+        attendeeSize: size,
+        attendeeLayoutStyle: attendeeGridStyle(columns, size),
+        attendeeSheetOpen: this.data.attendeeSheetOpen && chips.length > collapsedCount,
+        visibleAttendees: chips.slice(0, collapsedCount),
         attendeeTotalParticipants: Number(res.totalParticipants) || chips.length,
       });
     } catch {
       // Non-blocking: keep detail page usable if attendees endpoint is unavailable
     }
   },
-  toggleAttendeesExpand() {
-    const next = !this.data.attendeesExpanded;
-    this.setData({
-      attendeesExpanded: next,
-      visibleAttendees: next
-        ? this.data.attendees
-        : this.data.attendees.slice(0, this.data.attendeeCollapsedCount),
-    });
+  openAttendeeSheet() {
+    if (this.data.attendees.length > this.data.attendeeCollapsedCount)
+      this.setData({ attendeeSheetOpen: true });
+  },
+  closeAttendeeSheet() {
+    this.setData({ attendeeSheetOpen: false });
   },
   attendeeAvatarFailed(e: WechatMiniprogram.CustomEvent) {
     const idx = Number(e.currentTarget.dataset.index);
-    if (!Number.isInteger(idx) || !this.data.attendees[idx]) return;
+    if (!Number.isInteger(idx) || !this.data.attendees[idx]?.avatarUrl ||
+        e.currentTarget.dataset.src !== this.data.attendees[idx].avatarUrl) return;
     const updated = this.data.attendees.map((item, i) =>
       i === idx ? { ...item, avatarUrl: "" } : item,
     );
     this.setData({
       attendees: updated,
-      visibleAttendees: this.data.attendeesExpanded
-        ? updated
-        : updated.slice(0, this.data.attendeeCollapsedCount),
+      visibleAttendees: updated.slice(0, this.data.attendeeCollapsedCount),
     });
   },
   openWxMap(item: {

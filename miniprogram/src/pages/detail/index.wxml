@@ -42,27 +42,15 @@
       </view>
     </view>
     <view class="article-section" wx:if="{{attendees.length}}">
-      <view class="section-bar section-bar-row">
-        <text>已报名同行伙伴（{{attendeeTotalParticipants}} 人）</text>
-        <text wx:if="{{attendees.length > attendeeCollapsedCount}}" class="attendee-toggle" aria-role="button" bindtap="toggleAttendeesExpand">{{attendeesExpanded ? '收起' : '查看全部'}}</text>
-      </view>
-      <view class="section-body attendee-grid" style="grid-template-columns:repeat({{attendeeColumns}},minmax(0,1fr))">
+      <view class="section-bar">已报名同行伙伴（{{attendeeTotalParticipants}} 人）</view>
+      <view class="section-body attendee-grid" style="{{attendeeLayoutStyle}}">
         <view class="attendee-item" wx:for="{{visibleAttendees}}" wx:key="key">
-          <view class="attendee-avatar-wrap">
-            <image
-              wx:if="{{item.avatarUrl}}"
-              class="attendee-avatar"
-              src="{{item.avatarUrl}}"
-              mode="aspectFill"
-              data-index="{{index}}"
-              binderror="attendeeAvatarFailed"
-            />
-            <view wx:else class="attendee-avatar-fallback">{{item.initial}}</view>
-            <text wx:if="{{item.partySize > 1}}" class="attendee-party-badge">×{{item.partySize}}</text>
-          </view>
+          <template is="attendee-avatar" data="{{person: item, position: index}}" />
           <text class="attendee-nick">{{item.nickname}}</text>
         </view>
       </view>
+      <button wx:if="{{attendees.length > attendeeCollapsedCount}}" class="text-button attendee-toggle"
+        bindtap="openAttendeeSheet">查看全部</button>
     </view>
 
     <view wx:if="{{activity.description}}" class="article-section">
@@ -196,5 +184,32 @@
     </view>
     <view class="share-hint">小程序链接可粘贴到聊天，好友点击直接打开</view>
     <button class="secondary ui-button ui-button-block" hover-class="button-hover" bindtap="closeShareSheet">取消</button>
+  </view>
+</view>
+
+
+<template name="attendee-avatar">
+  <view class="attendee-avatar-wrap">
+    <image wx:if="{{person.avatarUrl}}" class="attendee-avatar" src="{{person.avatarUrl}}" mode="aspectFill"
+      lazy-load data-index="{{position}}" data-src="{{person.avatarUrl}}" binderror="attendeeAvatarFailed" />
+    <view wx:else class="attendee-avatar-fallback">{{person.initial}}</view>
+    <text wx:if="{{person.partySize > 1}}" class="attendee-party-badge">×{{person.partySize}}</text>
+  </view>
+</template>
+
+<view wx:if="{{attendeeSheetOpen}}" class="nav-sheet-mask" catchtap="closeAttendeeSheet">
+  <view class="nav-sheet attendee-sheet" catchtap="keepNavPicker" aria-role="dialog" aria-modal="{{true}}" aria-label="已报名同行伙伴">
+    <view class="nav-sheet-head">
+      <text class="nav-sheet-title">已报名同行伙伴（{{attendeeTotalParticipants}} 人）</text>
+      <view class="nav-sheet-close" aria-role="button" bindtap="closeAttendeeSheet">关闭</view>
+    </view>
+    <scroll-view class="nav-sheet-list" scroll-y="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}">
+      <view class="attendee-sheet-items" style="--attendee-size:{{attendeeSize}}px;">
+        <view class="attendee-sheet-item" wx:for="{{attendees}}" wx:key="key">
+          <template is="attendee-avatar" data="{{person: item, position: index}}" />
+          <text class="attendee-sheet-name">{{item.nickname}}</text>
+        </view>
+      </view>
+    </scroll-view>
   </view>
 </view>

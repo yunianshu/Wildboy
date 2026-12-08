@@ -317,12 +317,29 @@ const PER_ROW_CHOICES = Array.from(
 const attendeeDisplayPath = "/admin/attendee-display-settings";
 const perRow = ref(PER_ROW_DEFAULT);
 const savedPerRow = ref<number>();
+const previewRows = ref(1);
+const avatarSize = ref(32);
+const savedRows = ref(1);
+const savedAvatarSize = ref(32);
+const avatarSizeChoices = Array.from({ length: 25 }, (_, index) => 24 + index);
+const attendeeDirty = computed(() => perRow.value !== savedPerRow.value ||
+  previewRows.value !== savedRows.value || avatarSize.value !== savedAvatarSize.value);
+const attendeePreviewStyle = computed(() => ({
+  gridTemplateColumns: "repeat(" + (perRow.value - 1) + ", minmax(0, 1fr)) " + avatarSize.value + "px",
+  maxWidth: perRow.value * avatarSize.value + (perRow.value - 1) * 6 + "px",
+  "--attendee-preview-size": avatarSize.value + "px",
+}));
+function syncAttendeeSettings(settings: AttendeeDisplaySettings) {
+  savedPerRow.value = perRow.value = settings.avatarsPerRow;
+  savedRows.value = previewRows.value = settings.previewRows ?? 1;
+  savedAvatarSize.value = avatarSize.value = settings.avatarSize ?? 32;
+}
 const attendeeLoading = ref(false);
 const attendeeSaving = ref(false);
 const attendeeLoadError = ref("");
 const attendeeError = ref("");
 const attendeeNotice = ref("");
-// 预览排两行示例，覆盖长昵称与多人报名角标。
+// 预览与小程序首屏保持同样的行数、密度和头像大小。
 const PREVIEW_NICKNAMES = [
   "阿野",
   "小山",
@@ -338,7 +355,7 @@ const PREVIEW_NICKNAMES = [
   "清风",
 ];
 const previewAttendees = computed(() =>
-  Array.from({ length: perRow.value * 2 }, (_, i) => {
+  Array.from({ length: perRow.value * previewRows.value }, (_, i) => {
     const nickname = PREVIEW_NICKNAMES[i % PREVIEW_NICKNAMES.length];
     return {
       key: i,
@@ -354,7 +371,7 @@ async function loadAttendeeDisplay() {
   attendeeLoadError.value = "";
   try {
     const settings = await request<AttendeeDisplaySettings>(attendeeDisplayPath);
-    savedPerRow.value = perRow.value = settings.avatarsPerRow;
+    syncAttendeeSettings(settings);
   } catch (e) {
     attendeeLoadError.value = errorMessage(e);
   } finally {
@@ -368,15 +385,22 @@ async function saveAttendeeDisplay() {
     attendeeError.value = `每行头像数需在 ${PER_ROW_MIN}–${PER_ROW_MAX} 个之间。`;
     return;
   }
-  if (attendeeSaving.value || !savedPerRow.value || value === savedPerRow.value) return;
+  if (!Number.isInteger(previewRows.value) || previewRows.value < 1 || previewRows.value > 5 ||
+      !Number.isInteger(avatarSize.value) || avatarSize.value < 24 || avatarSize.value > 48) {
+    attendeeError.value = "展示行数需为 1–5 行，头像尺寸需为 24–48 px。";
+    return;
+  }
+  if (attendeeSaving.value || !savedPerRow.value || !attendeeDirty.value) return;
   attendeeSaving.value = true;
   attendeeError.value = attendeeNotice.value = "";
   try {
     const settings = await request<AttendeeDisplaySettings>(attendeeDisplayPath, {
       method: "PUT",
-      body: JSON.stringify({ avatarsPerRow: value }),
+      body: JSON.stringify({ avatarsPerRow: value, previewRows: previewRows.value, avatarSize: avatarSize.value }),
     });
-    savedPerRow.value = perRow.value = settings.avatarsPerRow;
+    if ((settings.previewRows ?? 1) !== previewRows.value || (settings.avatarSize ?? 32) !== avatarSize.value)
+      throw new Error("服务端尚未确认新的行数或头像尺寸，请刷新后重试。");
+    syncAttendeeSettings(settings);
     attendeeNotice.value = "同行伙伴头像排布已保存。";
   } catch (e) {
     attendeeError.value = errorMessage(e);
@@ -747,7 +771,7 @@ useForegroundRefresh(() => {
     >
       <h2 id="attendee-display-heading">同行伙伴头像</h2>
       <p class="order-center-note">
-        小程序活动详情页「已报名同行伙伴」每行显示的头像数量。头像随每行数量自动缩放，数量越多头像越小；仅对支持该设置的小程序版本生效。
+        设置活动详情预览的行数、每行人数和头像尺寸。位置不够时头像轻叠；超出预览的人可点「查看全部」。
       </p>
       <UiState v-if="attendeeLoading && !savedPerRow" kind="loading" compact
         >正在读取显示设置…</UiState
@@ -777,29 +801,45 @@ useForegroundRefresh(() => {
             </option>
           </select>
           <small class="field-hint">
-            可设 {{ PER_ROW_MIN }}–{{ PER_ROW_MAX }} 个，默认 {{ PER_ROW_DEFAULT }} 个。每行数量越少，头像和昵称显示得越大越完整。
+            可设 {{ PER_ROW_MIN }}–{{ PER_ROW_MAX }} 个，默认 {{ PER_ROW_DEFAULT }} 个。
           </small>
+        </label>
+        <label>
+          默认显示行数
+          <select v-model.number="previewRows" name="attendeePreviewRows" :disabled="attendeeSaving"
+            @change="attendeeError = attendeeNotice = ''">
+            <option v-for="n in 5" :key="n" :value="n">{{ n }} 行{{ n === 1 ? "（默认）" : "" }}</option>
+          </select>
+          <small class="field-hint">超出时用底部弹窗查看。</small>
+        </label>
+        <label>
+          头像大小
+          <select v-model.number="avatarSize" name="attendeeAvatarSize" :disabled="attendeeSaving"
+            @change="attendeeError = attendeeNotice = ''">
+            <option v-for="n in avatarSizeChoices" :key="n" :value="n">{{ n }} px{{ n === 32 ? "（默认）" : "" }}</option>
+          </select>
+          <small class="field-hint">窄屏会叠放，不强制缩小。</small>
         </label>
         <button
           type="submit"
           class="secondary"
-          :disabled="attendeeSaving || perRow === savedPerRow"
+          :disabled="attendeeSaving || !attendeeDirty"
         >
           {{ attendeeSaving ? "正在保存…" : "保存" }}
         </button>
       </form>
       <div v-if="savedPerRow" class="attendee-preview">
         <p class="attendee-preview-caption" aria-live="polite">
-          预览 · 手机宽度下一行 {{ perRow }} 个
+          预览 · {{ previewRows }} 行 / 每行 {{ perRow }} 个 / {{ avatarSize }} px
         </p>
         <div class="attendee-preview-screen" aria-hidden="true">
           <div class="attendee-preview-card">
             <div class="attendee-preview-bar">
-              已报名同行伙伴（{{ perRow * 2 }} 人）
+              已报名同行伙伴（{{ perRow * (previewRows + 1) }} 人）
             </div>
             <div
               class="attendee-preview-grid"
-              :style="{ gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))` }"
+              :style="attendeePreviewStyle"
             >
               <span
                 v-for="sample in previewAttendees"
@@ -816,6 +856,7 @@ useForegroundRefresh(() => {
                 <span class="attendee-preview-nick">{{ sample.nickname }}</span>
               </span>
             </div>
+            <span class="attendee-preview-more">查看全部</span>
           </div>
         </div>
       </div>
@@ -1048,12 +1089,13 @@ useForegroundRefresh(() => {
 }
 .attendee-preview-grid {
   display: grid;
-  gap: 12px 6px;
+  row-gap: 12px;
 }
+.attendee-preview-more { display: block; margin-top: 12px; text-align: center; color: var(--rf-primary-text); font-size: 13px; }
 .attendee-preview-item {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
   min-width: 0;
 }
@@ -1062,9 +1104,10 @@ useForegroundRefresh(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: min(32px, 100%);
-  min-height: 0;
-  aspect-ratio: 1;
+  box-sizing: border-box;
+  width: var(--attendee-preview-size, 32px);
+  height: var(--attendee-preview-size, 32px);
+  border: 2px solid var(--rf-surface);
   border-radius: 50%;
   background: var(--rf-soft);
   color: var(--rf-primary-text);
@@ -1074,8 +1117,8 @@ useForegroundRefresh(() => {
 }
 .attendee-preview-badge {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
+  left: -2px;
+  bottom: -2px;
   padding: 0 3px;
   border: 1px solid var(--rf-surface);
   border-radius: 999px;

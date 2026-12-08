@@ -22,6 +22,8 @@ export interface AttendeeSummary {
   totalUsers: number;
   // 后台设置的每行头像数；旧版服务端不返回时由页面回落到默认值。
   avatarsPerRow?: number;
+  previewRows?: number;
+  avatarSize?: number;
 }
 export interface EarlyBirdOffer {
   participantLimit: number;

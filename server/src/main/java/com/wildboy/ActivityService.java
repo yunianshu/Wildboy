@@ -838,19 +838,23 @@ public class ActivityService {
         },
         id, id);
     int totalParticipants = items.stream().mapToInt(AttendeeView::partySize).sum();
+    var layout = attendeeDisplaySettings();
     return new AttendeeSummary(
-        items, totalParticipants, items.size(), attendeeDisplaySettings().avatarsPerRow());
+        items, totalParticipants, items.size(), layout.avatarsPerRow(), layout.previewRows(), layout.avatarSize());
   }
 
   public AttendeeDisplaySettings attendeeDisplaySettings() {
-    return db.queryForObject("SELECT avatars_per_row FROM attendee_display_settings WHERE id=1",
-        (r, n) -> new AttendeeDisplaySettings(r.getInt("avatars_per_row")));
+    return db.queryForObject("SELECT avatars_per_row,preview_rows,avatar_size FROM attendee_display_settings WHERE id=1",
+        (r, n) -> new AttendeeDisplaySettings(r.getInt("avatars_per_row"), r.getInt("preview_rows"), r.getInt("avatar_size")));
   }
 
   public AttendeeDisplaySettings saveAttendeeDisplaySettings(AttendeeDisplaySettings settings) {
-    db.update("UPDATE attendee_display_settings SET avatars_per_row=? WHERE id=1",
-        settings.avatarsPerRow());
-    return settings;
+    return db.queryForObject("""
+        UPDATE attendee_display_settings
+        SET avatars_per_row=?, preview_rows=COALESCE(?::integer,preview_rows), avatar_size=COALESCE(?::integer,avatar_size)
+        WHERE id=1 RETURNING avatars_per_row,preview_rows,avatar_size
+        """, (r, n) -> new AttendeeDisplaySettings(r.getInt(1), r.getInt(2), r.getInt(3)),
+        settings.avatarsPerRow(), settings.previewRows(), settings.avatarSize());
   }
 
   void checkVersion(Activity a, Long v) {

@@ -149,34 +149,20 @@
 .action-pressed { background: var(--rf-soft); }
 
 /* Confirmed Attendees Avatars & Nicknames */
-.attendee-toggle {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--rf-primary-text);
-}
-/* 每行个数由后台设置，经内联 grid-template-columns 生效；这里的 8 列只是默认值。 */
-.attendee-grid {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 12px 6px;
-}
-.attendee-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-/* 头像跟随列宽缩放，最大 32px：一行排得越多，头像越小。 */
+.page .attendee-toggle { width: 100%; margin: 6px 0 0; min-height: 44px; color: var(--rf-primary-text); }
+.attendee-grid { display: grid; row-gap: 12px; }
+.attendee-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; align-items: flex-start; }
 .attendee-avatar-wrap {
   position: relative;
-  width: min(32px, 100%);
-  aspect-ratio: 1;
+  flex: none;
+  width: var(--attendee-size, 32px);
+  height: var(--attendee-size, 32px);
+  box-sizing: border-box;
+  border: 2px solid var(--rf-surface);
+  border-radius: 50%;
 }
-/* 头像绝对定位铺满容器：正圆只由容器比例决定，不受首字行高影响。 */
+.attendee-sheet-item { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 2px; border-bottom: 1px solid var(--rf-line); }
+.attendee-sheet-name { flex: 1; min-width: 0; color: var(--rf-ink); overflow-wrap: anywhere; }
 .attendee-avatar {
   position: absolute;
   inset: 0;
@@ -201,8 +187,8 @@
 /* 多人报名角标：缩到 32px 头像的比例，右移不超过 6px 的列间距，不压到相邻头像。 */
 .attendee-party-badge {
   position: absolute;
-  right: -4px;
-  bottom: -4px;
+  left: -2px;
+  bottom: -2px;
   padding: 0 3px;
   border: 1px solid var(--rf-surface);
   border-radius: 999px;

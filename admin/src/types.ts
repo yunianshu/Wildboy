@@ -23,6 +23,8 @@ export interface BoardingPointDisplaySettings {
 }
 export interface AttendeeDisplaySettings {
   avatarsPerRow: number;
+  previewRows?: number;
+  avatarSize?: number;
 }
 export interface EarlyBirdOffer {
   participantLimit: number;

@@ -609,7 +609,8 @@ class HomeLayoutAndActivityUpgradeTest {
       mvc.perform(get(settings)).andExpect(status().isUnauthorized());
       mvc.perform(get(settings).header("Authorization", memberHeader)).andExpect(status().isForbidden());
       mvc.perform(get(settings).header("Authorization", adminHeader)).andExpect(status().isOk())
-          .andExpect(jsonPath("$.avatarsPerRow").value(8));
+          .andExpect(jsonPath("$.avatarsPerRow").value(8))
+          .andExpect(jsonPath("$.previewRows").value(1)).andExpect(jsonPath("$.avatarSize").value(32));
       mvc.perform(put(settings).contentType("application/json").content("{\"avatarsPerRow\":10}"))
           .andExpect(status().isUnauthorized());
       mvc.perform(put(settings).header("Authorization", memberHeader).contentType("application/json")
@@ -629,20 +630,30 @@ class HomeLayoutAndActivityUpgradeTest {
           .isEqualTo(8);
       mvc.perform(get(attendees)).andExpect(status().isOk())
           .andExpect(jsonPath("$.items").isEmpty())
-          .andExpect(jsonPath("$.avatarsPerRow").value(8));
+          .andExpect(jsonPath("$.avatarsPerRow").value(8))
+          .andExpect(jsonPath("$.previewRows").value(1)).andExpect(jsonPath("$.avatarSize").value(32));
 
       mvc.perform(put(settings).header("Authorization", adminHeader).contentType("application/json")
               .content("{\"avatarsPerRow\":10}"))
           .andExpect(status().isOk()).andExpect(jsonPath("$.avatarsPerRow").value(10));
-      mvc.perform(get(settings).header("Authorization", adminHeader))
-          .andExpect(status().isOk()).andExpect(jsonPath("$.avatarsPerRow").value(10));
+      mvc.perform(put(settings).header("Authorization", adminHeader).contentType("application/json")
+              .content("{\"avatarsPerRow\":10,\"previewRows\":2,\"avatarSize\":44}"))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.previewRows").value(2)).andExpect(jsonPath("$.avatarSize").value(44));
+      for (String invalid : List.of("\"previewRows\":0", "\"previewRows\":6", "\"avatarSize\":49", "\"avatarSize\":\"32\"", "\"avatarSize\":24.5"))
+        mvc.perform(put(settings).header("Authorization", adminHeader).contentType("application/json")
+                .content("{\"avatarsPerRow\":10," + invalid + "}")).andExpect(status().isBadRequest());
+      // An older client sending only avatarsPerRow must not reset newer fields.
+      mvc.perform(put(settings).header("Authorization", adminHeader).contentType("application/json")
+              .content("{\"avatarsPerRow\":10}"))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.previewRows").value(2)).andExpect(jsonPath("$.avatarSize").value(44));
       // Released mini programs read the setting from the attendees response they already load.
       mvc.perform(get(attendees)).andExpect(status().isOk())
-          .andExpect(jsonPath("$.avatarsPerRow").value(10));
+          .andExpect(jsonPath("$.avatarsPerRow").value(10))
+          .andExpect(jsonPath("$.previewRows").value(2)).andExpect(jsonPath("$.avatarSize").value(44));
       assertThat(db.queryForObject("SELECT count(*) FROM attendee_display_settings", Long.class))
           .isEqualTo(1);
     } finally {
-      db.update("UPDATE attendee_display_settings SET avatars_per_row=8 WHERE id=1");
+      db.update("UPDATE attendee_display_settings SET avatars_per_row=8,preview_rows=1,avatar_size=32 WHERE id=1");
     }
   }
 

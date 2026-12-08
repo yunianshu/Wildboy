@@ -350,17 +350,17 @@ function orderCenterStatusOk() {
 
 it("configures attendee avatars per row with a live preview", async () => {
   const calls: Array<[string, any?]> = [];
-  let perRow = 8;
+  let layout = { avatarsPerRow: 8, previewRows: 1, avatarSize: 32 };
   const fetchAttendee = vi.fn(async (url: string, opts: any = {}) => {
     calls.push([url, opts]);
     if (url.includes("/admin/wechat-order-center/status"))
       return orderCenterStatusOk();
     if (url.includes("/admin/attendee-display-settings")) {
-      if (opts.method === "PUT") perRow = JSON.parse(opts.body).avatarsPerRow;
+      if (opts.method === "PUT") layout = JSON.parse(opts.body);
       return {
         ok: true,
         status: 200,
-        json: async () => ({ avatarsPerRow: perRow }),
+        json: async () => layout,
       };
     }
     return {
@@ -388,7 +388,7 @@ it("configures attendee avatars per row with a live preview", async () => {
   ]);
   const select = card.get('select[name="attendeePerRow"]');
   expect((select.element as HTMLSelectElement).value).toBe("8");
-  expect(card.findAll("option").map((option) => option.text())).toEqual([
+  expect(select.findAll("option").map((option) => option.text())).toEqual([
     "4 个",
     "5 个",
     "6 个",
@@ -405,10 +405,10 @@ it("configures attendee avatars per row with a live preview", async () => {
       .attributes("style")
       ?.match(/repeat\((\d+),\s*minmax\(0,\s*1fr\)\)/)?.[1];
   // 预览按手机宽度排两行：默认一行 8 个
-  expect(grid()).toBe("8");
-  expect(card.findAll(".attendee-preview-item")).toHaveLength(16);
+  expect(grid()).toBe("7");
+  expect(card.findAll(".attendee-preview-item")).toHaveLength(8);
   expect(card.get(".attendee-preview-caption").text()).toContain(
-    "一行 8 个",
+    "1 行 / 每行 8 个 / 32 px",
   );
   expect(card.get(".attendee-preview-bar").text()).toContain("16 人");
   expect(card.get(".attendee-preview-badge").text()).toBe("×2");
@@ -417,10 +417,12 @@ it("configures attendee avatars per row with a live preview", async () => {
 
   // 改为 10 个 → 预览立即变为每行 10 个、共 20 个，保存后才发送 PUT
   await select.setValue("10");
-  expect(grid()).toBe("10");
+  await card.get('select[name="attendeePreviewRows"]').setValue("2");
+  await card.get('select[name="attendeeAvatarSize"]').setValue("44");
+  expect(grid()).toBe("9");
   expect(card.findAll(".attendee-preview-item")).toHaveLength(20);
   expect(card.get(".attendee-preview-caption").text()).toContain(
-    "一行 10 个",
+    "2 行 / 每行 10 个 / 44 px",
   );
   expect(save().attributes("disabled")).toBeUndefined();
   expect(attendeeCalls().filter(([, o]) => o?.method === "PUT")).toEqual([]);
@@ -430,7 +432,7 @@ it("configures attendee avatars per row with a live preview", async () => {
     ["/api/v1/admin/attendee-display-settings", undefined],
     ["/api/v1/admin/attendee-display-settings", "PUT"],
   ]);
-  expect(JSON.parse(attendeeCalls()[1]![1].body)).toEqual({ avatarsPerRow: 10 });
+  expect(JSON.parse(attendeeCalls()[1]![1].body)).toEqual({ avatarsPerRow: 10, previewRows: 2, avatarSize: 44 });
   expect(card.get(".success-box").text()).toContain("同行伙伴头像排布已保存");
   expect(save().attributes("disabled")).toBeDefined();
   w.unmount();
@@ -492,7 +494,7 @@ it("keeps the draft when the attendee layout fails to load or save", async () =>
   await flushPromises();
   const select = card.get('select[name="attendeePerRow"]');
   expect((select.element as HTMLSelectElement).value).toBe("6");
-  expect(card.findAll(".attendee-preview-item")).toHaveLength(12);
+  expect(card.findAll(".attendee-preview-item")).toHaveLength(6);
 
   // 保存被服务端拒绝 → 显示错误并保留所选数值，方便重试
   await select.setValue("12");

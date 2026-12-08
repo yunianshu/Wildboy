@@ -98,11 +98,17 @@ public final class Models {
       List<AttendeeView> items,
       int totalParticipants,
       int totalUsers,
-      int avatarsPerRow) {}
+      int avatarsPerRow,
+      int previewRows,
+      int avatarSize) {}
 
   public record AttendeeDisplaySettings(
       @JsonDeserialize(using = StrictIntegerDeserializer.class) @NotNull @Min(4) @Max(12)
-      Integer avatarsPerRow) {}
+      Integer avatarsPerRow,
+      @JsonDeserialize(using = StrictIntegerDeserializer.class) @Min(1) @Max(5)
+      Integer previewRows,
+      @JsonDeserialize(using = StrictIntegerDeserializer.class) @Min(24) @Max(48)
+      Integer avatarSize) {}
 
   /** 活动页「小程序链接」：link 是 #小程序:// 短链，title 是生成时使用的活动标题（最多 20 字）。 */
   public record ShareLink(String link, String title) {}
