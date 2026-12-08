@@ -81,6 +81,63 @@ test("styles have independent prices before checkout and are encoded as their ow
   page.onHide();
 });
 
+test("the only configured choice in each group is selected without automatically opening checkout", async () => {
+  const { page, options } = launch();
+  const api = require("../dist/utils/api.js");
+  const request = api.request;
+  api.request = async (url) => {
+    assert.equal(url, "/shop/products/hat-1");
+    return { imageUrl:"",stock:3,priceCents:500,sizes:["XL"],colors:["颜色随机"],variants:[{name:"成人款",priceCents:700}] };
+  };
+  try {
+    await page.load();
+    assert.equal(page.data.selectedVariant,"成人款");
+    assert.equal(page.data.selectedColor,"颜色随机");
+    assert.equal(page.data.selectedSize,"XL");
+    assert.equal(page.data.totalText,"¥7.00");
+    page.buy();
+    assert.equal(options.length,0);
+    page.confirmPurchaseOptions();
+    assert.equal(options.length,1);
+    const params=new URL(options[0].url,"https://local.invalid").searchParams;
+    assert.equal(params.get("variant"),"成人款");
+    assert.equal(params.get("color"),"颜色随机");
+    assert.equal(params.get("size"),"XL");
+  } finally {
+    api.request = request;
+  }
+});
+
+test("multiple options still require a choice, and reload only keeps choices that remain valid", async () => {
+  const { page, choose, options }=launch();
+  const api = require("../dist/utils/api.js");
+  const request = api.request;
+  const initial={imageUrl:"",stock:3,priceCents:500,sizes:["S","L"],colors:["颜色随机"],
+    variants:[{name:"儿童款",priceCents:500},{name:"成人款",priceCents:700}]};
+  let product=initial;
+  api.request = async () => product;
+  try {
+    await page.load();
+    assert.equal(page.data.selectedColor,"颜色随机");
+    assert.equal(page.data.selectedSize,"");
+    assert.equal(page.data.selectedVariant,"");
+    page.buy();
+    page.confirmPurchaseOptions();
+    assert.equal(options.length,0);
+    choose("variant","成人款");
+    choose("size","L");
+    product={...initial,sizes:["M","XL"],colors:["红"]};
+    await page.load();
+    assert.equal(page.data.selectedVariant,"成人款");
+    assert.equal(page.data.selectedSize,"");
+    assert.equal(page.data.selectedColor,"红");
+    assert.equal(page.data.totalText,"¥7.00");
+    page.onHide();
+  } finally {
+    api.request = request;
+  }
+});
+
 test("unconfigured variants go directly to checkout; sold-out button cannot navigate", () => {
   const { page, options } = launch();
   page.buy();

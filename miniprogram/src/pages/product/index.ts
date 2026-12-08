@@ -113,22 +113,25 @@ Page({
       if (epoch.valid(current)) {
         const quantity = Math.max(1, Math.min(this.data.quantity, product.stock, 99));
         const variants = product.variants || [];
-        const selected = variants.find(row => row.name === this.data.selectedVariant);
+        const sizes = product.sizes || [];
+        const colors = product.colors || [];
+        const selected = variants.find(row => row.name === this.data.selectedVariant)
+          ?? (variants.length === 1 ? variants[0] : undefined);
         const unit = selected?.priceCents ?? product.priceCents;
         this.setData({
           quantity,
           selectedVariant: selected?.name ?? "",
           variantRows: variants.map(row => ({name: row.name, priceText: priceText(row.priceCents)})),
-          product: { ...product, variants, sizes: product.sizes || [], colors: product.colors || [], imageUrl: mediaUrl(product.imageUrl) },
-          colorPictureRows: (product.colors || []).map((color, index) => ({ color, index,
+          product: { ...product, variants, sizes, colors, imageUrl: mediaUrl(product.imageUrl) },
+          colorPictureRows: colors.map((color, index) => ({ color, index,
             image: typeof product.colorImages?.[color] === "string" ? mediaUrl(product.colorImages[color]) : "",
           })),
           gallery: [...new Set([product.imageUrl, ...(product.galleryUrls || [])].filter(Boolean).map(mediaUrl))],
           galleryIndex: 0,
           galleryHeights: [],
           galleryHeightPercent: DEFAULT_GALLERY_HEIGHT_PERCENT,
-          selectedSize: product.sizes?.includes(this.data.selectedSize) ? this.data.selectedSize : "",
-          selectedColor: product.colors?.includes(this.data.selectedColor) ? this.data.selectedColor : "",
+          selectedSize: sizes.includes(this.data.selectedSize) ? this.data.selectedSize : sizes.length === 1 ? sizes[0] : "",
+          selectedColor: colors.includes(this.data.selectedColor) ? this.data.selectedColor : colors.length === 1 ? colors[0] : "",
           // Quantity math uses the current price only; the higher original is display-only.
           priceText: priceText(unit) + (!selected && variants.some(row => row.priceCents !== unit) ? " 起" : ""),
           originalPriceText: variants.length ? "" : originalPriceText(

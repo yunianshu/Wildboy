@@ -39,6 +39,7 @@ function remove(index: number) {
 .variant-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px; }
 .variant-head p { margin:3px 0 0; }
 .variant-row { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto; align-items:end; gap:8px; }
-.variant-row label { min-width:0; }
+.variant-row label { min-width:0; margin:0; }
 .variant-row input { width:100%; min-width:0; }
+.variant-row :is(input, button) { min-height:max(44px, var(--rf-web-control-height)); }
 </style>
