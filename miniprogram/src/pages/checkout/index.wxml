@@ -69,7 +69,13 @@
               <view wx:if="{{variant || size || color}}" class="checkout-variant">{{variant}}{{variant && (size || color) ? ' / ' : ''}}{{size}}{{size && color ? ' / ' : ''}}{{color}}</view>
             </view>
           </view>
-          <view class="checkout-quantity">
+          <block wx:if="{{batchRows.length}}">
+            <view wx:for="{{batchRows}}" wx:key="key" class="checkout-batch-row">
+              <text class="checkout-batch-label">{{item.label}}</text><text>× {{item.quantity}}</text>
+            </view>
+            <view class="checkout-quantity"><text class="checkout-quantity-label">共 {{quantity}} 件</text><button class="text-button" bindtap="reselectProduct" disabled="{{busy || recoveringOrder || !!recoveryError}}">返回调整</button></view>
+          </block>
+          <view wx:else class="checkout-quantity">
             <text class="checkout-quantity-label">购买数量</text>
             <view class="checkout-stepper">
               <button class="checkout-step" data-delta="-1" bindtap="changeQuantity" disabled="{{busy || quantity <= 1 || selectionInvalid || recoveringOrder || !!recoveryError}}" aria-label="减少数量"><image class="checkout-step-icon" src="/assets/icons-slate/minus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
@@ -94,10 +100,10 @@
   <view wx:if="{{!loading && (order ? order.status === 'PENDING_PAYMENT' : product)}}" class="checkout-bottom">
     <view class="checkout-total" aria-role="status" aria-busy="{{quoteLoading}}">
       <text class="checkout-total-label">应付金额</text>
-      <text class="checkout-total-value">{{order ? orderTotalText : (quote ? totalText : '—')}}</text>
-      <text class="checkout-discount">{{order ? (order.originalTotalCents > order.totalCents ? '优惠前 ' + orderOriginalTotalText : '') : (quote && quote.originalTotalCents > quote.totalCents ? '优惠前 ' + originalTotalText : '')}}</text>
+      <text class="checkout-total-value">{{order ? orderTotalText : ((quote || batchQuote) ? totalText : '—')}}</text>
+      <text class="checkout-discount">{{order ? (order.originalTotalCents > order.totalCents ? '优惠前 ' + orderOriginalTotalText : '') : ((quote && quote.originalTotalCents > quote.totalCents || batchQuote && batchQuote.originalTotalCents > batchQuote.totalCents) ? '优惠前 ' + originalTotalText : '')}}</text>
     </view>
-    <button class="primary checkout-submit" hover-class="none" aria-busy="{{busy}}" disabled="{{busy || (!order && (recoveringOrder || !!recoveryError || !quote || quoteLoading || legalUpdateRequired || (fulfillment !== 'PICKUP' && (addressLoading || addressError))))}}" bindtap="checkoutPrimaryAction">{{order ? (busy ? '支付处理中…' : '继续支付') : (busy ? '提交中…' : (quote && quote.totalCents === 0 ? '提交订单' : '提交并支付'))}}</button>
+    <button class="primary checkout-submit" hover-class="none" aria-busy="{{busy}}" disabled="{{busy || (!order && (recoveringOrder || !!recoveryError || !(quote || batchQuote) || quoteLoading || legalUpdateRequired || (fulfillment !== 'PICKUP' && (addressLoading || addressError))))}}" bindtap="checkoutPrimaryAction">{{order ? (busy ? '支付处理中…' : '继续支付') : (busy ? '提交中…' : ((quote && quote.totalCents === 0 || batchQuote && batchQuote.totalCents === 0) ? '提交订单' : '提交并支付'))}}</button>
   </view>
   <ui-state wx:if="{{error && !product && !order}}" kind="error">{{error}}<button wx:if="{{selectionInvalid}}" class="secondary ui-button ui-button-block" bindtap="reselectProduct">返回商品详情</button><button wx:else class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
 </view>

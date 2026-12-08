@@ -1048,3 +1048,134 @@ test("pickup-only and mixed order lists keep shared prompts neutral with courier
   assert.equal(p.data.refundReRequestable,true);
   assert.equal(requests.at(-1),"/orders/pickup/refund");
 });
+
+const purchase = require("../dist/utils/product-purchase.js");
+const mixProduct = { id:"product-1", name:"测试雨衣", imageUrl:"", stock:6, priceCents:500,
+  variants:[{name:"儿童款",priceCents:500},{name:"成人款",priceCents:700}], sizes:[], colors:["颜色随机"] };
+const childLine = { variant:"儿童款", color:"颜色随机", size:"", quantity:2 };
+const adultLine = { variant:"成人款", color:"颜色随机", size:"", quantity:1 };
+const mixItems = [childLine,adultLine].map(x=>({ ...x, productId:mixProduct.id }));
+
+function stagedCheckout(lines=[childLine,adultLine]) {
+  const p = checkout();
+  p.onLoad({ id:mixProduct.id, mix:purchase.stageMixedPurchase(mixProduct,lines) });
+  p.setData({product:mixProduct,quote:null,quoteSession:-1});
+  return p;
+}
+function mockMixQuotes(fallback, adultCents=700) {
+  api.request = async (path,method="GET",data) => {
+    if (path.includes("/quote?")) {
+      requests.push({path,method,data});
+      const q=new URL(path,"https://local.invalid").searchParams;
+      const variant=q.get("variant");
+      const quantity=Number(q.get("quantity"));
+      const cents=variant==="成人款" ? adultCents : 500;
+      assert.ok(["成人款","儿童款"].includes(variant));
+      return {...standardQuote,quantity,variant,originalTotalCents:cents*quantity,totalCents:cents*quantity,
+        pricing:{...standardQuote.pricing,priceCents:cents,originalPriceCents:cents}};
+    }
+    return fallback(path,method,data);
+  };
+}
+
+test("product sheet takes two children and one adult through one quote, order and payment invocation",async()=>{
+  const productPage=page("product");
+  const fallback=api.request;
+  let nativePayments=0;
+  let priceRequestsBeforeOrder=0;
+  wx.requestPayment=o=>{nativePayments++;o.fail({errMsg:"cancel"});};
+  mockMixQuotes(async(path,method="GET",data)=>{
+    if(path==="/shop/products/product-1"){requests.push({path,method});return mixProduct;}
+    if(path==="/orders" && method==="POST"){requests.push({path,method,data});
+      priceRequestsBeforeOrder=requests.filter(r=>r.path.includes("/quote?")).length;
+      return {...baseOrder,totalCents:1700,items:mixItems};}
+    if(path.endsWith("/verify")){requests.push({path,method});return {...baseOrder,totalCents:1700,items:mixItems};}
+    return fallback(path,method,data);
+  });
+  productPage.setData({id:mixProduct.id});
+  await productPage.load();
+  productPage.buy();
+  const choose = name => productPage.selectOption({currentTarget:{dataset:{kind:"variant",value:name}}});
+  choose("儿童款");
+  productPage.changeQuantity({currentTarget:{dataset:{delta:1}}});
+  productPage.chooseAnother();
+  assert.equal(productPage.data.savedPurchaseLines[0].quantity,2);
+  assert.equal(productPage.data.selectedVariant,"");
+  assert.equal(productPage.data.selectedColor,"颜色随机");
+  choose("成人款");
+  assert.equal(productPage.data.purchaseRowsQuantity,3);
+  assert.equal(productPage.data.purchaseRowsTotal,"¥17.00");
+  productPage.confirmPurchaseOptions();
+  assert.equal(navigation.length,1);
+  const url=new URL(navigation[0],"https://local.invalid");
+  assert.match(url.searchParams.get("mix"),/^mix-/);
+  assert.equal(url.searchParams.has("variant"),false);
+  const p = checkout();
+  p.onLoad(Object.fromEntries(url.searchParams));
+  p.setData({product:mixProduct,quote:null,quoteSession:-1});
+  assert.deepEqual(p.data.batchRows.map(x=>[x.label,x.quantity]),[["儿童款 / 颜色随机",2],["成人款 / 颜色随机",1]]);
+  requests.length=0;
+  await p.refreshQuote();
+  assert.equal(p.data.totalText,"¥17.00");
+  assert.equal(p.data.batchQuote.totalCents,1700);
+  await p.submit();
+  const orders=requests.filter(r=>r.path==="/orders" && r.method==="POST");
+  assert.equal(orders.length,1);
+  assert.equal(orders[0].data.expectedTotalCents,1700);
+  assert.deepEqual(orders[0].data.items,mixItems.map(({size,...x})=>x));
+  assert.equal(priceRequestsBeforeOrder,2);
+  assert.equal(nativePayments,1);
+  productPage.onHide();
+});
+
+test("mix draft cannot oversell shared stock or fall back to a default item when handoff expires", async ()=>{
+  const bad=checkout();
+  bad.onLoad({id:mixProduct.id,mix:"expired"});
+  await bad.onShow();
+  assert.match(bad.data.error,/清单已失效/);
+  assert.equal(requests.length,0);
+  assert.equal(purchase.stageMixedPurchase({...mixProduct,stock:2},[childLine,adultLine]),"");
+
+  const p=stagedCheckout();
+  p.setData({product:{...mixProduct,stock:2}});
+  await p.refreshQuote();
+  assert.equal(p.data.batchQuote,null);
+  assert.match(p.data.quoteError,/库存/);
+  await p.submit();
+  assert.equal(requests.length,0);
+});
+
+test("mixed order identity is stable across reordered rows and distinct for different specifications or quantities", ()=>{
+  const a=purchase.mixedPurchaseKey(mixProduct.id,[childLine,adultLine]);
+  assert.equal(a,purchase.mixedPurchaseKey(mixProduct.id,[adultLine,childLine]));
+  assert.notEqual(a,purchase.mixedPurchaseKey(mixProduct.id,[{...childLine,quantity:1},{...adultLine,quantity:2}]));
+  assert.notEqual(a,purchase.mixedPurchaseKey(mixProduct.id,[childLine,{...adultLine,color:"蓝色"}]));
+});
+
+test("mixed order repricing asks again and an inconsistent receipt cannot open payment",async()=>{
+  const p=stagedCheckout();
+  const fallback=api.request;
+  let newer=false, orderAttempts=0;
+  wx.requestPayment=()=>assert.fail("Should not open payment");
+  const submit=async(path,method="GET",data)=>{
+    if(path==="/orders"&&method==="POST"){
+      requests.push({path,method,data});
+      orderAttempts++;
+      if(orderAttempts===1){newer=true;mockMixQuotes(submit,900);throw new api.ApiError("商品价格已变化",409,"PRICE_CHANGED");}
+      return {...baseOrder,totalCents:1900,items:[mixItems[1]]};
+    }
+    return fallback(path,method,data);
+  };
+  mockMixQuotes(submit);
+  await p.refreshQuote();
+  await p.submit();
+  assert.equal(newer,true);
+  assert.equal(orderAttempts,1);
+  assert.equal(p.data.totalText,"¥19.00");
+  assert.match(p.data.error,/再次提交/);
+  await p.submit();
+  assert.equal(orderAttempts,2);
+  assert.equal(p.data.order,null);
+  assert.match(p.data.recoveryError,/待核对/);
+  assert.deepEqual(requests.filter(r=>r.path==="/orders").map(r=>r.data.expectedTotalCents),[1700,1900]);
+});

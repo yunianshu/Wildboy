@@ -86,7 +86,16 @@ button.purchase-sheet-close { display: flex; flex: 0 0 44px; align-items: center
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--rf-line);
 }
-.purchase-sheet-footer .purchase-next { flex: 1; width: 100%; margin: 0; min-height: 46px; border-radius: 24px; }
+.purchase-sheet-footer .purchase-next { flex: 1; width: 100%; min-width: 0; margin: 0; min-height: 46px; padding-inline: 8px; border-radius: 24px; white-space: normal; }
+.purchase-sheet-footer .purchase-add { flex: 0 0 auto; min-height: 46px; margin: 0; padding: 6px 10px; border-radius: 24px; font-size: 14px; }
+.saved-purchase { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--rf-line); }
+.saved-purchase-heading { font-size: 14px; font-weight: 650; }
+.saved-purchase-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 8px; align-items: center; font-size: 13px; }
+.saved-purchase-name { overflow-wrap: anywhere; word-break: break-word; }
+.saved-purchase-amount { color: var(--rf-primary-text); font-variant-numeric: tabular-nums; }
+button.saved-purchase-remove { min-height: 44px; margin: 0; padding: 4px; background: transparent; color: var(--rf-danger); font-size: 13px; }
+.saved-purchase-help,.saved-purchase-error { color:var(--rf-muted); font-size: 12px; }
+.saved-purchase-error { color:var(--rf-danger); }
 .purchase-sheet-footer .purchase-next[disabled] { opacity: .5; }
 @keyframes purchase-mask-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes purchase-sheet-in { from { transform: translateY(32px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }

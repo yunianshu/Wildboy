@@ -50,7 +50,7 @@
         <image class="purchase-consult-icon" src="/assets/icons-slate/consult.svg" mode="aspectFit" aria-hidden="{{true}}" />
         <text>咨询</text>
       </button>
-      <view class="purchase-total"><text>{{memberTotalText ? '优惠后合计' : '合计'}}</text><text class="amount-strong">{{memberTotalText || totalText}}</text></view><button class="primary" disabled="{{!product.stock}}" bindtap="buy">{{product.stock ? '立即购买' : '暂时售罄'}}</button></view>
+      <view class="purchase-total"><text>{{!savedPurchaseLines.length && memberTotalText ? '优惠后合计' : '合计'}}</text><text class="amount-strong">{{savedPurchaseLines.length ? purchaseRowsTotal : (memberTotalText || totalText)}}</text></view><button class="primary" disabled="{{!product.stock}}" bindtap="buy">{{product.stock ? '立即购买' : '暂时售罄'}}</button></view>
     <view wx:if="{{purchaseSheetOpen}}" class="purchase-sheet-layer">
       <view class="purchase-sheet-mask" catchtap="closePurchaseSheet" catchtouchmove="keepPurchasePageStill" />
       <view class="purchase-sheet" aria-role="dialog" aria-label="选择商品选项">
@@ -62,13 +62,23 @@
         </view>
         <scroll-view class="purchase-sheet-scroll" scroll-y="{{true}}" enhanced="{{true}}" bounces="{{false}}" show-scrollbar="{{false}}">
           <view class="purchase-sheet-controls">
+            <view wx:if="{{purchaseRows.length}}" class="saved-purchase" aria-label="本单已选">
+              <view class="saved-purchase-heading">本单已选</view>
+              <view wx:for="{{purchaseRows}}" wx:key="key" class="saved-purchase-row">
+                <text class="saved-purchase-name">{{item.label}} × {{item.quantity}}</text>
+                <text class="saved-purchase-amount">{{item.subtotal}}</text>
+                <button class="saved-purchase-remove" data-key="{{item.key}}" bindtap="removePurchaseLine" aria-label="移除 {{item.label}}">移除</button>
+              </view>
+              <view wx:if="{{purchaseRowsError}}" class="saved-purchase-error" aria-role="status">{{purchaseRowsError}}</view>
+              <view wx:else class="saved-purchase-help">可继续选其他款，优惠以确认订单为准</view>
+            </view>
             <view class="purchase-sheet-summary">
               <view class="purchase-sheet-meta">
                 <text class="price">{{memberPriceText || priceText}}</text>
                 <text wx:if="{{originalPriceText}}" class="original-price">{{originalPriceText}}</text>
                 <text class="stock">库存 {{product.stock}} 件</text>
               </view>
-              <template is="quantity-controls" data="{{quantity: quantity, stock: product.stock, compact: true}}"/>
+              <template is="quantity-controls" data="{{quantity: quantity, stock: savedPurchaseLines.length ? draftStock : product.stock, compact: true}}"/>
             </view>
             <view wx:if="{{product.colors.length}}" class="product-options" aria-label="商品颜色">
               <view class="section-title small-title">颜色</view>
@@ -89,7 +99,8 @@
           </view>
         </scroll-view>
         <view class="purchase-sheet-footer" catchtouchmove="keepPurchasePageStill">
-          <button class="primary purchase-next" disabled="{{!product.stock || (variantRows.length && !selectedVariant) || (product.sizes.length && !selectedSize) || (product.colors.length && !selectedColor)}}" bindtap="confirmPurchaseOptions">{{variantRows.length && !selectedVariant ? '请选择款式' : '下一步 · ' + (memberTotalText || totalText)}}</button>
+          <button wx:if="{{hasMixedOptions && draftStock > 1}}" class="secondary purchase-add" disabled="{{!canChooseMore}}" bindtap="chooseAnother">再选一款</button>
+          <button class="primary purchase-next" disabled="{{!product.stock || (savedPurchaseLines.length ? !canCheckoutMix : ((variantRows.length && !selectedVariant) || (product.sizes.length && !selectedSize) || (product.colors.length && !selectedColor)))}}" bindtap="confirmPurchaseOptions">{{savedPurchaseLines.length ? '结算 ' + purchaseRowsQuantity + ' 件 · ' + purchaseRowsTotal : (variantRows.length && !selectedVariant ? '请选择款式' : '下一步 · ' + (memberTotalText || totalText))}}</button>
         </view>
       </view>
     </view>

@@ -19,6 +19,9 @@
 .product-name { color: var(--rf-ink); font-size: 15px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
 .checkout-quantity { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 4px; border-top: 1px solid var(--rf-line); }
 .checkout-quantity-label { color: var(--rf-muted); font-size: 13px; }
+.checkout-batch-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 8px; color: var(--rf-muted); font-size: 13px; }
+.checkout-batch-row > text:last-child { flex: none; }
+.checkout-batch-label { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
 .checkout-stepper { display: grid; grid-template-columns: 44px 32px 44px; align-items: center; text-align: center; border-radius: 8px; background: var(--rf-soft); }
 button.checkout-step { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; background: transparent; border-radius: 8px; color: var(--rf-primary-text); font-size: 20px; line-height: 1; }
 .checkout-step-icon { width: 16px; height: 16px; }

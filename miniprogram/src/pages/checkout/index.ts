@@ -25,6 +25,9 @@ import { acceptedCheckoutVersions } from "../../utils/legal";
 
 import { checkoutProductKey, parseProductChoice, selectionError } from "../../utils/product-options";
 import { ShopQuote, validShopQuote } from "../../utils/membership";
+import { consumeMixedPurchase, mixedPurchaseKey, purchaseLineKey, purchaseLineLabel, purchaseProblem,
+  purchaseQuantity, type PurchaseLine } from "../../utils/product-purchase";
+type MixedQuote = { key: string; totalCents: number; originalTotalCents: number };
 const quoteEpoch = new RequestEpoch();
 const epoch = new RequestEpoch();
 const addressEpoch = new RequestEpoch();
@@ -35,6 +38,7 @@ Page({
   _draftAccount: undefined as string | undefined,
   _parkedDraft: null as { accountId: string; session: number; fulfillment: "COURIER" | "PICKUP"; pickupName: string; pickupPhone: string; selectedAddressId: string } | null,
   _loading: false,
+  _missingBatch: false,
   data: {
     pageMotionClass: "",
     id: "",
@@ -48,6 +52,9 @@ Page({
     originalTotalText: "",
     tierName: "",
     quote: null as ShopQuote | null,
+    batchQuote: null as MixedQuote | null,
+    batchLines: [] as PurchaseLine[],
+    batchRows: [] as {key: string; label: string; quantity: number}[],
     quoteSession: -1,
     quoteLoading: false,
     quoteError: "",
@@ -88,10 +95,19 @@ Page({
     this._draftAccount = sessionAccountId();
     this.setData({ id, quantity, size: parseProductChoice(options.size, 3), variant: parseProductChoice(options.variant, 40), color: parseProductChoice(options.color, 32), session: sessionVersion() });
     if (!id) this.setData({ loading: false, error: "商品链接无效" });
+    if (options.mix) {
+      const lines = id ? consumeMixedPurchase(options.mix, id) : undefined;
+      this._missingBatch = !lines;
+      if (!lines) this.setData({ loading: false, selectionInvalid: !!id, error: "选购清单已失效，请返回商品详情重新选择" });
+      else this.setData({ batchLines: lines, quantity: purchaseQuantity(lines), batchRows: lines.map(row => ({
+        key: purchaseLineKey(row), label: purchaseLineLabel(row), quantity: row.quantity,
+      })) });
+    }
   },
   _showGeneration: 0,
   async onShow() {
     enterPage(this);
+    if (this._missingBatch) return;
     const visit = ++this._showGeneration;
     const session = sessionVersion();
     const authenticated = hasSession();
@@ -120,7 +136,7 @@ Page({
       this._loading = false;
       this.setData({
         session: sessionVersion(),
-        quote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "",
+        quote: null, batchQuote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "",
         fulfillment: retained?.fulfillment ?? "COURIER",
         pickupAvailable: false, pickupInstructions: "",
         pickupName: retained?.pickupName ?? "",
@@ -152,7 +168,7 @@ Page({
     addressEpoch.invalidate();
     quoteEpoch.invalidate();
     this._loading = false;
-    this.setData({ busy: false, recoveringOrder: false, quote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "", quoteLoading: false });
+    this.setData({ busy: false, recoveringOrder: false, quote: null, batchQuote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "", quoteLoading: false });
   },
   onUnload() {
     this._parkedDraft = null;
@@ -162,7 +178,7 @@ Page({
     addressEpoch.invalidate();
   },
   async load() {
-    if (this._loading || this.data.recoveringOrder || this.data.busy) return;
+    if (this._missingBatch || this._loading || this.data.recoveringOrder || this.data.busy) return;
     this._loading = true;
     const current = epoch.next();
     this.setData({ loading: true, error: "", recoveryError: "", legalUpdateRequired: false, selectionInvalid: false });
@@ -172,7 +188,9 @@ Page({
       if (await this.recoverIntent(valid) || !valid()) return;
       const product = await request<Product>(`/shop/products/${this.data.id}`);
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
-      const invalid = selectionError(product, this.data.size, this.data.color, this.data.variant);
+      const invalid = this.data.batchLines.length
+        ? purchaseProblem(product, this.data.batchLines)
+        : selectionError(product, this.data.size, this.data.color, this.data.variant);
       if (invalid) { this.setData({ product: null, selectionInvalid: true, error: invalid }); return; }
       if (this.data.quantity > product.stock) {
         this.setData({
@@ -194,10 +212,23 @@ Page({
       }
     }
   },
+  intentProductKey(): string {
+    const { id, size, color, variant, batchLines } = this.data;
+    return batchLines.length ? mixedPurchaseKey(id, batchLines) : checkoutProductKey(id, size, color, variant);
+  },
+  matchesMixedOrder(order: Order, expectedTotal?: number): boolean {
+    const { id, batchLines } = this.data;
+    if (!batchLines.length) return true;
+    if (!Array.isArray(order?.items) || order.items.length !== batchLines.length ||
+        (expectedTotal !== undefined && order.totalCents !== expectedTotal) ||
+        order.items.some(x => x.productId !== id || !Number.isSafeInteger(x.quantity) || x.quantity < 1)) return false;
+    return mixedPurchaseKey(id, order.items.map(x => ({ variant:x.variant || "", size:x.size || "", color:x.color || "", quantity:x.quantity })))
+      === this.intentProductKey();
+  },
   async recoverIntent(current: () => boolean): Promise<boolean> {
     if (!hasSession()) return false;
-    const { id, quantity, size, color, variant } = this.data;
-    const intentProduct = checkoutProductKey(id, size, color, variant);
+    const { quantity } = this.data;
+    const intentProduct = this.intentProductKey();
     const user = await getCurrentUser();
     if (!current()) return false;
     this._draftAccount = user.id;
@@ -211,7 +242,7 @@ Page({
       throw error;
     }
     if (!current()) return false;
-    if (!safeId(order?.id)) throw new Error("原订单状态未确认，请重新核对");
+    if (!safeId(order?.id) || !this.matchesMixedOrder(order)) throw new Error("原订单状态未确认，请重新核对");
     quoteEpoch.invalidate();
     addressEpoch.invalidate();
     this.showOrder(order);
@@ -222,7 +253,7 @@ Page({
   changeQuantity(event: WechatMiniprogram.TouchEvent) {
     const { product, quantity, busy, recoveringOrder, recoveryError, order } = this.data;
     const delta = Number(event.currentTarget.dataset.delta);
-    if (!product || ![1, -1].includes(delta) || busy || recoveringOrder || recoveryError || order || this.data.selectionInvalid || this._loading) return;
+    if (this.data.batchLines.length || !product || ![1, -1].includes(delta) || busy || recoveringOrder || recoveryError || order || this.data.selectionInvalid || this._loading) return;
     const next = Math.min(99, product.stock, Math.max(1, quantity + delta));
     if (next < 1 || next === quantity) return;
     const { quote, id, quoteSession, quoteLoading } = this.data;
@@ -268,8 +299,8 @@ Page({
     if (!this.data.selectionInvalid && !this.data.busy && !this.data.recoveringOrder && !this.data.recoveryError && !this.data.order) void this.refreshQuote();
   },
   reselectProduct() {
-    const { id, order, busy, recoveringOrder, recoveryError, selectionInvalid } = this.data;
-    if (!safeId(id) || !selectionInvalid || order || busy || recoveringOrder || recoveryError) return;
+    const { id, order, busy, recoveringOrder, recoveryError, selectionInvalid, batchLines } = this.data;
+    if (!safeId(id) || (!selectionInvalid && !batchLines.length) || order || busy || recoveringOrder || recoveryError) return;
     const pages = getCurrentPages();
     const previous = pages[pages.length - 2];
     const openDetail = () => wx.redirectTo({ url: "/pages/product/index?id=" + encodeURIComponent(id) });
@@ -279,7 +310,8 @@ Page({
   },
   async refreshQuote(nextQuantity?: number) {
     const n = quoteEpoch.next(), session = sessionVersion();
-    const { id, product, order, variant } = this.data;
+    const { id, product, order, variant, batchLines } = this.data;
+    if (batchLines.length && nextQuantity !== undefined) return;
     const quantity = nextQuantity ?? this.data.quantity;
     const ready = !!id && !!product && !order;
     const authenticated = ready && hasSession();
@@ -287,7 +319,7 @@ Page({
     const fetching = authenticated && !aboveStock;
     this.setData({
       ...(nextQuantity === undefined ? {} : { quantity, error: "" }),
-      quote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "",
+      quote: null, batchQuote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "",
       quoteLoading: fetching, quoteError: authenticated && aboveStock ? "购买数量超过当前库存，请调整数量" : "",
       quoteLoginRequired: ready && !authenticated,
     });
@@ -295,8 +327,33 @@ Page({
     const current = () => quoteEpoch.valid(n) && isSessionCurrent(session) &&
       id === this.data.id && quantity === this.data.quantity && variant === this.data.variant && !this.data.order;
     try {
-      const quote = await request<ShopQuote>("/shop/products/" + id + "/quote?quantity=" + quantity
-        + (variant ? "&variant=" + encodeURIComponent(variant) : ""));
+      if (batchLines.length) {
+        const group = new Map<string, number>();
+        for (const row of batchLines) group.set(row.variant, (group.get(row.variant) ?? 0) + row.quantity);
+        const quotes = await Promise.all([...group].map(async ([name, count]) => {
+          const q = await this.readQuote(id, count, name);
+          if (!validShopQuote(q, id, count, name)) throw new Error("部分款式报价异常，请重新获取");
+          return q;
+        }));
+        if (!current()) return;
+        const first = quotes[0];
+        const totalCents = quotes.reduce((n,q) => n + q.totalCents, 0);
+        const originalTotalCents = quotes.reduce((n,q) => n + q.originalTotalCents, 0);
+        const quoteContext = (q: ShopQuote) => JSON.stringify([q.pickup?.enabled === true, q.pickup?.instructions || "",
+          q.pricing.tierId, q.pricing.tierName, q.pricing.tierVersion, q.pricing.pricingMode, q.pricing.pricingValue]);
+        if (quotes.some(q => quoteContext(q) !== quoteContext(first)))
+          throw new Error("取货或会员设置已变化，请重试报价");
+        if (!Number.isSafeInteger(totalCents) || !Number.isSafeInteger(originalTotalCents) ||
+            totalCents > 100_000_000 || originalTotalCents > 100_000_000)
+          throw new Error("订单金额超出范围，请减少购买数量");
+        const pickupAvailable = first.pickup?.enabled === true && !!first.pickup.instructions;
+        this.setData({ batchQuote:{ key:mixedPurchaseKey(id, batchLines), totalCents, originalTotalCents }, quoteSession:session,
+          totalText:money(totalCents), originalTotalText:money(originalTotalCents), tierName:first.pricing.tierName || "",
+          pickupAvailable, pickupInstructions:pickupAvailable ? first.pickup!.instructions : "",
+          ...(pickupAvailable ? {} : { fulfillment:"COURIER" }), quoteLoading:false });
+        return;
+      }
+      const quote = await this.readQuote(id, quantity, variant);
       if (!current()) return;
       if (!validShopQuote(quote, id, quantity, variant)) throw new Error("报价异常，请重新获取");
       const pickupAvailable = quote.pickup?.enabled === true && !!quote.pickup.instructions;
@@ -304,8 +361,13 @@ Page({
         ...(pickupAvailable ? {} : { fulfillment: "COURIER" }), quote, quoteSession: session, totalText: money(quote.totalCents), originalTotalText: money(quote.originalTotalCents), tierName: quote.pricing.tierName || "", quoteLoading: false });
     } catch(error) {
       if (current()) this.setData({ quoteError: message(error), quoteLoading: false,
-        selectionInvalid: error instanceof ApiError && error.code === "INVALID_PRODUCT_SELECTION" });
+        selectionInvalid: error instanceof ApiError && (error.code === "INVALID_PRODUCT_SELECTION" ||
+          (!!batchLines.length && (error.code === "INSUFFICIENT_STOCK" || error.status === 404))) });
     }
+  },
+  readQuote(id: string, quantity: number, variant: string): Promise<ShopQuote> {
+    return request<ShopQuote>("/shop/products/" + id + "/quote?quantity=" + quantity
+      + (variant ? "&variant=" + encodeURIComponent(variant) : ""));
   },
   login() { wx.navigateTo({url:"/pages/login/index"}); },
   retry() {
@@ -433,15 +495,23 @@ Page({
       this.setData({ error: invalid || "订单信息尚未准备完成" });
       return;
     }
-    if (!this.data.quote || this.data.quoteLoading || !isSessionCurrent(this.data.quoteSession)
-        || !validShopQuote(this.data.quote, this.data.id, this.data.quantity, this.data.variant)) {
+    const { id, size, color, variant, quantity, batchLines, batchQuote, quote, fulfillment,
+      pickupInstructions, pickupName, pickupPhone } = this.data;
+    const intentProduct = this.intentProductKey();
+    const shownQuote = batchLines.length ? batchQuote : quote;
+    const validQuote = batchLines.length
+      ? batchQuote?.key === intentProduct && !purchaseProblem(this.data.product, batchLines)
+      : !!quote && validShopQuote(quote, id, quantity, variant);
+    if (!shownQuote || !validQuote || this.data.selectionInvalid || this.data.quoteLoading || !isSessionCurrent(this.data.quoteSession)) {
       this.setData({ error: "请重新获取当前账号的价格并确认" });
       return;
     }
-    const expectedTotalCents = this.data.quote.totalCents;
-    const { size, color, variant, fulfillment, pickupInstructions, pickupName, pickupPhone } = this.data;
+    const expectedTotalCents = shownQuote.totalCents;
+    const items = (batchLines.length ? batchLines : [{size,color,variant,quantity}]).map(x => ({
+      productId:id, quantity:x.quantity, ...(x.size ? {size:x.size} : {}),
+      ...(x.color ? {color:x.color} : {}), ...(x.variant ? {variant:x.variant} : {}),
+    }));
     const pickup = fulfillment === "PICKUP";
-    const intentProduct = checkoutProductKey(this.data.id, size, color, variant);
     this.setData({ busy: true, error: "" });
     const current = epoch.next();
     const session = sessionVersion();
@@ -464,6 +534,7 @@ Page({
           `/orders/by-request/${requestId}`,
         );
         if (!epoch.valid(current) || !isSessionCurrent(session)) return;
+        if (!this.matchesMixedOrder(existing)) throw new Error("原订单明细未确认，请到我的订单核对");
         this.showOrder(existing);
         this.setData({ recoveredOrder: true, awaitingConfirmation: false });
         finishCheckoutIntent(
@@ -511,12 +582,12 @@ Page({
       const order = await request<Order>("/orders", "POST", {
         requestId,
         expectedTotalCents,
-        items: [{ productId: this.data.id, quantity: this.data.quantity, ...(size ? { size } : {}), ...(color ? { color } : {}), ...(variant ? { variant } : {}) }],
+        items,
         ...(pickup ? { fulfillment, pickupInstructions, recipientName: pickupName.trim(), phone: pickupPhone.trim() }
           : { recipientName: this.data.recipientName.trim(), phone: this.data.phone.trim(), address: this.data.address.trim() }),
         ...versions,
       });
-      if (!order?.id) throw new Error("订单创建结果异常，请在我的订单中核对");
+      if (!order?.id || !this.matchesMixedOrder(order, expectedTotalCents)) throw new Error("订单创建结果异常，请在我的订单中核对");
       if (!epoch.valid(current) || !isSessionCurrent(session)) return;
       this.showOrder(order);
       finishCheckoutIntent(
@@ -532,9 +603,10 @@ Page({
         this.showOrder(paidOrder);
     } catch (error) {
       if (epoch.valid(current) && isSessionCurrent(session)) {
-        if (error instanceof ApiError && error.code === "INVALID_PRODUCT_SELECTION") {
+        if (error instanceof ApiError && (error.code === "INVALID_PRODUCT_SELECTION" ||
+            (!!batchLines.length && ["INSUFFICIENT_STOCK","PRODUCT_OFF_SHELF"].includes(error.code)))) {
           quoteEpoch.invalidate();
-          this.setData({ selectionInvalid: true, quote: null, quoteSession: -1, quoteError: error.message,
+          this.setData({ selectionInvalid: true, quote: null, batchQuote: null, quoteSession: -1, quoteError: error.message,
             quoteLoading: false, awaitingConfirmation: false });
           return;
         }

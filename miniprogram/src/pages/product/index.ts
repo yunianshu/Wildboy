@@ -3,6 +3,8 @@ import type { MarkdownNode } from "../../utils/articles";
 import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
 import { Product } from "../../utils/models";
 import { selectionError } from "../../utils/product-options";
+import { cancelMixedPurchase, MAX_PURCHASE_LINES, mergePurchaseLines, purchaseLineKey, purchaseLineLabel,
+  purchaseProblem, purchaseQuantity, purchaseUnit, stageMixedPurchase, type PurchaseLine } from "../../utils/product-purchase";
 import { message, safeId, RequestEpoch } from "../../utils/domain";
 import { priceText, originalPriceText } from "../../utils/product-prices";
 import { ShopQuote, validShopQuote } from "../../utils/membership";
@@ -37,6 +39,15 @@ Page({
     selectedColor: "",
     colorPictureRows: [] as { color: string; image: string; index: number }[],
     purchaseSheetOpen: false,
+    savedPurchaseLines: [] as PurchaseLine[],
+    purchaseRows: [] as { key: string; label: string; quantity: number; subtotal: string }[],
+    purchaseRowsTotal: "",
+    purchaseRowsQuantity: 0,
+    purchaseRowsError: "",
+    canChooseMore: false,
+    canCheckoutMix: false,
+    hasMixedOptions: false,
+    draftStock: 0,
     priceText: "",
     originalPriceText: "",
     totalText: "",
@@ -120,6 +131,8 @@ Page({
         const unit = selected?.priceCents ?? product.priceCents;
         this.setData({
           quantity,
+          hasMixedOptions: variants.length > 1 || sizes.length > 1 || colors.length > 1,
+          draftStock: Math.max(0, Math.min(product.stock, 99) - purchaseQuantity(this.data.savedPurchaseLines)),
           selectedVariant: selected?.name ?? "",
           variantRows: variants.map(row => ({name: row.name, priceText: priceText(row.priceCents)})),
           product: { ...product, variants, sizes, colors, imageUrl: mediaUrl(product.imageUrl) },
@@ -140,6 +153,7 @@ Page({
           ),
           totalText: priceText(unit * quantity),
         });
+        this.syncPurchaseSelection();
         void this.refreshQuote();
       }
     } catch (error) {
@@ -172,7 +186,7 @@ Page({
     if (delta !== -1 && delta !== 1) return;
     const quantity = Math.min(
       99,
-      this.data.product.stock,
+      this.data.savedPurchaseLines.length ? this.data.draftStock : this.data.product.stock,
       Math.max(1, this.data.quantity + delta),
     );
     if (quantity < 1 || quantity === this.data.quantity) return;
@@ -181,6 +195,7 @@ Page({
       totalText: priceText((this.data.product.variants?.find(row => row.name === this.data.selectedVariant)?.priceCents
         ?? this.data.product.priceCents) * quantity),
     });
+    this.syncPurchaseSelection();
     this.clearQuote();
     this._quoteTimer = setTimeout(() => void this.refreshQuote(), 250);
   },
@@ -220,11 +235,13 @@ Page({
       if (!variant || variant.name === this.data.selectedVariant) return;
       this.setData({selectedVariant:variant.name, priceText:priceText(variant.priceCents),
         totalText:priceText(variant.priceCents * this.data.quantity)});
+      this.syncPurchaseSelection();
       void this.refreshQuote();
       return;
     }
     if (kind === "size" && this.data.product?.sizes?.includes(value)) this.setData({ selectedSize: value });
     if (kind === "color" && this.data.product?.colors?.includes(value)) this.setData({ selectedColor: value });
+    this.syncPurchaseSelection();
   },
   hideColorImage(event: WechatMiniprogram.CustomEvent) {
     const { index, url } = event.currentTarget.dataset;
@@ -243,7 +260,7 @@ Page({
     const product = this.data.product;
     if (!product?.stock || this._checkoutOpening || this.data.loading || this.data.error) return;
     if (product.variants?.length || product.sizes?.length || product.colors?.length) {
-      if (!this.data.purchaseSheetOpen) this.setData({ purchaseSheetOpen: true });
+      if (!this.data.purchaseSheetOpen) { this.setData({ purchaseSheetOpen: true }); this.syncPurchaseSelection(); }
       return;
     }
     this.goToCheckout();
@@ -255,21 +272,77 @@ Page({
   confirmPurchaseOptions() {
     if (this.data.purchaseSheetOpen) this.goToCheckout();
   },
+  currentPurchaseLine(): PurchaseLine {
+    const { selectedVariant, selectedSize, selectedColor, quantity } = this.data;
+    return { variant:selectedVariant, size:selectedSize, color:selectedColor, quantity };
+  },
+  syncPurchaseSelection() {
+    const { product, savedPurchaseLines: saved } = this.data;
+    if (!product) return;
+    const remaining = Math.max(0, Math.min(product.stock, 99) - purchaseQuantity(saved));
+    const line = this.currentPurchaseLine();
+    const ready = remaining >= line.quantity && !selectionError(product, line.size, line.color, line.variant);
+    const selected = mergePurchaseLines(ready ? [...saved, line] : saved);
+    const problem = saved.length ? purchaseProblem(product, selected) : "";
+    const possible = (product.variants?.length || 0) > 1 || (product.sizes?.length || 0) > 1 || (product.colors?.length || 0) > 1;
+    this.setData({
+      draftStock: remaining, hasMixedOptions: possible,
+      canChooseMore: possible && ready && selected.length < MAX_PURCHASE_LINES && remaining > line.quantity && !purchaseProblem(product, selected),
+      canCheckoutMix: !!saved.length && !problem,
+      purchaseRows: saved.map(x => ({ key: purchaseLineKey(x), label: purchaseLineLabel(x), quantity: x.quantity,
+        subtotal: priceText(purchaseUnit(product, x) * x.quantity) })),
+      purchaseRowsQuantity: purchaseQuantity(selected),
+      purchaseRowsTotal: priceText(selected.reduce((n,x) => n + purchaseUnit(product, x) * x.quantity, 0)),
+      purchaseRowsError: problem,
+    });
+  },
+  chooseAnother() {
+    if (!this.data.purchaseSheetOpen || this._checkoutOpening) return;
+    this.syncPurchaseSelection();
+    const { product, canChooseMore, savedPurchaseLines } = this.data;
+    if (!product || !canChooseMore) return;
+    const saved = mergePurchaseLines([...savedPurchaseLines, this.currentPurchaseLine()]);
+    const variant = product.variants?.length === 1 ? product.variants[0] : undefined;
+    const unit = variant?.priceCents ?? product.priceCents;
+    this.setData({
+      savedPurchaseLines: saved, quantity: 1, selectedVariant: variant?.name ?? "",
+      selectedSize: product.sizes?.length === 1 ? product.sizes[0] : "",
+      selectedColor: product.colors?.length === 1 ? product.colors[0] : "",
+      totalText: priceText(unit),
+      priceText: priceText(unit) + (!variant && product.variants?.some(v => v.priceCents !== unit) ? " 起" : ""),
+    });
+    this.syncPurchaseSelection();
+    void this.refreshQuote();
+  },
+  removePurchaseLine(event: WechatMiniprogram.TouchEvent) {
+    if (this._checkoutOpening) return;
+    const key = event.currentTarget.dataset.key;
+    this.setData({ savedPurchaseLines: this.data.savedPurchaseLines.filter(x => purchaseLineKey(x) !== key) });
+    this.syncPurchaseSelection();
+  },
   goToCheckout() {
-    const { product, selectedSize, selectedColor, selectedVariant, id, quantity } = this.data;
-    if (this._checkoutOpening || this.data.loading || this.data.error || !safeId(id) ||
-        !product?.stock || !Number.isInteger(quantity) || quantity < 1 ||
-        quantity > Math.min(99, product.stock) || selectionError(product, selectedSize, selectedColor, selectedVariant)) return;
-    const options = (selectedSize ? "&size=" + encodeURIComponent(selectedSize) : "")
-      + (selectedColor ? "&color=" + encodeURIComponent(selectedColor) : "")
-      + (selectedVariant ? "&variant=" + encodeURIComponent(selectedVariant) : "");
+    const { product, id, savedPurchaseLines, draftStock } = this.data;
+    if (this._checkoutOpening || this.data.loading || this.data.error || !safeId(id) || !product?.stock) return;
+    const current = this.currentPurchaseLine();
+    const optionInvalid = selectionError(product, current.size, current.color, current.variant);
+    const includeCurrent = !optionInvalid && (!savedPurchaseLines.length || current.quantity <= draftStock);
+    const lines = mergePurchaseLines(includeCurrent ? [...savedPurchaseLines, current] : savedPurchaseLines);
+    const invalid = purchaseProblem(product, lines);
+    if (invalid) return;
+    const one = lines[0];
+    const options = (one.size ? "&size=" + encodeURIComponent(one.size) : "")
+      + (one.color ? "&color=" + encodeURIComponent(one.color) : "")
+      + (one.variant ? "&variant=" + encodeURIComponent(one.variant) : "");
+    const token = lines.length > 1 ? stageMixedPurchase({ ...product, id }, lines) : "";
+    if (lines.length > 1 && !token) return;
+    const route = "/pages/checkout/index?id=" + id + (token ? "&mix=" + token : "&quantity=" + one.quantity + options);
     this._checkoutOpening = true;
-    wx.navigateTo({ url: "/pages/checkout/index?id=" + id + "&quantity=" + quantity + options,
+    wx.navigateTo({ url: route,
       success: () => {
         this._returnFromCheckout = true;
         if (this.data.purchaseSheetOpen) this.setData({ purchaseSheetOpen: false });
       },
-      fail: () => { wx.showToast({ title: "暂时无法打开确认订单，请重试", icon: "none" }); },
+      fail: () => { if (token) cancelMixedPurchase(token); wx.showToast({ title: "暂时无法打开确认订单，请重试", icon: "none" }); },
       complete: () => { this._checkoutOpening = false; },
     });
   },
