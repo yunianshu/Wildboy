@@ -87,13 +87,17 @@ public class SecurityConfig {
           protected void doFilterInternal(
               HttpServletRequest req, HttpServletResponse res, FilterChain chain)
               throws ServletException, IOException {
+            String path = req.getRequestURI();
+            boolean renewalRequest = path.equals("/api/v1/auth/session/enroll") || path.equals("/api/v1/auth/session/renew")
+                || path.equals("/api/v1/auth/session/revoke");
             boolean loginOrReauthentication =
                 (req.getRequestURI().startsWith("/api/v1/auth/") && req.getMethod().equals("POST"))
                     || (req.getRequestURI().equals("/api/v1/admin/settings/admin-account")
                         && req.getMethod().equals("PUT"));
             if (loginOrReauthentication) {
               long minute = System.currentTimeMillis() / 60000;
-              String ip = req.getRemoteAddr();
+              // Renewal traffic after a rollout must not use the sign-in bucket.
+              String ip = req.getRemoteAddr() + (renewalRequest ? ":session" : ":login");
               if (buckets.size() > 10000)
                 buckets.entrySet().removeIf(e -> e.getValue()[0] < minute);
               if (buckets.size() >= 10000 && !buckets.containsKey(ip)) {
@@ -107,7 +111,7 @@ public class SecurityConfig {
                           v == null || v[0] != minute
                               ? new long[] {minute, 1}
                               : new long[] {minute, v[1] + 1});
-              if (count[1] > 20) {
+              if (count[1] > (renewalRequest ? 60 : 20)) {
                 error(res, 429, "RATE_LIMITED", "登录尝试过多，请稍后重试", mapper);
                 return;
               }

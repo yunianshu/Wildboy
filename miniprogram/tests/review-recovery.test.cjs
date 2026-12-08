@@ -16,7 +16,7 @@ beforeEach(() => {
   api.sessionVersion = () => session;
   api.isSessionCurrent = value => value === session;
   api.getCurrentUser = async () => ({ id: 'u1', role: 'USER' });
-  api.logout = () => { signedIn = false; session++; };
+  api.signOut = () => { signedIn = false; session++; };
   global.wx = { navigateTo: value => navigations.push(value.url), getStorageSync: () => undefined };
   api.request = async url => {
     calls.push(url);

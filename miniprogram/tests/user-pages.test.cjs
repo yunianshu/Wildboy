@@ -722,3 +722,30 @@ test("legacy avatar prompt is skippable once; valid upload action opens personal
     assert.equal(prompts, 2); assert.deepEqual(navigations, ["/pages/display-profile/index"]);
   } finally { wx.showModal = previous; }
 });
+test("expired registration draft is hidden, then restored only for the same login", () => {
+  const oldAccount = api.sessionAccountId, oldExpiry = api.wasSessionExpiredFor;
+  try {
+    for (const same of [true, false]) {
+      let account = "first";
+      api.sessionAccountId = () => account;
+      api.wasSessionExpiredFor = (id, version) => id === "first" && version === 1;
+      const p = filled();
+      const draft = structuredClone(p.data.participants);
+      p.setData({session:1, loading:false});
+      p._draftAccount = "first";
+      p.loadProfile = async () => {};
+      signedIn = false;
+      account = undefined;
+      api.sessionVersion = () => 2;
+      p.onShow();
+      assert.deepEqual(p.data.participants, []);
+      signedIn = true;
+      account = same ? "first" : "different";
+      api.sessionVersion = () => 3;
+      p.onShow();
+      assert.deepEqual(p.data.participants, same ? draft : []);
+      assert.equal(p.data.consent, false);
+      assert.equal(p._parkedDraft, null);
+    }
+  } finally { api.sessionAccountId = oldAccount; api.wasSessionExpiredFor = oldExpiry; }
+});

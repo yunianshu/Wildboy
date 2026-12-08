@@ -425,4 +425,83 @@ class UserManagementIntegrationTest {
       assertThat(auth.authenticate(issued.token())).isNull(); assertThat(auth.byId(target.user().id()).role()).isEqualTo("ADMIN");
     } finally { release.countDown(); }
   }
+
+  private String enrollForRenewal(Login login) throws Exception {
+    String body = mvc.perform(post("/api/v1/auth/session/enroll")
+            .contentType("application/json").content(json.writeValueAsString(Map.of("token", login.token()))))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.token").value(login.token()))
+        .andExpect(jsonPath("$.accountId").value(login.user().id()))
+        .andReturn().getResponse().getContentAsString();
+    return json.readTree(body).get("renewalToken").asText();
+  }
+
+  private ResultActions renewSession(String renewalToken) throws Exception {
+    return mvc.perform(post("/api/v1/auth/session/renew").contentType("application/json")
+        .content(json.writeValueAsString(Map.of("renewalToken", renewalToken))));
+  }
+
+  @Test void expiredMiniProgramAccessCanRenewWithoutLosingIdentityOrReusingOldAccess() throws Exception {
+    var login = verified();
+    var oldExpiry = db.queryForObject("SELECT expires_at FROM auth_session WHERE token_hash=?",
+        OffsetDateTime.class, AuthService.hash(login.token()));
+    var grant = enrollForRenewal(login);
+    assertThat(db.queryForObject("SELECT expires_at FROM auth_session WHERE token_hash=?",
+        OffsetDateTime.class, AuthService.hash(login.token()))).isEqualTo(oldExpiry);
+    db.update("UPDATE auth_session SET expires_at=now()-interval '1 second' WHERE token_hash=?",
+        AuthService.hash(login.token()));
+    // A different login triggers the regular cleanup; the live renewal grant must survive.
+    verified();
+    mvc.perform(get("/api/v1/me").header("Authorization", bearer(login))).andExpect(status().isUnauthorized());
+    var body = renewSession(grant).andExpect(status().isOk())
+        .andExpect(jsonPath("$.accountId").value(login.user().id()))
+        .andReturn().getResponse().getContentAsString();
+    var replacement = json.readTree(body).get("token").asText();
+    assertThat(replacement).isNotEqualTo(login.token());
+    mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + replacement))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(login.user().id()));
+    mvc.perform(get("/api/v1/me").header("Authorization", bearer(login))).andExpect(status().isUnauthorized());
+    // A separate renewal secret must never double as an API bearer.
+    mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + grant)).andExpect(status().isUnauthorized());
+  }
+
+  @Test void renewalEndsOnInactivityRevocationRoleChangeAndAccountRetirement() throws Exception {
+    var idle = verified();
+    String idleGrant = enrollForRenewal(idle);
+    db.update("""
+        UPDATE auth_session SET expires_at=now()-interval '2 seconds', renewal_until=now()-interval '1 second'
+        WHERE token_hash=?
+        """, AuthService.hash(idle.token()));
+    renewSession(idleGrant).andExpect(status().isUnauthorized());
+
+    var logout = verified();
+    var logoutGrant = enrollForRenewal(logout);
+    renewSession(logoutGrant).andExpect(status().isOk());
+    mvc.perform(post("/api/v1/auth/session/revoke").contentType("application/json")
+        .content(json.writeValueAsString(Map.of("renewalToken", logoutGrant)))).andExpect(status().isNoContent());
+    renewSession(logoutGrant).andExpect(status().isUnauthorized());
+
+    var promoted = verified();
+    var roleGrant = enrollForRenewal(promoted);
+    users.changeRole(admin.user(), bearer(admin), promoted.user().id(), new RoleInput(Role.ADMIN, 0L));
+    renewSession(roleGrant).andExpect(status().isUnauthorized());
+
+    var deleted = verified();
+    var deletedGrant = enrollForRenewal(deleted);
+    users.deleteAccount(admin.user(), bearer(admin), deleted.user().id());
+    renewSession(deletedGrant).andExpect(status().isUnauthorized());
+  }
+
+  @Test void renewalDoesNotExtendEitherKindOfAdministrator() throws Exception {
+    var promoted = verified();
+    users.changeRole(admin.user(), bearer(admin), promoted.user().id(), new RoleInput(Role.ADMIN, 0L));
+    var wechatAdmin = auth.login(auth.byId(promoted.user().id()));
+    for (var login : List.of(admin, wechatAdmin)) {
+      mvc.perform(post("/api/v1/auth/session/enroll").contentType("application/json")
+          .content(json.writeValueAsString(Map.of("token", login.token())))).andExpect(status().isUnauthorized());
+      assertThat(db.queryForObject("SELECT expires_at FROM auth_session WHERE token_hash=?",
+          OffsetDateTime.class, AuthService.hash(login.token())))
+          .isBefore(OffsetDateTime.now().plusHours(8).plusSeconds(2));
+      mvc.perform(get("/api/v1/me").header("Authorization", bearer(login))).andExpect(status().isOk());
+    }
+  }
 }

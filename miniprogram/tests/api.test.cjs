@@ -328,3 +328,93 @@ test("existing WeChat user without an avatar can sign in without mandatory onboa
   assert.equal(api.hasSession(), true);
   assert.equal(require("../dist/utils/display-profile.js").shouldOfferDisplayProfile(result.user), false);
 });
+function savedLease(expiresAt = Date.now() + 600000) {
+  return { token: "a".repeat(43), renewalToken: "r".repeat(43), expiresAt, accountId: "same-user" };
+}
+test("legacy login enrolls without calling wx.login or changing session epoch", async () => {
+  const prior = savedLease();
+  store["wildboy-session"] = prior.token;
+  const version = api.sessionVersion();
+  reply = o => {
+    assert.ok(o.url.endsWith("/auth/session/enroll"));
+    assert.deepEqual(o.data, { token: prior.token });
+    o.success({ statusCode: 200, data: prior });
+  };
+  await api.maintainSession();
+  assert.equal(api.sessionVersion(), version);
+  assert.deepEqual(store["wildboy-session"], prior);
+  assert.equal(loginCount, 0);
+});
+test("expired login and simultaneous reads renew once and retain the same account epoch", async () => {
+  const prior = savedLease(Date.now() - 10), next = {...prior, token: "b".repeat(43), expiresAt: Date.now() + 600000};
+  store["wildboy-session"] = prior;
+  const version = api.sessionVersion(), seen = [];
+  let pending;
+  reply = o => {
+    if (o.url.endsWith("/auth/session/renew")) {
+      assert.equal(pending, undefined);
+      pending = o;
+    } else {
+      seen.push(o.header.Authorization);
+      o.success({statusCode:200, data:"ok"});
+    }
+  };
+  const calls = [api.request("/me"), api.request("/me/addresses")];
+  pending.success({statusCode:200, data:next});
+  assert.deepEqual(await Promise.all(calls), ["ok", "ok"]);
+  assert.deepEqual(seen, [`Bearer ${next.token}`, `Bearer ${next.token}`]);
+  assert.equal(requestCount, 3);
+  assert.equal(api.sessionVersion(), version);
+});
+test("a 401 can replay a GET but never resubmit orders, signup or payment", async () => {
+  for (const [method,path] of [["GET","/me"], ["POST","/orders"], ["POST","/activities/a/register"], ["POST","/orders/a/pay"]]) {
+    api.logout();
+    const prior = savedLease(), next = {...prior, token: "b".repeat(43)};
+    store["wildboy-session"] = prior;
+    let calls = 0;
+    reply = o => {
+      if (o.url.endsWith("/auth/session/renew")) {
+        o.success({statusCode:200,data:next});
+      } else if (++calls === 1) o.success({statusCode:401,data:{code:"UNAUTHENTICATED"}});
+      else o.success({statusCode:200,data:"ok"});
+    };
+    if (method === "GET") {
+      assert.equal(await api.request(path, method), "ok");
+      assert.equal(calls, 2);
+    } else {
+      await assert.rejects(api.request(path, method), e => e.code === "SESSION_RENEWED_RETRY");
+      assert.equal(calls, 1);
+    }
+    assert.equal(api.hasSession(), true);
+  }
+});
+test("weak network during renewal keeps credentials while a confirmed revoked session clears them", async () => {
+  const prior = savedLease(Date.now() - 100);
+  store["wildboy-session"] = prior;
+  reply = o => o.fail({});
+  await assert.rejects(api.request("/me"), /网络/);
+  assert.deepEqual(store["wildboy-session"], prior);
+  api.logout();
+  store["wildboy-session"] = prior;
+  reply = o => o.success({statusCode:401,data:{code:"SESSION_RENEWAL_UNAVAILABLE"}});
+  await assert.rejects(api.request("/me"), e => e.code === "SESSION_RENEWAL_UNAVAILABLE");
+  assert.equal(api.hasSession(), false);
+});
+test("sign-out revokes the device grant and a late renewal cannot restore it", async () => {
+  const prior = savedLease(Date.now() - 10);
+  store["wildboy-session"] = prior;
+  let waiting, revoked;
+  reply = o => {
+    if (o.url.endsWith("/auth/session/renew")) waiting = o;
+    else if (o.url.endsWith("/auth/session/revoke")) {
+      revoked = o.data;
+      o.success({statusCode:204});
+    } else assert.fail("No pending operation should resume after logout");
+  };
+  const call = api.request("/me");
+  api.signOut();
+  assert.deepEqual(revoked, {renewalToken:prior.renewalToken});
+  waiting.success({statusCode:200,data:{...prior, token:"b".repeat(43)}});
+  await assert.rejects(call, e => e.code === "SESSION_CHANGED");
+  assert.equal(api.hasSession(), false);
+});

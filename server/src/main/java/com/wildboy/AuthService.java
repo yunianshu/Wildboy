@@ -177,7 +177,7 @@ public class AuthService {
     byte[] bytes = new byte[32];
     new SecureRandom().nextBytes(bytes);
     String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    db.update("DELETE FROM auth_session WHERE expires_at<CURRENT_TIMESTAMP");
+    db.update("DELETE FROM auth_session WHERE token_hash IN (SELECT token_hash FROM auth_session WHERE expires_at<CURRENT_TIMESTAMP AND (renewal_until IS NULL OR renewal_until<CURRENT_TIMESTAMP) FOR UPDATE SKIP LOCKED)");
     db.update(
         "INSERT INTO auth_session(token_hash,user_id,expires_at) VALUES(?,?,?)",
         hash(token),

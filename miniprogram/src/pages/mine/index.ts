@@ -3,7 +3,7 @@ import {
   ApiError,
   request,
   getCurrentUser,
-  logout,
+  signOut as revokeAndSignOut,
   hasSession,
   sessionVersion,
   isSessionCurrent,
@@ -288,7 +288,7 @@ Page({
       });
       if (!answer.confirm || !isSessionCurrent(session)) return;
       epoch.invalidate();
-      logout();
+      revokeAndSignOut();
       await this.load();
     } catch (error) {
       if (isSessionCurrent(session)) this.setData({ error: message(error) });

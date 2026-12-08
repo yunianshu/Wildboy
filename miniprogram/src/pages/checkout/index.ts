@@ -7,6 +7,8 @@ import {
   hasSession,
   sessionVersion,
   isSessionCurrent,
+  sessionAccountId,
+  wasSessionExpiredFor,
 } from "../../utils/api";
 import { Product, Order, ShippingAddress } from "../../utils/models";
 import { message, safeId, RequestEpoch, dateLabel } from "../../utils/domain";
@@ -30,6 +32,8 @@ import { enterPage } from "../../utils/page-motion";
 
 Page({
   _hadSession: true,
+  _draftAccount: undefined as string | undefined,
+  _parkedDraft: null as { accountId: string; session: number; fulfillment: "COURIER" | "PICKUP"; pickupName: string; pickupPhone: string; selectedAddressId: string } | null,
   _loading: false,
   data: {
     pageMotionClass: "",
@@ -79,6 +83,7 @@ Page({
       ? Math.min(99, Math.max(1, parsed))
       : 1;
     this._hadSession = hasSession();
+    this._draftAccount = sessionAccountId();
     this.setData({ id, quantity, size: parseProductChoice(options.size, 3), color: parseProductChoice(options.color, 32), session: sessionVersion() });
     if (!id) this.setData({ loading: false, error: "商品链接无效" });
   },
@@ -90,8 +95,22 @@ Page({
     const authenticated = hasSession();
     const changed = this.data.session !== -1 && this.data.session !== session;
     const firstLogin = !this._hadSession && authenticated && session === this.data.session + 1;
+    const account = sessionAccountId();
+    const previous = this._draftAccount;
+    const expired = wasSessionExpiredFor(previous, this.data.session);
+    const savedDraft = { fulfillment: this.data.fulfillment, pickupName: this.data.pickupName,
+      pickupPhone: this.data.pickupPhone, selectedAddressId: this.data.selectedAddressId };
+    const parked = this._parkedDraft;
+    const restored = authenticated && parked && account === parked.accountId &&
+      wasSessionExpiredFor(parked.accountId, parked.session) ? parked : null;
+    const retained = restored || (authenticated && !!account && account === previous && expired ? savedDraft : null);
+    if (changed && !authenticated && expired && previous && !parked)
+      this._parkedDraft = { accountId: previous, session: this.data.session, ...savedDraft };
+    if (authenticated) this._parkedDraft = null;
+    const firstAccount = firstLogin && !previous && !parked;
+    this._draftAccount = account;
     this._hadSession = authenticated;
-    if (changed && firstLogin) this.setData({ session, error: "" });
+    if (changed && firstAccount) this.setData({ session, error: "" });
     else if (changed) {
       epoch.invalidate();
       addressEpoch.invalidate();
@@ -100,8 +119,11 @@ Page({
       this.setData({
         session: sessionVersion(),
         quote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "",
-        fulfillment: "COURIER", pickupAvailable: false, pickupInstructions: "", pickupName: "", pickupPhone: "",
-        selectedAddressId: "",
+        fulfillment: retained?.fulfillment ?? "COURIER",
+        pickupAvailable: false, pickupInstructions: "",
+        pickupName: retained?.pickupName ?? "",
+        pickupPhone: retained?.pickupPhone ?? "",
+        selectedAddressId: retained?.selectedAddressId ?? "",
         addressLoading: false,
         addressError: "",
         recipientName: "",
@@ -114,7 +136,7 @@ Page({
         awaitingConfirmation: false,
         legalUpdateRequired: false,
         busy: false,
-        error: "账号已改变，请重新确认收货信息",
+        error: retained ? "" : "账号已改变，请重新确认收货信息",
       });
     }
     if (this.data.legalUpdateRequired) this.setData({ legalUpdateRequired: false, error: "" });
@@ -131,6 +153,7 @@ Page({
     this.setData({ busy: false, recoveringOrder: false, quote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "", quoteLoading: false });
   },
   onUnload() {
+    this._parkedDraft = null;
     this._showGeneration++;
     quoteEpoch.invalidate();
     epoch.invalidate();
@@ -175,6 +198,7 @@ Page({
     const intentProduct = checkoutProductKey(id, size, color);
     const user = await getCurrentUser();
     if (!current()) return false;
+    this._draftAccount = user.id;
     const key = pendingCheckoutRequestId(user.id, intentProduct, quantity);
     if (!key) return false;
     let order: Order;

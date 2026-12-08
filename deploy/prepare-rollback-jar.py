@@ -15,6 +15,8 @@ PICKUP = MIGRATIONS + "V55__shop_pickup.sql"
 COLOR_IMAGES = MIGRATIONS + "V56__product_color_images.sql"
 ATTENDEE_LAYOUT = MIGRATIONS + "V58__attendee_preview_layout.sql"
 NEW_ACTIVITY_NOTICE = MIGRATIONS + "V59__new_activity_notice.sql"
+AVATAR_REMINDER = MIGRATIONS + "V60__legacy_avatar_reminder.sql"
+SESSION_RENEWAL = MIGRATIONS + "V61__mini_program_session_renewal.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -47,6 +49,14 @@ def prepare(previous, candidate, rollback):
                     raise ValueError(f"Rollback migration differs from deployed migration: {NEW_ACTIVITY_NOTICE}")
             else:
                 additions[NEW_ACTIVITY_NOTICE] = new.read(NEW_ACTIVITY_NOTICE)
+        # V61 is additive. This emergency package can start against the upgraded
+        # schema; old code continues to honor existing valid access tokens.
+        if AVATAR_REMINDER in old_names and SESSION_RENEWAL in new_names:
+            if SESSION_RENEWAL in old_names:
+                if old.read(SESSION_RENEWAL) != new.read(SESSION_RENEWAL):
+                    raise ValueError(f"Rollback migration differs from deployed migration: {SESSION_RENEWAL}")
+            else:
+                additions[SESSION_RENEWAL] = new.read(SESSION_RENEWAL)
         if not additions:
             return False
 

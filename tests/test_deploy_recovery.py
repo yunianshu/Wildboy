@@ -67,6 +67,25 @@ class RollbackArtifactTest(unittest.TestCase):
                 self.assertEqual(jar.read("BOOT-INF/classes/AuthService.class"), b"archive-aware previous code")
             self.assertFalse(rollback.prepare(result, new, Path(directory) / "unused.jar"))
 
+
+    def test_v60_rollback_preserves_previous_code_and_validates_v61(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old, new, result = (Path(directory) / name for name in ("old.jar", "new.jar", "rollback.jar"))
+            with ZipFile(old, "w") as jar:
+                jar.writestr(rollback.AVATAR_REMINDER, b"v60")
+                jar.writestr("BOOT-INF/classes/AuthService.class", b"existing auth")
+            with ZipFile(new, "w") as jar:
+                jar.writestr(rollback.SESSION_RENEWAL, b"exact migration")
+            self.assertTrue(rollback.prepare(old, new, result))
+            with ZipFile(result) as jar:
+                self.assertEqual(jar.read(rollback.SESSION_RENEWAL), b"exact migration")
+                self.assertEqual(jar.read("BOOT-INF/classes/AuthService.class"), b"existing auth")
+            self.assertFalse(rollback.prepare(result, new, old))
+            with ZipFile(new, "w") as jar:
+                jar.writestr(rollback.SESSION_RENEWAL, b"changed migration")
+            with self.assertRaises(ValueError):
+                rollback.prepare(result, new, old)
+
 @unittest.skipUnless(SHELL, "a POSIX shell is required")
 class HttpsReleaseTest(unittest.TestCase):
     def setUp(self):

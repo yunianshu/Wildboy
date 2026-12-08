@@ -13,6 +13,8 @@ import {
   ApiError,
   sessionVersion,
   isSessionCurrent,
+  sessionAccountId,
+  wasSessionExpiredFor,
 } from "../../utils/api";
 import {
   Activity,
@@ -61,6 +63,8 @@ import { enterPage } from "../../utils/page-motion";
 
 Page({
   _hadSession: true,
+  _draftAccount: undefined as string | undefined,
+  _parkedDraft: null as { accountId: string; session: number; participants: ParticipantForm[] } | null,
   _reloadOnShow: false,
   _profileEpoch: 0,
   _participantEditor: null as object | null,
@@ -100,6 +104,7 @@ Page({
   onLoad(o) {
     const id = safeId(o.id);
     this._hadSession = hasSession();
+    this._draftAccount = sessionAccountId();
     this.setData({ id, session: sessionVersion() });
     if (id) void this.load();
     else this.setData({ error: "活动链接无效", loading: false });
@@ -110,8 +115,27 @@ Page({
     const session = sessionVersion();
     const authenticated = hasSession();
     const firstLogin = !this._hadSession && authenticated && session === this.data.session + 1;
-    if (this.data.session !== -1 && this.data.session !== session && !firstLogin)
-      this.resetPrivateForm();
+    const account = sessionAccountId();
+    const previous = this._draftAccount;
+    const expired = wasSessionExpiredFor(previous, this.data.session);
+    const sameAccount = authenticated && !!account && account === previous && expired;
+    const parked = this._parkedDraft;
+    const restored = authenticated && parked && account === parked.accountId &&
+      wasSessionExpiredFor(parked.accountId, parked.session) ? parked.participants : null;
+    if (this.data.session !== -1 && this.data.session !== session) {
+      // Keep sensitive draft fields in page memory only, hidden until the same
+      // account has signed back in. Never carry them to a different user.
+      if (!authenticated && expired && previous && !parked)
+        this._parkedDraft = { accountId: previous, session: this.data.session, participants: this.data.participants };
+      if (!sameAccount && !restored && !(firstLogin && !previous && !parked)) this.resetPrivateForm();
+      if (sameAccount || restored) {
+        this.clearQuote();
+        this.setData({ ...(restored ? { participants: restored } : {}),
+          consent: false, privacyRead: false, termsRead: false, fieldError: "" });
+      }
+    }
+    if (authenticated) this._parkedDraft = null;
+    this._draftAccount = account;
     this._hadSession = authenticated;
     this.setData({ session });
     if (this._reloadOnShow && this.data.id) {
@@ -134,6 +158,7 @@ Page({
       if (n === this._profileEpoch && isSessionCurrent(session)
           && !this.data.submitting && !this.data.recoveryNeeded && !this.data.success)
         {
+          this._draftAccount = user.id;
           this.setData({ needsProfile: isActivityUser(user) && !user.profileCompleted });
           this.applyProfile(user);
         }
@@ -168,6 +193,7 @@ Page({
     this.setData({ submitting: false });
   },
   onUnload() {
+    this._parkedDraft = null;
     this._profileEpoch++;
     epoch.invalidate();
     this.clearQuote();
