@@ -29,7 +29,7 @@ function remove(index: number) {
         <input :value="row.yuan" :aria-label="`第 ${i + 1} 款价格`" placeholder="例如5.00" inputmode="decimal"
           maxlength="10" :disabled="disabled" required @input="change(i, 'yuan', $event)" />
       </label>
-      <button type="button" class="secondary" :aria-label="`删除第 ${i + 1} 款`" :disabled="disabled" @click="remove(i)">删除</button>
+      <button type="button" class="secondary danger-text" :aria-label="`删除第 ${i + 1} 款`" :disabled="disabled" @click="remove(i)">删除</button>
     </div>
   </section>
 </template>

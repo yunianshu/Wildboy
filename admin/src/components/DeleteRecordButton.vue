@@ -46,7 +46,7 @@ async function remove() {
 </script>
 
 <template>
-  <button type="button" class="text-button" :disabled="disabled || busy || needsRefresh"
+  <button type="button" class="text-button danger-text" :disabled="disabled || busy || needsRefresh"
     :aria-label="`删除${kind}「${name}」`" @click.stop="remove">
     {{ busy ? "处理中…" : label || "删除" }}
   </button>

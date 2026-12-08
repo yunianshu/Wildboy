@@ -76,7 +76,7 @@ function remove(url: string) {
           </button>
           <button
             type="button"
-            class="text-button"
+            class="text-button danger-text"
             :aria-label="`移除第 ${index + 1} 张图片`"
             :disabled="disabled || uploading"
             @click="remove(url)"
