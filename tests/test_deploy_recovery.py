@@ -53,6 +53,20 @@ class RollbackArtifactTest(unittest.TestCase):
             self.assertFalse(rollback.prepare(result, new, Path(directory) / "unused.jar"))
 
 
+    def test_v58_rollback_keeps_archive_aware_code_and_adds_notice_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old, new, result = (Path(directory) / name for name in ("old.jar", "new.jar", "rollback.jar"))
+            with ZipFile(old, "w") as jar:
+                jar.writestr(rollback.ATTENDEE_LAYOUT, b"current schema")
+                jar.writestr("BOOT-INF/classes/AuthService.class", b"archive-aware previous code")
+            with ZipFile(new, "w") as jar:
+                jar.writestr(rollback.NEW_ACTIVITY_NOTICE, b"exact new activity notice migration")
+            self.assertTrue(rollback.prepare(old, new, result))
+            with ZipFile(result) as jar:
+                self.assertEqual(jar.read(rollback.NEW_ACTIVITY_NOTICE), b"exact new activity notice migration")
+                self.assertEqual(jar.read("BOOT-INF/classes/AuthService.class"), b"archive-aware previous code")
+            self.assertFalse(rollback.prepare(result, new, Path(directory) / "unused.jar"))
+
 @unittest.skipUnless(SHELL, "a POSIX shell is required")
 class HttpsReleaseTest(unittest.TestCase):
     def setUp(self):

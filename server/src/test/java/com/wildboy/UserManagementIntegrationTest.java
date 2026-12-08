@@ -25,7 +25,7 @@ import org.springframework.test.web.servlet.*;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-@SpringBootTest(properties = {"wildboy.admin.username=", "wildboy.admin.password-hash="})
+@SpringBootTest(properties = {"wildboy.admin.username=", "wildboy.admin.password-hash=", "wildboy.activity-push.scan-ms=3600000"})
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class UserManagementIntegrationTest {
@@ -45,6 +45,8 @@ class UserManagementIntegrationTest {
   }
   @Autowired JdbcTemplate db;
   @Autowired AuthService auth;
+  @Autowired NewActivityNoticeService publicationNotices;
+  @org.springframework.test.context.bean.override.mockito.MockitoBean NewActivityNoticeGateway publicationGateway;
   @Autowired UserService users;
   @Autowired ActivityService activities;
   @Autowired LegalService legal;
@@ -93,6 +95,53 @@ class UserManagementIntegrationTest {
   void audit(String id, String action, int count) {
     assertThat(db.queryForObject("SELECT COUNT(*) FROM audit_event WHERE entity_id=? AND action=?",
         Integer.class, id, action)).isEqualTo(count);
+  }
+
+  @Test void publicationNoticesOnlyReachOptedInUsersAndNeverRepeatDelivery() throws Exception {
+    String template="synthetic_template";
+    org.mockito.Mockito.when(publicationGateway.templateId()).thenReturn(template);
+    org.mockito.Mockito.when(publicationGateway.send(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any()))
+        .thenReturn("SENT","UNKNOWN");
+    var yes=verified();
+    var optOut=verified();
+    var no=verified();
+    String userRoute="/api/v1/me/new-activity-notices";
+    for(var login:List.of(yes,optOut)) mvc.perform(post(userRoute).header("Authorization",bearer(login))
+        .contentType("application/json").content(json.writeValueAsString(Map.of("templateId", template,"accepted",true))))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.subscribed").value(true));
+    mvc.perform(post(userRoute).header("Authorization",bearer(no)).contentType("application/json")
+        .content(json.writeValueAsString(Map.of("templateId","stale","accepted",true))))
+        .andExpect(status().isConflict());
+    var activity=activity(false);
+    String sendRoute="/api/v1/admin/new-activity-notices/"+activity.id();
+    var late=verified();
+    publicationNotices.setSubscription(late.user().id(),template,true);
+    mvc.perform(post(sendRoute).header("Authorization",bearer(yes))).andExpect(status().isForbidden());
+    mvc.perform(post(sendRoute).header("Authorization",bearer(admin))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.queued").value(2));
+    mvc.perform(post(userRoute).header("Authorization",bearer(optOut)).contentType("application/json")
+        .content(json.writeValueAsString(Map.of("accepted",false))))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.subscribed").value(false));
+    mvc.perform(post(sendRoute).header("Authorization",bearer(admin))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.queued").value(0));
+    publicationNotices.scan(); publicationNotices.scan();
+    org.mockito.Mockito.verify(publicationGateway).send(org.mockito.ArgumentMatchers.eq(auth.wechatOpenid(yes.user().id())),
+        org.mockito.ArgumentMatchers.eq(activity.id()),org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any());
+    assertThat(publicationNotices.overview(activity.id()).delivery()).containsEntry("SENT",1).containsEntry("SKIPPED",1);
+    publicationNotices.setSubscription(yes.user().id(),template,true);
+    assertThat(publicationNotices.queue(activity.id(),admin.user().id())).isZero();
+    assertThat(publicationNotices.subscription(yes.user().id()).subscribed()).isTrue();
+    assertThat(publicationNotices.subscription(late.user().id()).subscribed()).isTrue();
+    publicationNotices.setSubscription(late.user().id(),null,false);
+    var next=activity(false);
+    assertThat(publicationNotices.queue(next.id(),admin.user().id())).isEqualTo(1);
+    publicationNotices.scan(); publicationNotices.scan();
+    assertThat(publicationNotices.overview(next.id()).delivery()).containsEntry("UNKNOWN",1);
+    org.mockito.Mockito.verify(publicationGateway,org.mockito.Mockito.times(2)).send(
+        org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any());
   }
 
   @Test void deleteRetiresSessionsAndReleasesWechatIdentityWithoutReassigningHistory() throws Exception {

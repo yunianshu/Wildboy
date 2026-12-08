@@ -3,6 +3,12 @@
   <view class="muted page-intro">活动变更与报名结果会在这里显示。</view>
   <ui-state wx:if="{{!loggedIn}}" kind="empty">登录后查看消息<button class="primary ui-button ui-button-block" bindtap="signIn">微信登录</button></ui-state>
   <block wx:else>
+    <view wx:if="{{publication}}" class="notice-card">
+      <view class="notice-title">新活动发布提醒</view>
+      <view class="notice-detail">主动订阅一次，可在微信「服务通知」收到一次新活动提醒。</view>
+      <button class="secondary subscribe" bindtap="subscribePublication" disabled="{{publicationBusy}}" loading="{{publicationBusy}}">{{publication.subscribed ? '取消新活动订阅' : '订阅下次新活动'}}</button>
+      <view wx:if="{{publicationError}}" class="error">{{publicationError}}</view>
+    </view>
     <button class="secondary subscribe" bindtap="subscribe" disabled="{{busy || loading}}" loading="{{busy}}">订阅下次微信提醒</button>
     <ui-state wx:if="{{loading}}" kind="loading" compact="{{!!items.length}}">正在读取活动消息…</ui-state>
     <view wx:if="{{error}}" class="error">{{error}}<button class="secondary" bindtap="retry">重试</button></view>

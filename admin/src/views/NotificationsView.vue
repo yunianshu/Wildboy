@@ -5,6 +5,7 @@ import { request, errorMessage, currentUser } from "../api";
 import { displayDate } from "../forms";
 import { notificationTone } from "../statusTone";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
+import NewActivityNoticePanel from "../components/NewActivityNoticePanel.vue";
 import PaginationBar from "../components/PaginationBar.vue";
 import UiState from "../components/UiState.vue";
 import type { NotificationConfig, NotificationNotice } from "../types";
@@ -234,6 +235,7 @@ useForegroundRefresh(() => {
 <template>
   <main class="workspace">
     <header class="page-heading"><h1>消息管理</h1></header>
+    <NewActivityNoticePanel />
     <div
       class="notification-filters task-tabs"
       role="group"

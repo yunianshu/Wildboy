@@ -13,6 +13,8 @@ BACKFILL = (
 )
 PICKUP = MIGRATIONS + "V55__shop_pickup.sql"
 COLOR_IMAGES = MIGRATIONS + "V56__product_color_images.sql"
+ATTENDEE_LAYOUT = MIGRATIONS + "V58__attendee_preview_layout.sql"
+NEW_ACTIVITY_NOTICE = MIGRATIONS + "V59__new_activity_notice.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -37,6 +39,14 @@ def prepare(previous, candidate, rollback):
                     raise ValueError(f"Rollback migration differs from deployed migration: {COLOR_IMAGES}")
             else:
                 additions[COLOR_IMAGES] = new.read(COLOR_IMAGES)
+        # V59 only adds the optional new-activity subscription tables. A V58
+        # rollback keeps existing orders working and pauses this new dispatcher.
+        if ATTENDEE_LAYOUT in old_names and NEW_ACTIVITY_NOTICE in new_names:
+            if NEW_ACTIVITY_NOTICE in old_names:
+                if old.read(NEW_ACTIVITY_NOTICE) != new.read(NEW_ACTIVITY_NOTICE):
+                    raise ValueError(f"Rollback migration differs from deployed migration: {NEW_ACTIVITY_NOTICE}")
+            else:
+                additions[NEW_ACTIVITY_NOTICE] = new.read(NEW_ACTIVITY_NOTICE)
         if not additions:
             return False
 
