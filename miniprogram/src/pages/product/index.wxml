@@ -67,7 +67,7 @@
               <view wx:for="{{purchaseRows}}" wx:key="key" class="saved-purchase-row">
                 <text class="saved-purchase-name">{{item.label}} × {{item.quantity}}</text>
                 <text class="saved-purchase-amount">{{item.subtotal}}</text>
-                <button class="saved-purchase-remove" data-key="{{item.key}}" bindtap="removePurchaseLine" aria-label="移除 {{item.label}}">移除</button>
+                <button class="saved-purchase-remove" data-key="{{item.key}}" bindtap="removePurchaseLine" aria-label="移除 {{item.label}}"><text class="saved-purchase-remove-label">移除</text></button>
               </view>
               <view wx:if="{{purchaseRowsError}}" class="saved-purchase-error" aria-role="status">{{purchaseRowsError}}</view>
               <view wx:else class="saved-purchase-help">可继续选其他款，优惠以确认订单为准</view>

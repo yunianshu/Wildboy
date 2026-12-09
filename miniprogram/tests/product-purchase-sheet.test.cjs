@@ -274,10 +274,10 @@ test("WeChat native template renders only configured options and keeps Next stab
   vm.runInNewContext(result.stdout, env);
   const walk = node => node && typeof node === "object" ? [node, ...(node.children || []).flatMap(walk)] : [];
   function render({ sizes = [], colors = [], colorPictureRows = [], variantRows = [], variantGroupTitle = "款式",
-    selectedVariant = "", selectedSize = "", selectedColor = "", purchaseSheetOpen = true } = {}) {
+    selectedVariant = "", selectedSize = "", selectedColor = "", purchaseSheetOpen = true, purchaseRows = [] } = {}) {
     env.serialized = JSON.stringify({ loading: false, error: "", product: { name: "野小子定制头巾", stock: 53, sizes, colors },
       gallery: [], contentNodes: [], contentBlocks: [], colorPictureRows, quantity: 1, selectedSize, selectedColor, purchaseSheetOpen,
-      variantRows, variantGroupTitle, selectedVariant,
+      variantRows, variantGroupTitle, selectedVariant, purchaseRows,
     });
     return walk(env.$gwx(pagePath, {})(vm.runInNewContext("JSON.parse(serialized)", env)));
   }
@@ -291,6 +291,15 @@ test("WeChat native template renders only configured options and keeps Next stab
   assert.ok(delivery.some(x => x.attr?.ariaLabel === "快递/自提"));
   assert.match(JSON.stringify(next(delivery)), /请选择快递\/自提/);
   assert.deepEqual(kind(delivery), ["variant"]);
+  const saved = render({ purchaseRows: [
+    { key: "pickup", label: "活动自提", quantity: 1, subtotal: "¥5.00" },
+    { key: "courier", label: "直接快递", quantity: 1, subtotal: "¥13.00" },
+  ] });
+  const remove = saved.filter(x=>x.attr?.bindtap==="removePurchaseLine");
+  assert.deepEqual(remove.map(x=>[x.attr["data-key"],x.attr.ariaLabel]), [
+    ["pickup","移除 活动自提"],["courier","移除 直接快递"],
+  ]);
+  assert.ok(remove.every(x=>x.children.some(y=>y.attr?.class==="saved-purchase-remove-label" && y.children.join("")==="移除")));
   assert.ok(render({ variantRows: [{ name: "儿童款", priceText: "¥5.00" }] })
     .some(x => x.attr?.ariaLabel === "款式"));
   assert.equal(next(render({ colors:["藏蓝"], purchaseSheetOpen:false })), undefined);
