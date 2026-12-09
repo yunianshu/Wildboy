@@ -152,6 +152,7 @@ export interface AuthResult {
 }
 export interface Product {
   variants?: { name: string; priceCents: number }[];
+  defaultVariant?: string | null;
   sizes?: string[];
   colors?: string[];
   colorImages?: Record<string, string>;

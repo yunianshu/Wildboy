@@ -327,6 +327,40 @@ class ShopCategoryPriceIntegrationTest {
     assertThat(shop.product(p.id(), true).stock()).isEqualTo(10);
   }
 
+  @Test void defaultVariantIsVersionedOptionalAndDoesNotChangeAnyQuotedPrices() throws Exception {
+    String adminPath = "/api/v1/admin/shop/products";
+    var body = productBody(2000, null, null, null, "ON_SALE");
+    var courier = Map.of("name", "直接快递", "priceCents", 2800);
+    var pickup = Map.of("name", "活动自提", "priceCents", 2000);
+    body.put("variants", List.of(courier, pickup));
+    body.put("defaultVariant", " 活动自提 ");
+    var created = mvc.perform(post(adminPath).header("Authorization", adminToken)
+        .contentType("application/json").content(json.writeValueAsBytes(body)))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.defaultVariant").value("活动自提"))
+        .andExpect(jsonPath("$.variants[0].name").value("直接快递")).andReturn();
+    var p = json.readValue(created.getResponse().getContentAsByteArray(), ShopModels.Product.class);
+    String publicPath = "/api/v1/shop/products/" + p.id();
+    mvc.perform(get(publicPath)).andExpect(status().isOk()).andExpect(jsonPath("$.defaultVariant").value("活动自提"));
+    mvc.perform(get(publicPath + "/quote").header("Authorization", ownerToken)).andExpect(status().isConflict());
+    assertThat(shop.quote(p.id(), 2, owner.id(), "直接快递").totalCents()).isEqualTo(5600);
+    assertThat(shop.quote(p.id(), 2, owner.id(), "活动自提").totalCents()).isEqualTo(4000);
+    var legacy = productBody(2000, null, null, p.version(), "ON_SALE");
+    edit(p, legacy).andExpect(status().isOk()).andExpect(jsonPath("$.defaultVariant").value("活动自提"));
+    var invalid = productBody(2000, null, null, p.version() + 1, "ON_SALE");
+    invalid.put("defaultVariant", "未配置");
+    edit(p, invalid).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_DEFAULT_VARIANT"));
+    assertThat(shop.product(p.id(), true).defaultVariant()).isEqualTo("活动自提");
+    var stale = productBody(2000, null, null, p.version(), "ON_SALE"); stale.put("defaultVariant", "直接快递");
+    edit(p, stale).andExpect(status().isConflict());
+    var removed = productBody(2000, null, null, p.version() + 1, "ON_SALE");
+    removed.put("variants", List.of(courier));
+    edit(p, removed).andExpect(status().isOk()).andExpect(jsonPath("$.defaultVariant").value(""));
+    var clear = productBody(2000, null, null, p.version() + 2, "ON_SALE");
+    clear.put("variants", List.of(courier, pickup)); clear.put("defaultVariant", "");
+    edit(p, clear).andExpect(status().isOk()).andExpect(jsonPath("$.defaultVariant").value(""));
+    assertThat(shop.product(p.id(), true).priceCents()).isEqualTo(2000);
+  }
+
   @Test void pricedStylesAreQuotedAndOrderedIndependentlyWithFrozenReceipts() throws Exception {
     String adminPath="/api/v1/admin/shop/products";
     var body=productBody(1000,null,null,null,"ON_SALE");

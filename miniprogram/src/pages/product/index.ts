@@ -2,7 +2,7 @@ import { loadContent, ContentBlock } from "../../utils/content";
 import type { MarkdownNode } from "../../utils/articles";
 import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
 import { Product } from "../../utils/models";
-import { deliveryVariantMode, hasDeliveryVariants, selectionError } from "../../utils/product-options";
+import { defaultProductVariant, hasDeliveryVariants, selectionError } from "../../utils/product-options";
 import { cancelMixedPurchase, MAX_PURCHASE_LINES, mergePurchaseLines, purchaseLineKey, purchaseLineLabel,
   purchaseProblem, purchaseQuantity, purchaseUnit, stageMixedPurchase, type PurchaseLine } from "../../utils/product-purchase";
 import { message, safeId, RequestEpoch } from "../../utils/domain";
@@ -125,6 +125,8 @@ Page({
       if (epoch.valid(current)) {
         const quantity = Math.max(1, Math.min(this.data.quantity, product.stock, 99));
         const variants = product.variants || [];
+        const preferred = defaultProductVariant(product);
+        const variantPresentation = preferred ? [preferred, ...variants.filter(row => row !== preferred)] : variants;
         const sizes = product.sizes || [];
         const colors = product.colors || [];
         const selected = variants.find(row => row.name === this.data.selectedVariant)
@@ -137,7 +139,7 @@ Page({
           selectedVariant: selected?.name ?? "",
           // Other products still use real style options, e.g. 成人款 / 儿童款.
           variantGroupTitle: hasDeliveryVariants(variants) ? "快递/自提" : "款式",
-          variantRows: variants.map(row => ({name: row.name, priceText: priceText(row.priceCents)})),
+          variantRows: variantPresentation.map(row => ({name: row.name, priceText: priceText(row.priceCents)})),
           product: { ...product, variants, sizes, colors, imageUrl: mediaUrl(product.imageUrl) },
           colorPictureRows: colors.map((color, index) => ({ color, index,
             image: typeof product.colorImages?.[color] === "string" ? mediaUrl(product.colorImages[color]) : "",
@@ -267,10 +269,9 @@ Page({
     if (!product?.stock || this._checkoutOpening || this.data.loading || this.data.error) return;
     if (product.variants?.length || product.sizes?.length || product.colors?.length) {
       if (!this.data.purchaseSheetOpen) {
-        const pickup = !this.data.selectedVariant && !this.data.savedPurchaseLines.length && hasDeliveryVariants(product.variants)
-          ? product.variants?.find(row => deliveryVariantMode(row.name) === "PICKUP") : undefined;
+        const preferred = !this.data.selectedVariant && !this.data.savedPurchaseLines.length ? defaultProductVariant(product) : undefined;
         this.setData({ purchaseSheetOpen: true });
-        if (pickup) this.selectVariant(pickup.name);
+        if (preferred) this.selectVariant(preferred.name);
         else this.syncPurchaseSelection();
       }
       return;

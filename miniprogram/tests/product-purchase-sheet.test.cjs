@@ -147,7 +147,7 @@ test("delivery-only variants show 快递/自提 without renaming choices or chan
   await page.load();
   assert.equal(page.data.variantGroupTitle, "快递/自提");
   assert.deepEqual(page.data.variantRows, [
-    { name: "直接快递", priceText: "¥28.00" }, { name: "活动自提", priceText: "¥20.00" },
+    { name: "活动自提", priceText: "¥20.00" }, { name: "直接快递", priceText: "¥28.00" },
   ]);
   assert.equal(page.data.selectedVariant, "");
   page.buy();
@@ -168,6 +168,34 @@ test("delivery-only variants show 快递/自提 without renaming choices or chan
   variants = [{ name: "直接快递", priceCents: 2800 }, { name: "成人款", priceCents: 700 }];
   await page.load();
   assert.equal(page.data.variantGroupTitle, "款式");
+});
+test("saved default goes first without moving a buyer choice, and empty or stale defaults do not preselect", async (t) => {
+  const api = require("../dist/utils/api.js");
+  const delivery = [{ name: "直接快递", priceCents: 2800 }, { name: "活动自提", priceCents: 2000 }];
+  const style = [{ name: "儿童款", priceCents: 500 }, { name: "成人款", priceCents: 1000 }];
+  let product;
+  t.mock.method(api, "request", async () => product);
+  const check = async (variants, defaultVariant, first, selected, amount) => {
+    const { page } = launch();
+    product = { imageUrl: "", stock: 5, priceCents: Math.min(...variants.map(x => x.priceCents)), variants, defaultVariant };
+    await page.load();
+    assert.equal(page.data.variantRows[0].name, first);
+    assert.deepEqual(page.data.product.variants.map(row => row.name), variants.map(row => row.name));
+    page.buy();
+    assert.equal(page.data.selectedVariant, selected);
+    assert.equal(page.data.totalText, amount);
+    return page;
+  };
+  const p = await check(style, "成人款", "成人款", "成人款", "¥10.00");
+  p.selectVariant("儿童款");
+  p.closePurchaseSheet();
+  p.buy();
+  assert.equal(p.data.selectedVariant, "儿童款");
+  assert.equal(p.data.variantRows[0].name, "成人款");
+  await check(delivery, "直接快递", "直接快递", "直接快递", "¥28.00");
+  await check(delivery, "", "直接快递", "", "¥20.00");
+  await check(delivery, "已删除", "直接快递", "", "¥20.00");
+  await check(style, null, "儿童款", "", "¥5.00");
 });
 test("unconfigured variants go directly to checkout; sold-out button cannot navigate", () => {
   const { page, options } = launch();

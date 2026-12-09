@@ -76,6 +76,7 @@ const form = ref({
   description: "",
   imageUrl: "",
   variants: [] as VariantDraft[],
+  defaultVariant: null as string | null,
   sizes: [] as string[],
   colorsText: "",
     colorImages: {} as Record<string, string>,
@@ -103,6 +104,7 @@ function syncFormFromProduct(p: Product) {
     description: p.description,
     imageUrl: p.imageUrl,
     variants: variantDrafts(p.variants),
+    defaultVariant: p.defaultVariant ?? null,
     sizes: [...(p.sizes || [])],
     colorsText: (p.colors || []).join("\n"),
     colorImages: { ...p.colorImages },
@@ -299,6 +301,7 @@ function validateBasicPayload(): (ProductInput & { version: number }) | null {
     description: form.value.description,
     imageUrl,
     ...(variants.length || product.value.variants?.length ? { variants } : {}),
+    ...(form.value.defaultVariant === null ? {} : { defaultVariant: form.value.defaultVariant }),
     sizes: form.value.sizes,
     colors: productColors(form.value.colorsText),
     colorImages: configuredColorImages(form.value.colorsText, form.value.colorImages, [imageUrl, ...form.value.galleryUrls]),
@@ -652,7 +655,7 @@ onUnmounted(() => {
                 :disabled="basicBusy"
               />
             </label>
-            <ProductVariants v-model="form.variants" :disabled="basicBusy" />
+            <ProductVariants v-model="form.variants" v-model:default-variant="form.defaultVariant" :disabled="basicBusy" />
             <ProductOptions class="product-purchase-options" v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="basicBusy" />
           </div>
           <ProductGallery :key="productId" v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="basicBusy" @busy="galleryBusy = $event" />

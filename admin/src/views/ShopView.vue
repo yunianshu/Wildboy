@@ -54,6 +54,7 @@ const products = ref<Product[]>([]),
     description: "",
     imageUrl: "",
     variants: [] as VariantDraft[],
+    defaultVariant: null as string | null,
     sizes: [] as string[],
     colorsText: "",
     colorImages: {} as Record<string, string>,
@@ -250,6 +251,7 @@ function openNew() {
     description: "",
     imageUrl: "",
     variants: [] as VariantDraft[],
+    defaultVariant: null as string | null,
     sizes: [] as string[],
     colorsText: "",
     colorImages: {} as Record<string, string>,
@@ -273,6 +275,7 @@ function edit(product: Product) {
     description: product.description,
     imageUrl: product.imageUrl,
     variants: variantDrafts(product.variants),
+    defaultVariant: product.defaultVariant ?? null,
     sizes: [...(product.sizes || [])],
     colorsText: (product.colors || []).join("\n"),
     colorImages: { ...product.colorImages },
@@ -311,6 +314,7 @@ async function reset(saved = false) {
     description: "",
     imageUrl: "",
     variants: [] as VariantDraft[],
+    defaultVariant: null as string | null,
     sizes: [] as string[],
     colorsText: "",
     colorImages: {} as Record<string, string>,
@@ -412,6 +416,7 @@ async function save() {
     description: form.value.description,
     imageUrl,
     ...(variants.length || baseline.value.variants !== "[]" ? { variants } : {}),
+    ...(form.value.defaultVariant === null ? {} : { defaultVariant: form.value.defaultVariant }),
     sizes: form.value.sizes,
     colors: productColors(form.value.colorsText),
     colorImages: configuredColorImages(form.value.colorsText, form.value.colorImages, [imageUrl, ...form.value.galleryUrls]),
@@ -770,7 +775,7 @@ useForegroundRefresh(() => {
             :disabled="busy"
           />
         </label>
-        <ProductVariants v-model="form.variants" :disabled="busy" />
+        <ProductVariants v-model="form.variants" v-model:default-variant="form.defaultVariant" :disabled="busy" />
         <ProductOptions v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="busy" />
         <ProductGallery v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="busy" @busy="galleryBusy = $event" />
       </form>

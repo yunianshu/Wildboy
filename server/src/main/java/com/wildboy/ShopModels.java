@@ -40,7 +40,7 @@ public final class ShopModels {
       long version,
       OffsetDateTime createdAt,
       OffsetDateTime updatedAt,
-      List<String> sizes, List<String> colors, List<String> galleryUrls, Map<String, String> colorImages, List<ProductVariant> variants) {}
+      List<String> sizes, List<String> colors, List<String> galleryUrls, Map<String, String> colorImages, List<ProductVariant> variants, String defaultVariant) {}
 
   public record ProductInput(
       @NotBlank @Size(max = 120) String name,
@@ -56,12 +56,13 @@ public final class ShopModels {
       @Size(max = 20) List<@NotBlank @Size(max = 32) String> colors,
       @Size(max = 8) List<@NotBlank @Size(max = 2048) String> galleryUrls,
       @Size(max = 20) Map<@NotBlank @Size(max = 32) String, @NotBlank @Size(max = 2048) String> colorImages,
-      @Size(max = 20) List<@NotNull @Valid ProductVariant> variants) {
+      @Size(max = 20) List<@NotNull @Valid ProductVariant> variants,
+      @Size(max = 40) String defaultVariant) {
     public ProductInput(String name, String description, String imageUrl, String categoryId, int priceCents,
         Integer originalPriceCents, int stock, ProductStatus status, Long version, List<String> sizes,
         List<String> colors, List<String> galleryUrls) {
       this(name, description, imageUrl, categoryId, priceCents, originalPriceCents, stock, status, version,
-          sizes, colors, galleryUrls, null, null);
+          sizes, colors, galleryUrls, null, null, null);
     }
     public ProductInput(String name, String description, String imageUrl, String categoryId, int priceCents,
         Integer originalPriceCents, int stock, ProductStatus status, Long version) {

@@ -127,6 +127,7 @@ export type ProductStatus = "ON_SALE" | "OFF_SHELF";
 export interface ProductVariant { name: string; priceCents: number; }
 export interface ProductInput {
   variants?: ProductVariant[];
+  defaultVariant?: string | null;
   sizes?: string[];
   colors?: string[];
   colorImages?: Record<string, string>;

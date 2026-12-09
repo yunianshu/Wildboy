@@ -84,7 +84,7 @@ public class ShopService {
               r.getLong("version"),
               r.getObject("created_at", OffsetDateTime.class),
               r.getObject("updated_at", OffsetDateTime.class),
-              readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"), readColorImages(r), readVariants(r));
+              readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"), readColorImages(r), readVariants(r), r.getString("default_variant"));
 
   private static final String ORDER_SELECT = """
       SELECT shop_order.*,
@@ -229,6 +229,16 @@ public class ShopService {
     return List.copyOf(result);
   }
 
+  private static String configuredDefaultVariant(ProductInput input, Product current, List<ProductVariant> rows) {
+    // Null from older clients means "leave unchanged". Empty explicitly disables preselection.
+    boolean supplied = input.defaultVariant() != null;
+    String name = supplied ? choice(input.defaultVariant()) : current == null ? null : current.defaultVariant();
+    if (name == null || name.isEmpty() || rows.stream().anyMatch(row -> row.name().equals(name))) return name;
+    if (supplied) throw new ApiException(400, "INVALID_DEFAULT_VARIANT", "默认款式必须是当前商品的一个有效款式");
+    // A legacy client may remove the chosen style; do not select a different style implicitly.
+    return "";
+  }
+
   private static String variantsJson(List<ProductVariant> rows) {
     try { return PRODUCT_JSON.writeValueAsString(rows); }
     catch (JsonProcessingException e) { throw new IllegalStateException("Cannot store product variants",e); }
@@ -344,8 +354,8 @@ public class ShopService {
     int originalPrice = !variants.isEmpty() || input.originalPriceCents() == null
         ? displayPrice : input.originalPriceCents();
     db.update(
-        "INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status,sizes,colors,gallery_urls,color_images,variants)"
-            + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb),CAST(? AS jsonb))",
+        "INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status,sizes,colors,gallery_urls,color_images,variants,default_variant)"
+            + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,CAST(? AS jsonb),CAST(? AS jsonb),?)",
         id,
         input.name().strip(),
         input.description(),
@@ -356,7 +366,7 @@ public class ShopService {
         input.stock(),
         input.status().name(),
         asArray(sizes(input, List.of())), asArray(colors), asArray(gallery), colorImages(input, null, colors, gallery),
-        variantsJson(variants));
+        variantsJson(variants), configuredDefaultVariant(input, null, variants));
     activities.audit(actor, id, "PRODUCT_CREATE");
     return product(id, true);
   }
@@ -379,7 +389,7 @@ public class ShopService {
     int originalPrice = !variants.isEmpty() ? displayPrice :
         input.originalPriceCents() == null ? Math.max(current.originalPriceCents(), displayPrice) : input.originalPriceCents();
     db.update(
-        "UPDATE product SET name=?,description=?,image_url=?,category_id=?,price_cents=?,original_price_cents=?,stock=?,status=?,sizes=?,colors=?,gallery_urls=?,color_images=CAST(? AS jsonb),variants=CAST(? AS jsonb),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE product SET name=?,description=?,image_url=?,category_id=?,price_cents=?,original_price_cents=?,stock=?,status=?,sizes=?,colors=?,gallery_urls=?,color_images=CAST(? AS jsonb),variants=CAST(? AS jsonb),default_variant=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",
         input.name().strip(),
         input.description(),
         input.imageUrl(),
@@ -389,7 +399,7 @@ public class ShopService {
         input.stock(),
         input.status().name(),
         asArray(sizes(input, current.sizes())), asArray(colors), asArray(gallery), colorImages(input, current, colors, gallery),
-        variantsJson(variants), id);
+        variantsJson(variants), configuredDefaultVariant(input, current, variants), id);
     activities.audit(actor, id, "PRODUCT_EDIT");
     return product(id, true);
   }
