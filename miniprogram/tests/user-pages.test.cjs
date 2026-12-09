@@ -113,6 +113,50 @@ test("normal My page opens the unified activity hub", async () => {
   p.onHide();
   assert.equal(p.data.user.id, "u");
 });
+test("My page shows retry without guest login when a foreground reload times out", async () => {
+  const p = page("mine");
+  await p.load();
+  p.onHide();
+  api.getCurrentUser = async () => { throw new Error("网络连接失败"); };
+  await p.load();
+  assert.equal(p.data.user, null);
+  assert.equal(p.data.loginRequired, false);
+  const markup = require("node:fs").readFileSync(require.resolve("../dist/pages/mine/index.wxml"), "utf8");
+  assert.match(markup, /wx:elif="{{user \|\| loginRequired}}" class="profile/);
+  assert.match(markup, /wx:if="{{loginRequired}}" class="login-button"/);
+  assert.match(p.data.error, /网络连接失败/);
+  assert.equal(navigations.length, 0);
+});
+test("My page with a saved session retries account loading rather than offering login", async () => {
+  const p = page("mine");
+  api.getCurrentUser = async () => {
+    throw new api.ApiError("暂时无法恢复登录，请稍后重试", 503, "SESSION_RENEWAL_RETRY");
+  };
+  await p.load();
+  assert.equal(p.data.user, null);
+  assert.equal(p.data.loginRequired, false);
+  assert.match(p.data.error, /稍后重试/);
+  p.signIn();
+  assert.deepEqual(navigations, []);
+  api.getCurrentUser = async () => ({ id: "u", nickname: "测试", role: "USER" });
+  await p.load();
+  assert.equal(p.data.user.id, "u");
+  assert.equal(p.data.error, "");
+});
+test("My page still shows login after the server revokes the saved session", async () => {
+  const p = page("mine");
+  await p.load();
+  api.getCurrentUser = async () => {
+    signedIn = false;
+    session++;
+    throw new api.ApiError("登录已失效，请重新登录", 401, "SESSION_RENEWAL_UNAVAILABLE");
+  };
+  await p.load();
+  assert.equal(p.data.user, null);
+  assert.equal(p.data.loginRequired, true);
+  p.signIn();
+  assert.deepEqual(navigations, ["/pages/login/index"]);
+});
 const input = value => ({ detail: { value } });
 const allActivities = "/activities?page=0&size=10";
 const waitForActivitySearch = () => new Promise(resolve => setImmediate(resolve));

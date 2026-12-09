@@ -49,6 +49,7 @@ Page({
     legalStatusError: "",
     loading: false,
     loggingIn: false,
+    loginRequired: false,
     error: "",
   },
   onLoad() {
@@ -109,6 +110,7 @@ Page({
       ...(retain ? {} : { user: null, avatarUrl: "", activityUser: false }),
       error: "",
       loading: loggedIn && !retain,
+      loginRequired: !loggedIn,
       requiresConsent: false,
       legalStatusLoading: false,
       legalStatusRetryable: false,
@@ -130,7 +132,15 @@ Page({
       if (user.role === "USER") legalStatus = this.loadLegalStatus(n, session);
     } catch (e) {
       if (this.isCurrentView(n, session)) {
-        this.setData({ ...emptyMembership, error: message(e), user: null, avatarUrl: "", activityUser: false });
+        // An unavailable profile is not evidence that the stored session ended.
+        this.setData({
+          ...emptyMembership,
+          error: message(e),
+          user: null,
+          avatarUrl: "",
+          activityUser: false,
+          loginRequired: !hasSession(),
+        });
       }
     } finally {
       if (epoch.valid(n)) this.setData({ loading: false });
@@ -250,6 +260,7 @@ Page({
     }
   },
   signIn() {
+    if (hasSession()) return;
     wx.navigateTo({ url: "/pages/login/index" });
   },
   confirmLegal() {

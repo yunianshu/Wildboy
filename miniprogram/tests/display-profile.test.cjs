@@ -36,7 +36,9 @@ test("the My page avatar opens profile editing or login without a duplicate menu
  const mine = { ...definition, data: { user } };
  mine.displayProfile();
  mine.data.user = null;
+ api.hasSession = () => false;
  mine.displayProfile();
+ api.hasSession = () => true;
  mine.data.user = { ...user, wechatVerified: false };
  mine.displayProfile();
  assert.deepEqual(calls, ["/pages/display-profile/index", "/pages/login/index", "/pages/profile/index"]);
