@@ -149,11 +149,18 @@ test("delivery-only variants show 快递/自提 without renaming choices or chan
   assert.deepEqual(page.data.variantRows, [
     { name: "直接快递", priceText: "¥28.00" }, { name: "活动自提", priceText: "¥20.00" },
   ]);
+  assert.equal(page.data.selectedVariant, "");
   page.buy();
-  choose("variant", "活动自提");
+  assert.equal(page.data.selectedVariant, "活动自提");
   assert.equal(page.data.totalText, "¥20.00");
+  assert.equal(options.length, 0);
+  choose("variant", "直接快递");
+  assert.equal(page.data.totalText, "¥28.00");
+  page.closePurchaseSheet();
+  page.buy();
+  assert.equal(page.data.selectedVariant, "直接快递");
   page.confirmPurchaseOptions();
-  assert.equal(new URL(options[0].url, "https://local.invalid").searchParams.get("variant"), "活动自提");
+  assert.equal(new URL(options[0].url, "https://local.invalid").searchParams.get("variant"), "直接快递");
   options[0].complete();
   variants = [{ name: "儿童款", priceCents: 500 }, { name: "成人款", priceCents: 700 }];
   await page.load();

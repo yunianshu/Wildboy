@@ -2,7 +2,7 @@ import { loadContent, ContentBlock } from "../../utils/content";
 import type { MarkdownNode } from "../../utils/articles";
 import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
 import { Product } from "../../utils/models";
-import { selectionError } from "../../utils/product-options";
+import { deliveryVariantMode, hasDeliveryVariants, selectionError } from "../../utils/product-options";
 import { cancelMixedPurchase, MAX_PURCHASE_LINES, mergePurchaseLines, purchaseLineKey, purchaseLineLabel,
   purchaseProblem, purchaseQuantity, purchaseUnit, stageMixedPurchase, type PurchaseLine } from "../../utils/product-purchase";
 import { message, safeId, RequestEpoch } from "../../utils/domain";
@@ -136,9 +136,7 @@ Page({
           draftStock: Math.max(0, Math.min(product.stock, 99) - purchaseQuantity(this.data.savedPurchaseLines)),
           selectedVariant: selected?.name ?? "",
           // Other products still use real style options, e.g. 成人款 / 儿童款.
-          variantGroupTitle: variants.length && variants.every(({ name }) =>
-            /^(?:快递|直接快递|快递配送|自提|活动自提|到店自提)$/.test(name.trim()))
-            ? "快递/自提" : "款式",
+          variantGroupTitle: hasDeliveryVariants(variants) ? "快递/自提" : "款式",
           variantRows: variants.map(row => ({name: row.name, priceText: priceText(row.priceCents)})),
           product: { ...product, variants, sizes, colors, imageUrl: mediaUrl(product.imageUrl) },
           colorPictureRows: colors.map((color, index) => ({ color, index,
@@ -236,17 +234,20 @@ Page({
   selectOption(event: WechatMiniprogram.TouchEvent) {
     const { kind, value } = event.currentTarget.dataset;
     if (kind === "variant") {
-      const variant = this.data.product?.variants?.find(row => row.name === value);
-      if (!variant || variant.name === this.data.selectedVariant) return;
-      this.setData({selectedVariant:variant.name, priceText:priceText(variant.priceCents),
-        totalText:priceText(variant.priceCents * this.data.quantity)});
-      this.syncPurchaseSelection();
-      void this.refreshQuote();
+      this.selectVariant(value);
       return;
     }
     if (kind === "size" && this.data.product?.sizes?.includes(value)) this.setData({ selectedSize: value });
     if (kind === "color" && this.data.product?.colors?.includes(value)) this.setData({ selectedColor: value });
     this.syncPurchaseSelection();
+  },
+  selectVariant(name: string) {
+    const variant = this.data.product?.variants?.find(row => row.name === name);
+    if (!variant || variant.name === this.data.selectedVariant) return;
+    this.setData({ selectedVariant: variant.name, priceText: priceText(variant.priceCents),
+      totalText: priceText(variant.priceCents * this.data.quantity) });
+    this.syncPurchaseSelection();
+    void this.refreshQuote();
   },
   hideColorImage(event: WechatMiniprogram.CustomEvent) {
     const { index, url } = event.currentTarget.dataset;
@@ -265,7 +266,13 @@ Page({
     const product = this.data.product;
     if (!product?.stock || this._checkoutOpening || this.data.loading || this.data.error) return;
     if (product.variants?.length || product.sizes?.length || product.colors?.length) {
-      if (!this.data.purchaseSheetOpen) { this.setData({ purchaseSheetOpen: true }); this.syncPurchaseSelection(); }
+      if (!this.data.purchaseSheetOpen) {
+        const pickup = !this.data.selectedVariant && !this.data.savedPurchaseLines.length && hasDeliveryVariants(product.variants)
+          ? product.variants?.find(row => deliveryVariantMode(row.name) === "PICKUP") : undefined;
+        this.setData({ purchaseSheetOpen: true });
+        if (pickup) this.selectVariant(pickup.name);
+        else this.syncPurchaseSelection();
+      }
       return;
     }
     this.goToCheckout();

@@ -219,7 +219,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.home-body .card-footer { flex-wrap: wrap; gap: var(--space-3, 12px); }
+.home-body .card-footer {
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--space-1, 4px);
+  row-gap: 4rpx;
+}
+.home-body .card-footer > text {
+  line-height: 1.4;
+  white-space: nowrap;
+}
 .scenery-swiper { height: 330rpx; border-radius: var(--card-radius, 12px); overflow: hidden; }
 .scenery-slide { position: relative; height: 100%; background: #20372C; }
 .scenery-image { width: 100%; height: 100%; }

@@ -880,6 +880,39 @@ test("local quantity math preserves free prices and rejects totals beyond the or
   step(); assert.equal(p.data.quantity,1); assert.match(p.data.error,/超出范围/); assert.deepEqual(requests,[]);
 });
 
+test("pickup defaults only with a valid offer and keeps a manual courier choice across quoted refreshes", async () => {
+  const p = checkout();
+  let pickup;
+  api.request = async () => ({ ...standardQuote, pickup });
+  await p.refreshQuote();
+  assert.equal(p.data.fulfillment, "COURIER");
+  pickup = { enabled: true, instructions: "集合时领取" };
+  await p.refreshQuote();
+  assert.equal(p.data.fulfillment, "PICKUP");
+  p.selectFulfillment({ currentTarget: { dataset: { mode: "COURIER" } } });
+  await p.refreshQuote();
+  assert.equal(p.data.fulfillment, "COURIER");
+  assert.equal(p.data.pickupAvailable, true);
+});
+
+test("courier variant starts as courier; a chosen pickup variant stays pickup when available", async () => {
+  const product = { id: "product-1", stock: 3, variants: [
+    { name: "直接快递", priceCents: 2800 }, { name: "活动自提", priceCents: 2000 },
+  ] };
+  for (const row of product.variants) {
+    const p = checkout();
+    p.setData({ product, variant: row.name });
+    api.request = async () => ({ ...standardQuote, variant: row.name,
+      totalCents: row.priceCents, originalTotalCents: row.priceCents,
+      pricing: { ...standardQuote.pricing, priceCents: row.priceCents, originalPriceCents: row.priceCents },
+      pickup: { enabled: true, instructions: "集合时领取" },
+    });
+    await p.refreshQuote();
+    assert.equal(p.data.fulfillment, row.name === "直接快递" ? "COURIER" : "PICKUP");
+    assert.equal(p.data.quote.totalCents, row.priceCents);
+  }
+});
+
 test("pickup checkout sends contact and pinned instructions without a saved delivery address", async () => {
   const p = checkout();
   const request = api.request;
@@ -888,7 +921,7 @@ test("pickup checkout sends contact and pinned instructions without a saved deli
     return request(path, method, data);
   };
   await p.refreshQuote();
-  p.selectFulfillment({currentTarget:{dataset:{mode:"PICKUP"}}});
+  assert.equal(p.data.fulfillment, "PICKUP");
   p.inputPickupName({detail:{value:"山友甲"}});
   p.inputPickupPhone({detail:{value:"13800000000"}});
   p.setData({ selectedAddressId:"", addressError:"地址加载失败" });

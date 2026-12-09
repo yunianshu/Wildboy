@@ -11,7 +11,8 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // The home layout hash was refreshed again to hide the page scrollbar on the explore page (a ::-webkit-scrollbar rule, no layout change).
 // The home script hash was refreshed to turn on the system share menu (转发 / 分享到朋友圈) and adapt the Moments single-page mode.
 // The home layout hash was refreshed to give the shortcut cards a placeholder background: their default images load from the server now, not from the package.
-// The home script hash also includes the new configured webpage shortcut; layout and Tab baselines are unchanged.
+// The home script hash also includes the configured webpage shortcut.
+// The home layout baseline permits the explicitly requested price/availability alignment only.
 const protectedFiles = {
   "pages/home/index.ts": "0d0364c46719ef50d3162ba9483465908c247ca962ba0b2a27f2eb9dd0c3ba8f",
   "pages/home/index.wxml": "432fcbf6709915ac525c4d9a13f6b77bf3079ba6fbea3ea4680ab63af615264a",
@@ -21,7 +22,7 @@ const protectedFiles = {
   "styles/motion.wxss": "6040376525990ea8d563df56dc22d0af1818f29b909ab367db8fb5209f3848bb"
 };
 const protectedLayouts = {
-  "pages/home/index.wxss": "951f60cd65c649b291bf24aa89958b434c9b4f5f4eea57606cb642523d651b88",
+  "pages/home/index.wxss": "d3a913dfec59dbb98f5e45caffe789fe9ff28fb358f713860b83e9cd04e1d018",
   "custom-tab-bar/index.wxss": "0ea3cabea3e9d427c3a031b6392b2459311db03b25998256860e1028101591eb",
   "app.wxss": "037600165cb1510c704d8b44b673b28f994f057704c9951f87a5b25d033eded8",
   "components/ui-state/index.wxss": "88a85d7ba144fc562dbc208aea491020a62588c04db6d3fa3b1b61e65c3846f2"
@@ -34,6 +35,14 @@ test("home popup and shared presentation retain their approved layout baseline",
     const layout = read(file).replace(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g, "COLOR");
     assert.equal(hash(layout), expected, file);
   }
+});
+test("home and activity-list price/availability center in their row and can wrap as whole labels", () => {
+  const home = read("pages/home/index.wxss");
+  const list = read("pages/activities/index.wxss");
+  assert.match(home, /[.]home-body [.]card-footer\s*\{[^}]*align-items:\s*center;[^}]*flex-wrap:\s*wrap;/);
+  assert.match(home, /[.]home-body [.]card-footer\s*>\s*text\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.match(list, /[.]activities-page [.]card-footer\s*\{[^}]*align-items:\s*center;[^}]*flex-wrap:\s*wrap;/);
+  assert.match(list, /[.]card-availability\s*\{[^}]*white-space:\s*nowrap;/);
 });
 test("native page chrome and controls use A instead of berry", () => {
   function check(dir) {

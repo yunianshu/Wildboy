@@ -23,7 +23,7 @@ import {
 } from "../../utils/shop";
 import { acceptedCheckoutVersions } from "../../utils/legal";
 
-import { checkoutProductKey, parseProductChoice, selectionError } from "../../utils/product-options";
+import { checkoutProductKey, deliveryVariantMode, hasDeliveryVariants, parseProductChoice, selectionError, type FulfillmentMode } from "../../utils/product-options";
 import { ShopQuote, validShopQuote } from "../../utils/membership";
 import { consumeMixedPurchase, mixedPurchaseKey, purchaseLineKey, purchaseLineLabel, purchaseProblem,
   purchaseQuantity, type PurchaseLine } from "../../utils/product-purchase";
@@ -36,7 +36,8 @@ import { enterPage } from "../../utils/page-motion";
 Page({
   _hadSession: true,
   _draftAccount: undefined as string | undefined,
-  _parkedDraft: null as { accountId: string; session: number; fulfillment: "COURIER" | "PICKUP"; pickupName: string; pickupPhone: string; selectedAddressId: string } | null,
+  _fulfillmentChoice: null as FulfillmentMode | null,
+  _parkedDraft: null as { accountId: string; session: number; fulfillment: FulfillmentMode; fulfillmentChoice: FulfillmentMode | null; pickupName: string; pickupPhone: string; selectedAddressId: string } | null,
   _loading: false,
   _missingBatch: false,
   data: {
@@ -60,7 +61,7 @@ Page({
     quoteError: "",
     selectionInvalid: false,
     quoteLoginRequired: false,
-    fulfillment: "COURIER" as "COURIER" | "PICKUP",
+    fulfillment: "COURIER" as FulfillmentMode,
     pickupAvailable: false,
     pickupInstructions: "",
     pickupName: "",
@@ -92,6 +93,7 @@ Page({
       ? Math.min(99, Math.max(1, parsed))
       : 1;
     this._hadSession = hasSession();
+    this._fulfillmentChoice = null;
     this._draftAccount = sessionAccountId();
     this.setData({ id, quantity, size: parseProductChoice(options.size, 3), variant: parseProductChoice(options.variant, 40), color: parseProductChoice(options.color, 32), session: sessionVersion() });
     if (!id) this.setData({ loading: false, error: "商品链接无效" });
@@ -116,7 +118,7 @@ Page({
     const account = sessionAccountId();
     const previous = this._draftAccount;
     const expired = wasSessionExpiredFor(previous, this.data.session);
-    const savedDraft = { fulfillment: this.data.fulfillment, pickupName: this.data.pickupName,
+    const savedDraft = { fulfillment: this.data.fulfillment, fulfillmentChoice: this._fulfillmentChoice, pickupName: this.data.pickupName,
       pickupPhone: this.data.pickupPhone, selectedAddressId: this.data.selectedAddressId };
     const parked = this._parkedDraft;
     const restored = authenticated && parked && account === parked.accountId &&
@@ -134,6 +136,7 @@ Page({
       addressEpoch.invalidate();
       quoteEpoch.invalidate();
       this._loading = false;
+      this._fulfillmentChoice = retained?.fulfillmentChoice ?? null;
       this.setData({
         session: sessionVersion(),
         quote: null, batchQuote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "",
@@ -350,7 +353,7 @@ Page({
         this.setData({ batchQuote:{ key:mixedPurchaseKey(id, batchLines), totalCents, originalTotalCents }, quoteSession:session,
           totalText:money(totalCents), originalTotalText:money(originalTotalCents), tierName:first.pricing.tierName || "",
           pickupAvailable, pickupInstructions:pickupAvailable ? first.pickup!.instructions : "",
-          ...(pickupAvailable ? {} : { fulfillment:"COURIER" }), quoteLoading:false });
+          fulfillment: this.fulfillmentForQuote(pickupAvailable), quoteLoading:false });
         return;
       }
       const quote = await this.readQuote(id, quantity, variant);
@@ -358,12 +361,21 @@ Page({
       if (!validShopQuote(quote, id, quantity, variant)) throw new Error("报价异常，请重新获取");
       const pickupAvailable = quote.pickup?.enabled === true && !!quote.pickup.instructions;
       this.setData({ pickupAvailable, pickupInstructions: pickupAvailable ? quote.pickup!.instructions : "",
-        ...(pickupAvailable ? {} : { fulfillment: "COURIER" }), quote, quoteSession: session, totalText: money(quote.totalCents), originalTotalText: money(quote.originalTotalCents), tierName: quote.pricing.tierName || "", quoteLoading: false });
+        fulfillment: this.fulfillmentForQuote(pickupAvailable), quote, quoteSession: session, totalText: money(quote.totalCents), originalTotalText: money(quote.originalTotalCents), tierName: quote.pricing.tierName || "", quoteLoading: false });
     } catch(error) {
       if (current()) this.setData({ quoteError: message(error), quoteLoading: false,
         selectionInvalid: error instanceof ApiError && (error.code === "INVALID_PRODUCT_SELECTION" ||
           (!!batchLines.length && (error.code === "INSUFFICIENT_STOCK" || error.status === 404))) });
     }
+  },
+  fulfillmentForQuote(pickupAvailable: boolean): FulfillmentMode {
+    if (!pickupAvailable) return "COURIER";
+    if (this._fulfillmentChoice) return this._fulfillmentChoice;
+    const { product, variant, batchLines } = this.data;
+    // A deliberate courier selection in the product sheet takes precedence over the default.
+    const names = batchLines.length ? batchLines.map(row => row.variant) : [variant];
+    return hasDeliveryVariants(product?.variants) && names.every(name => deliveryVariantMode(name) === "COURIER")
+      ? "COURIER" : "PICKUP";
   },
   readQuote(id: string, quantity: number, variant: string): Promise<ShopQuote> {
     return request<ShopQuote>("/shop/products/" + id + "/quote?quantity=" + quantity
@@ -440,6 +452,7 @@ Page({
     const mode = e.currentTarget.dataset.mode;
     if (this.data.busy || this.data.order || this.data.recoveringOrder || this.data.recoveryError ||
         (mode !== "COURIER" && (mode !== "PICKUP" || !this.data.pickupAvailable))) return;
+    this._fulfillmentChoice = mode;
     this.setData({ fulfillment: mode, error: "" });
   },
   inputPickupName(e: WechatMiniprogram.Input) {
