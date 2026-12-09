@@ -314,8 +314,12 @@ Page({
     this.syncPurchaseSelection();
     const { product, canChooseMore, savedPurchaseLines } = this.data;
     if (!product || !canChooseMore) return;
-    const saved = mergePurchaseLines([...savedPurchaseLines, this.currentPurchaseLine()]);
-    const variant = product.variants?.length === 1 ? product.variants[0] : undefined;
+    const previous = this.currentPurchaseLine();
+    const saved = mergePurchaseLines([...savedPurchaseLines, previous]);
+    // The purchase-sheet default is for the first line only. Subsequent lines
+    // keep the buyer's last delivery choice, without copying size/color or ordinary styles.
+    const variant = product.variants?.length === 1 ? product.variants[0]
+      : hasDeliveryVariants(product.variants) ? product.variants?.find(row => row.name === previous.variant) : undefined;
     const unit = variant?.priceCents ?? product.priceCents;
     this.setData({
       savedPurchaseLines: saved, quantity: 1, selectedVariant: variant?.name ?? "",

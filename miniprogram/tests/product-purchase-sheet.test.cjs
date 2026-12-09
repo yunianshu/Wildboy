@@ -197,6 +197,62 @@ test("saved default goes first without moving a buyer choice, and empty or stale
   await check(delivery, "已删除", "直接快递", "", "¥20.00");
   await check(style, null, "儿童款", "", "¥5.00");
 });
+test("再选一款 keeps the immediately preceding delivery choice and each saved line's price", async (t) => {
+  const { page, choose, options } = launch();
+  const api = require("../dist/utils/api.js");
+  const purchase = require("../dist/utils/product-purchase.js");
+  const variants = [{ name: "直接快递", priceCents: 2800 }, { name: "活动自提", priceCents: 2000 }];
+  t.mock.method(api, "request", async () => ({imageUrl:"", stock:5, priceCents:2000,
+    variants, defaultVariant:"活动自提", sizes:["M","L"], colors:["红","蓝"]}));
+  await page.load();
+  page.buy();
+  assert.equal(page.data.selectedVariant, "活动自提");
+  choose("variant", "直接快递");
+  choose("size", "M");
+  choose("color", "红");
+  page.chooseAnother();
+  assert.equal(page.data.selectedVariant, "直接快递");
+  assert.equal(page.data.selectedSize, "");
+  assert.equal(page.data.selectedColor, "");
+  assert.equal(page.data.totalText, "¥28.00");
+  assert.equal(page.data.purchaseRowsTotal, "¥28.00");
+  assert.deepEqual(page.data.savedPurchaseLines, [{ variant:"直接快递", size:"M", color:"红", quantity:1 }]);
+  choose("variant", "活动自提");
+  choose("size", "L");
+  choose("color", "蓝");
+  page.chooseAnother();
+  assert.equal(page.data.selectedVariant, "活动自提");
+  assert.equal(page.data.purchaseRowsTotal, "¥48.00");
+  page.confirmPurchaseOptions();
+  const params = new URL(options[0].url, "https://local.invalid").searchParams;
+  assert.deepEqual(purchase.consumeMixedPurchase(params.get("mix"), "hat-1"), [
+    { variant:"直接快递", size:"M", color:"红", quantity:1 },
+    { variant:"活动自提", size:"L", color:"蓝", quantity:1 },
+  ]);
+});
+
+test("再选一款 keeps delivery even when initial preselection is disabled but doesn't carry a genuine style", async (t) => {
+  const api = require("../dist/utils/api.js");
+  let variants = [{ name: "直接快递", priceCents: 2800 }, { name: "活动自提", priceCents: 2000 }];
+  t.mock.method(api, "request", async () => ({ imageUrl:"", stock:3, priceCents:2000, variants, defaultVariant:"" }));
+  const a = launch();
+  await a.page.load();
+  a.page.buy();
+  assert.equal(a.page.data.selectedVariant, "");
+  a.choose("variant", "活动自提");
+  a.page.chooseAnother();
+  assert.equal(a.page.data.selectedVariant, "活动自提");
+  assert.deepEqual(a.page.data.savedPurchaseLines.map(x=>x.variant), ["活动自提"]);
+  assert.equal(a.options.length, 0);
+  variants = [{ name: "儿童款", priceCents: 500 }, { name: "成人款", priceCents: 1000 }];
+  const b = launch();
+  await b.page.load();
+  b.page.buy();
+  b.choose("variant", "成人款");
+  b.page.chooseAnother();
+  assert.equal(b.page.data.selectedVariant, "");
+  assert.deepEqual(b.page.data.savedPurchaseLines.map(x=>x.variant), ["成人款"]);
+});
 test("unconfigured variants go directly to checkout; sold-out button cannot navigate", () => {
   const { page, options } = launch();
   page.buy();
