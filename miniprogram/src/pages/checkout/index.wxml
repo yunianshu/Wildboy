@@ -26,8 +26,8 @@
       <view wx:if="{{pickupAvailable}}" class="checkout-section">
         <view class="checkout-heading">取货方式</view>
         <view class="pickup-switch">
-          <button class="pickup-choice {{fulfillment === 'COURIER' ? 'chosen' : ''}}" data-mode="COURIER" bindtap="selectFulfillment" hover-class="pickup-choice-pressed" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'COURIER'}}">快递配送</button>
           <button class="pickup-choice {{fulfillment === 'PICKUP' ? 'chosen' : ''}}" data-mode="PICKUP" bindtap="selectFulfillment" hover-class="pickup-choice-pressed" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'PICKUP'}}">活动自提</button>
+          <button class="pickup-choice {{fulfillment === 'COURIER' ? 'chosen' : ''}}" data-mode="COURIER" bindtap="selectFulfillment" hover-class="pickup-choice-pressed" disabled="{{busy || recoveringOrder || !!recoveryError}}" aria-pressed="{{fulfillment === 'COURIER'}}">快递配送</button>
         </view>
       </view>
       <view wx:if="{{fulfillment === 'PICKUP'}}" class="checkout-section">

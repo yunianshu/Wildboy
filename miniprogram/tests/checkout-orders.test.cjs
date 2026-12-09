@@ -913,6 +913,64 @@ test("courier variant starts as courier; a chosen pickup variant stays pickup wh
   }
 });
 
+test("pickup reads the authenticated account profile without overwriting edits or changing the saved address", async () => {
+  const p = checkout(), request = api.request;
+  api.getCurrentUser = async () => ({ id: "user-1", role: "USER", realName: " 测试用户 ", phone: " 13800000000 " });
+  api.request = async (path, ...args) => path.includes("/quote?")
+    ? { ...standardQuote, pickup: { enabled: true, instructions: "集合时领取" } } : request(path, ...args);
+  await p.resumeCheckout();
+  assert.equal(p.data.fulfillment, "PICKUP");
+  assert.equal(p.data.pickupName, "测试用户");
+  assert.equal(p.data.pickupPhone, "13800000000");
+  assert.equal(p.data.selectedAddressId, savedAddress.id);
+  assert.equal(p.data.recipientName, savedAddress.recipientName);
+  p.inputPickupName({detail:{value:"手填姓名"}});
+  p.inputPickupPhone({detail:{value:""}});
+  await p.resumeCheckout();
+  assert.equal(p.data.pickupName, "手填姓名");
+  assert.equal(p.data.pickupPhone, "");
+  assert.ok(!requests.some(r => r.method === "POST"));
+});
+
+test("missing or invalid profile fields stay empty and late results cannot populate another session", async () => {
+  const p = checkout();
+  api.getCurrentUser = async () => ({ id: "user-1", role: "USER", nickname: "不能当作姓名", realName: "甲", phone: "138****0000" });
+  await p.resumeCheckout();
+  assert.equal(p.data.pickupName, "");
+  assert.equal(p.data.pickupPhone, "");
+  api.getCurrentUser = async () => ({ id: "user-1", role: "USER", realName: "测试用户" });
+  await p.resumeCheckout();
+  assert.equal(p.data.pickupName, "测试用户");
+  assert.equal(p.data.pickupPhone, "");
+  const q = checkout();
+  let finish;
+  api.getCurrentUser = () => new Promise(resolve => { finish = resolve; });
+  const stale = q.resumeCheckout();
+  session++;
+  finish({ id: "user-1", role: "USER", realName: "旧会话用户", phone: "13800000000" });
+  await stale;
+  assert.equal(q.data.pickupName, "");
+  assert.equal(q.data.pickupPhone, "");
+});
+
+test("switching account discards the old pickup contact and reloads the current user's profile", async (t) => {
+  const p = checkout(), request = api.request;
+  let id = "user-1";
+  t.mock.method(api,"sessionAccountId",() => id);
+  t.mock.method(api,"wasSessionExpiredFor",() => false);
+  api.getCurrentUser = async () => id === "user-1" ? { id, role:"USER", realName:"旧用户", phone:"13800000000" }
+    : { id, role:"USER", realName:"新用户", phone:"13900000000" };
+  api.request = async (path,...args) => path === "/shop/products/product-1" ? {id:"product-1",stock:3}
+    : request(path,...args);
+  await p.resumeCheckout();
+  p.inputPickupName({detail:{value:"旧用户手填"}});
+  p.inputPickupPhone({detail:{value:""}});
+  id = "user-2"; session++;
+  await p.onShow();
+  assert.equal(p.data.pickupName, "新用户");
+  assert.equal(p.data.pickupPhone, "13900000000");
+});
+
 test("pickup checkout sends contact and pinned instructions without a saved delivery address", async () => {
   const p = checkout();
   const request = api.request;
@@ -1037,14 +1095,15 @@ test("WeChat native checkout renders different inputs for pickup and courier", {
   assert.ok(courier.some(x=>x.attr?.bindtap === "chooseAddress"));
   assert.equal(courier.some(x=>x.tag === "wx-input"),false);
   assert.equal(Boolean(courier.find(x=>x.attr?.bindtap === "checkoutPrimaryAction").attr.disabled),true);
-  const pickup = render({fulfillment:"PICKUP",addressError:"地址不可用"});
+  const pickup = render({fulfillment:"PICKUP",addressError:"地址不可用",pickupName:"测试用户",pickupPhone:"13800000000"});
   assert.equal(pickup.some(x=>x.attr?.bindtap === "chooseAddress"),false);
   assert.equal(pickup.filter(x=>x.tag === "wx-input").length,2);
   const modes = pickup.filter(x=>x.attr?.bindtap === "selectFulfillment");
-  assert.deepEqual(modes.map(x=>x.attr["data-mode"]), ["COURIER","PICKUP"]);
-  assert.deepEqual(modes.map(x=>(x.children || []).join("").trim()), ["快递配送","活动自提"]);
-  assert.equal(Boolean(modes[0].attr.ariaPressed),false);
-  assert.equal(Boolean(modes[1].attr.ariaPressed),true);
+  assert.deepEqual(modes.map(x=>x.attr["data-mode"]), ["PICKUP","COURIER"]);
+  assert.deepEqual(modes.map(x=>(x.children || []).join("").trim()), ["活动自提","快递配送"]);
+  assert.equal(Boolean(modes[0].attr.ariaPressed),true);
+  assert.equal(Boolean(modes[1].attr.ariaPressed),false);
+  assert.deepEqual(pickup.filter(x=>x.tag === "wx-input").map(x=>x.attr.value), ["测试用户","13800000000"]);
   assert.deepEqual(pickup.filter(x=>x.tag === "wx-input").map(x=>x.attr.ariaLabel),["取货人姓名","联系手机号"]);
   assert.equal(render({fulfillment:"COURIER",pickupAvailable:false}).some(x=>x.attr?.bindtap === "selectFulfillment"),false);
   const stale = render({fulfillment:"COURIER",quote:null,quoteError:"款式已变更",selectionInvalid:true});

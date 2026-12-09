@@ -10,7 +10,7 @@ import {
   sessionAccountId,
   wasSessionExpiredFor,
 } from "../../utils/api";
-import { Product, Order, ShippingAddress } from "../../utils/models";
+import { Product, Order, ShippingAddress, type User } from "../../utils/models";
 import { message, safeId, RequestEpoch, dateLabel } from "../../utils/domain";
 import {
   money,
@@ -37,7 +37,10 @@ Page({
   _hadSession: true,
   _draftAccount: undefined as string | undefined,
   _fulfillmentChoice: null as FulfillmentMode | null,
-  _parkedDraft: null as { accountId: string; session: number; fulfillment: FulfillmentMode; fulfillmentChoice: FulfillmentMode | null; pickupName: string; pickupPhone: string; selectedAddressId: string } | null,
+  _pickupNameEdited: false,
+  _pickupPhoneEdited: false,
+  _parkedDraft: null as { accountId: string; session: number; fulfillment: FulfillmentMode; fulfillmentChoice: FulfillmentMode | null;
+    pickupName: string; pickupPhone: string; pickupNameEdited: boolean; pickupPhoneEdited: boolean; selectedAddressId: string } | null,
   _loading: false,
   _missingBatch: false,
   data: {
@@ -94,6 +97,8 @@ Page({
       : 1;
     this._hadSession = hasSession();
     this._fulfillmentChoice = null;
+    this._pickupNameEdited = false;
+    this._pickupPhoneEdited = false;
     this._draftAccount = sessionAccountId();
     this.setData({ id, quantity, size: parseProductChoice(options.size, 3), variant: parseProductChoice(options.variant, 40), color: parseProductChoice(options.color, 32), session: sessionVersion() });
     if (!id) this.setData({ loading: false, error: "商品链接无效" });
@@ -119,7 +124,8 @@ Page({
     const previous = this._draftAccount;
     const expired = wasSessionExpiredFor(previous, this.data.session);
     const savedDraft = { fulfillment: this.data.fulfillment, fulfillmentChoice: this._fulfillmentChoice, pickupName: this.data.pickupName,
-      pickupPhone: this.data.pickupPhone, selectedAddressId: this.data.selectedAddressId };
+      pickupPhone: this.data.pickupPhone, pickupNameEdited: this._pickupNameEdited, pickupPhoneEdited: this._pickupPhoneEdited,
+      selectedAddressId: this.data.selectedAddressId };
     const parked = this._parkedDraft;
     const restored = authenticated && parked && account === parked.accountId &&
       wasSessionExpiredFor(parked.accountId, parked.session) ? parked : null;
@@ -137,6 +143,8 @@ Page({
       quoteEpoch.invalidate();
       this._loading = false;
       this._fulfillmentChoice = retained?.fulfillmentChoice ?? null;
+      this._pickupNameEdited = retained?.pickupNameEdited ?? false;
+      this._pickupPhoneEdited = retained?.pickupPhoneEdited ?? false;
       this.setData({
         session: sessionVersion(),
         quote: null, batchQuote: null, quoteSession: -1, totalText: "", originalTotalText: "", tierName: "",
@@ -236,12 +244,18 @@ Page({
     if (!current()) return false;
     this._draftAccount = user.id;
     const key = pendingCheckoutRequestId(user.id, intentProduct, quantity);
-    if (!key) return false;
+    if (!key) {
+      this.prefillPickupContact(user);
+      return false;
+    }
     let order: Order;
     try {
       order = await request<Order>(`/orders/by-request/${key}`);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return false;
+      if (error instanceof ApiError && error.status === 404) {
+        if (current()) this.prefillPickupContact(user);
+        return false;
+      }
       throw error;
     }
     if (!current()) return false;
@@ -455,11 +469,26 @@ Page({
     this._fulfillmentChoice = mode;
     this.setData({ fulfillment: mode, error: "" });
   },
+  prefillPickupContact(user: Pick<User, "realName" | "phone">) {
+    if (this.data.order || this.data.busy) return;
+    const name = typeof user.realName === "string" ? user.realName.trim() : "";
+    const phone = typeof user.phone === "string" ? user.phone.trim() : "";
+    const patch: { pickupName?: string; pickupPhone?: string } = {};
+    if (!this._pickupNameEdited && !this.data.pickupName && name.length >= 2 && name.length <= 40 && !/[\x00-\x1F\x7F]/.test(name))
+      patch.pickupName = name;
+    if (!this._pickupPhoneEdited && !this.data.pickupPhone && /^1[3-9]\d{9}$/.test(phone))
+      patch.pickupPhone = phone;
+    if (Object.keys(patch).length) this.setData(patch);
+  },
   inputPickupName(e: WechatMiniprogram.Input) {
-    if (!this.data.busy) this.setData({ pickupName: e.detail.value });
+    if (this.data.busy) return;
+    this._pickupNameEdited = true;
+    this.setData({ pickupName: e.detail.value });
   },
   inputPickupPhone(e: WechatMiniprogram.Input) {
-    if (!this.data.busy) this.setData({ pickupPhone: e.detail.value });
+    if (this.data.busy) return;
+    this._pickupPhoneEdited = true;
+    this.setData({ pickupPhone: e.detail.value });
   },
   retryAddress() {
     void this.refreshAddress();
