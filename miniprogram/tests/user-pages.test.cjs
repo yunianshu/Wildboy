@@ -1,3 +1,4 @@
+const { answer, failDialog } = require("./dialog-helpers.cjs");
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const api = require("../dist/utils/api.js");
@@ -360,19 +361,14 @@ test("register resumes interrupted loading when returning to the page", async ()
   assert.equal(p.data.activity.id, activity.id);
 });
 
-test("failed native cancel confirmation unlocks the detail without cancelling registration", async () => {
+test("failed app cancel confirmation unlocks the detail without cancelling registration", async () => {
   const p = page("detail");
   p.setData({id: activity.id, activity: {...activity, canCancel: true}, loading: false});
-  const originalModal = wx.showModal;
-  wx.showModal = async () => { throw new Error("native modal failed"); };
-  try {
-    await p.cancel();
-    assert.equal(p.data.cancelling, false);
-    assert.equal(calls.filter(c => c.method === "DELETE").length, 0);
-    assert.match(p.data.registrationError, /native modal failed/);
-  } finally {
-    wx.showModal = originalModal;
-  }
+  failDialog(p, "dialog render failed");
+  await p.cancel();
+  assert.equal(p.data.cancelling, false);
+  assert.equal(calls.filter(c => c.method === "DELETE").length, 0);
+  assert.match(p.data.registrationError, /dialog render failed/);
 });
 
 test("register discards personal draft and consent after switching accounts", () => {
@@ -700,10 +696,9 @@ test("legacy avatar prompt is skippable once; valid upload action opens personal
   const p = page("mine");
   let withAvatar = false;
   let id = "legacy-test-1";
-  let modal;
   let prompts = 0;
-  const previous = wx.showModal;
-  wx.showModal = o => { modal = o; prompts++; };
+  const setData = p.setData;
+  p.setData = function(patch) { if (patch.appDialog) prompts++; return setData.call(this, patch); };
   api.getCurrentUser = async () => ({
     id, role: "USER", accountSource: "WECHAT", wechatVerified: true,
     legacyAvatarOptional: true, avatarUrl: withAvatar ? "/assets/uploads/exists.png" : null,
@@ -712,7 +707,8 @@ test("legacy avatar prompt is skippable once; valid upload action opens personal
   try {
     await p.load(); await new Promise(setImmediate);
     assert.equal(prompts, 1);
-    modal.success({ confirm: false });
+    answer(p, false);
+    await new Promise(setImmediate);
     await p.load(); await new Promise(setImmediate);
     assert.equal(prompts, 1); assert.deepEqual(navigations, []);
     id = "legacy-test-2"; withAvatar = true;
@@ -720,9 +716,10 @@ test("legacy avatar prompt is skippable once; valid upload action opens personal
     assert.equal(prompts, 1);
     withAvatar = false;
     await p.load(); await new Promise(setImmediate);
-    modal.success({ confirm: true });
+    answer(p, true);
+    await new Promise(setImmediate);
     assert.equal(prompts, 2); assert.deepEqual(navigations, ["/pages/display-profile/index"]);
-  } finally { wx.showModal = previous; }
+  } finally { p.setData = setData; }
 });
 test("expired registration draft is hidden, then restored only for the same login", () => {
   const oldAccount = api.sessionAccountId, oldExpiry = api.wasSessionExpiredFor;

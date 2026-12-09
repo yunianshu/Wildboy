@@ -1,3 +1,4 @@
+import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs, isPageDialogOpen } from "../../utils/app-dialog";
 import { displayAvatar } from "../../utils/display-profile";
 import {
   ApiError,
@@ -32,6 +33,7 @@ const emptyMembership = {
 };
 
 Page({
+  ...appDialogActions,
   ...tabSwipeHandlers,
   data: {
     pageMotionClass: "",
@@ -67,10 +69,12 @@ Page({
   _viewRequest: 0,
   onShow() {
     enterPage(this);
+    resumeAppDialogs(this);
     syncTabBar(this);
     void this.load();
   },
   onHide() {
+    suspendAppDialogs(this);
     resetTabSwipe(this);
     epoch.invalidate();
     this.setData({
@@ -138,7 +142,7 @@ Page({
   },
   async offerLegacyAvatarReminder(user: User, n: number, session: number) {
     if (user.legacyAvatarOptional !== true || !user.wechatVerified || displayAvatar(user) ||
-        typeof wx.showModal !== "function") return;
+        isPageDialogOpen(this) || this.data.membershipOpen) return;
     const id = user.id;
     const active = () => epoch.valid(n) && isSessionCurrent(session) && this.data.user?.id === id;
     try {
@@ -154,15 +158,15 @@ Page({
           return;
         }
       }
-      if (!active()) return;
-      pendingAvatarReminders.delete(id);
-      wx.showModal({
+      if (!active() || this.data.membershipOpen || isPageDialogOpen(this)) return;
+      const result = await showAppDialog(this, {
         title: "添加头像",
         content: "上传头像后，同行伙伴更容易认出你。现在不设置也可以继续使用。",
         confirmText: "去上传",
         cancelText: "暂不",
-        success: result => { if (result.confirm && active()) this.displayProfile(); },
       });
+      if (result.shown) pendingAvatarReminders.delete(id);
+      if (result.confirm && active()) this.displayProfile();
     } catch { /* Optional prompt must not block the current page. */ }
   },
   async loadMembership(n: number, session: number) {
@@ -281,10 +285,11 @@ Page({
   async signOut() {
     const session = sessionVersion();
     try {
-      const answer = await wx.showModal({
+      const answer = await showAppDialog(this, {
         title: "退出当前账号？",
         content:
-          "退出后仍保留报名记录，可随时重新登录。",
+          "退出后报名和订单记录会保留，下次登录后仍可查看。",
+        confirmText: "退出账号", cancelText: "暂不退出", danger: true,
       });
       if (!answer.confirm || !isSessionCurrent(session)) return;
       epoch.invalidate();

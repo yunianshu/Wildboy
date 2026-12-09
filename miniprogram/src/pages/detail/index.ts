@@ -1,3 +1,4 @@
+import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import { loadContent, ContentBlock } from "../../utils/content";
 import {
   request,
@@ -135,6 +136,7 @@ function extractNavItems(points?: NavigationPoint[]): NavDisplayItem[] {
 }
 
 Page({
+  ...appDialogActions,
   _contentGeneration: 0,
   _navMeasurement: 0,
   _attendeeGeneration: 0,
@@ -187,6 +189,7 @@ Page({
       this._hasEntered = true;
       enterPage(this);
     }
+    resumeAppDialogs(this);
     if (this.data.id) {
       if (typeof wx !== "undefined" && typeof wx.showShareMenu === "function") {
         wx.showShareMenu({ menus: ["shareAppMessage"], fail: () => {} });
@@ -197,6 +200,7 @@ Page({
     }
   },
   onHide() {
+    suspendAppDialogs(this);
     if (this.data.attendeeSheetOpen) this.closeAttendeeSheet();
     epoch.invalidate();
     this._attendeeGeneration++;
@@ -207,6 +211,7 @@ Page({
     });
   },
   onUnload() {
+    suspendAppDialogs(this, false);
     this._contentGeneration++;
     this._navMeasurement++;
     this._attendeeGeneration++;
@@ -495,12 +500,13 @@ Page({
     this.setData({ cancelling: true });
     let answer;
     try {
-      answer = await wx.showModal({
+      answer = await showAppDialog(this, {
         title: "取消这次报名？",
         content:
           "取消后整单所有参与人的名额都会释放；重新报名取决于剩余名额与截止时间。",
         confirmText: "确认取消",
-        confirmColor: "#8A4B31",
+        cancelText: "保留报名",
+        danger: true,
       });
     } catch (error) {
       if (epoch.valid(n) && isSessionCurrent(session))
@@ -519,11 +525,11 @@ Page({
       await Promise.all([this.load(), this.loadAttendees()]);
     } catch (e) {
       if (!epoch.valid(n) || !isSessionCurrent(session)) return;
-      wx.showModal({
+      void showAppDialog(this, {
         title: "暂未取消",
         content: message(e),
         showCancel: false,
-      });
+      }).catch(() => { wx.showToast({ title: "暂未取消，请重试", icon: "none" }); });
     } finally {
       this.setData({ cancelling: false });
     }

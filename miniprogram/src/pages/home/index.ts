@@ -1,3 +1,4 @@
+import { appDialogActions, resumeAppDialogs, suspendAppDialogs, isPageDialogOpen } from "../../utils/app-dialog";
 import { config } from "../../config";
 import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
 import { Home, Activity, PageResult } from "../../utils/models";
@@ -68,6 +69,7 @@ function homeShareTitle(hero: HomeHeroView): string {
 }
 
 Page({
+  ...appDialogActions,
   _heroHeights: undefined as Map<string, number> | undefined,
   ...tabSwipeHandlers,
   _singlePage: false,
@@ -127,6 +129,7 @@ Page({
   },
   onShow() {
     enterPage(this);
+    resumeAppDialogs(this);
     syncTabBar(this);
     if (this._shown) {
       void this.load();
@@ -142,7 +145,7 @@ Page({
     try {
       const cfg = await request<NoticeOffer>(noticeOfferPath);
       if (!noticeOfferEpoch.valid(n) || !isSessionCurrent(session) || this.data.popup ||
-          this.data.activeVideo || !cfg?.ready || cfg.subscribed || !cfg.templateId ||
+          this.data.activeVideo || isPageDialogOpen(this) || !cfg?.ready || cfg.subscribed || !cfg.templateId ||
           shownNoticeOffers.has(cfg.templateId) || wx.getStorageSync(noticeOfferKey + cfg.templateId)) return;
       this._noticeOfferSession = session;
       this.setData({ noticeOffer: cfg });
@@ -181,6 +184,7 @@ Page({
   _popupSizeRequest: 0,
   _popupDisposed: false,
   onHide() {
+    suspendAppDialogs(this);
     noticeOfferEpoch.invalidate();
     if (this.data.noticeOffer) this.setData({ noticeOffer: null });
     this._popupSizeRequest++;
@@ -196,6 +200,7 @@ Page({
     });
   },
   onUnload() {
+    suspendAppDialogs(this, false);
     noticeOfferEpoch.invalidate();
     this._popupDisposed = true;
     this._popupSizeRequest++;
@@ -497,7 +502,7 @@ Page({
     if (this.data.shortcutBusy || this.data.popup) return;
     if (action.type === "NONE") return;
     if (action.type === "WECHAT_ARTICLE") {
-      openWechatOfficialArticle(action.wechatArticleUrl);
+      openWechatOfficialArticle(this, action.wechatArticleUrl);
       return;
     }
     if (action.type === "POPUP") {
@@ -599,7 +604,7 @@ Page({
           url: aboutArticlePath(entry.wechatArticleUrl, entry.articleId),
           complete: () => this.setData({ shortcutBusy: false }),
         });
-      } else openWechatOfficialArticle(entry.wechatArticleUrl || "");
+      } else openWechatOfficialArticle(this, entry.wechatArticleUrl || "");
       return;
     }
     if (entry.type === "POPUP") {

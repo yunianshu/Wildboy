@@ -1,3 +1,5 @@
+import { isPageDialogOpen } from "./app-dialog";
+
 export const TAB_ITEMS = [
   { pagePath: "pages/home/index", text: "探索", icon: "/assets/icons/mountain.svg", motion: "explore" },
   { pagePath: "pages/activities/index", text: "活动", icon: "/assets/icons/activity.svg", motion: "activities" },
@@ -74,6 +76,8 @@ export function switchAdjacentTab(page: TabPage, step: -1 | 1): void {
 
 /** Route immediately and leave selection to the visible native page. */
 export function switchTab(path: unknown): void {
+  const active = visiblePage();
+  if (active && isPageDialogOpen(active)) return;
   const target = tabRoute(path);
   const from = syncTabBar();
   if (!target || !from || target === from || pending) return;

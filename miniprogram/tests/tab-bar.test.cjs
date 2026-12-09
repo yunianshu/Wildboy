@@ -16,6 +16,7 @@ function source(relative) {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
   }).outputText;
   const requireSource = request => {
+    if (request.endsWith('/app-dialog')) return source('utils/app-dialog.ts');
     if (request.endsWith('/tab-bar')) return source('utils/tab-bar.ts');
     if (request.endsWith('/tab-swipe')) return source('utils/tab-swipe.ts');
     if (request.endsWith('/filter-scroll')) return source('utils/filter-scroll.ts');

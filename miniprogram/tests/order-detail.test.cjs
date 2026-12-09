@@ -46,6 +46,7 @@ function loadPageModule() {
       return { money: c => '¥' + (c / 100).toFixed(2), orderStatusLabel: s => s };
     if (request.endsWith('/activity-orders'))
       return { activityOrderStatus: () => '已支付 · 报名已确认' };
+    if (request.endsWith('/app-dialog')) return require('../dist/utils/app-dialog.js');
     if (request.endsWith('/page-motion')) return { enterPage: () => {} };
     throw new Error('unexpected require ' + request);
   };
@@ -244,6 +245,7 @@ test('未登录时展示登录引导且不发起订单请求', async () => {
       };
     if (request.endsWith('/shop')) return { money: c => '¥' + (c / 100).toFixed(2), orderStatusLabel: s => s };
     if (request.endsWith('/activity-orders')) return { activityOrderStatus: () => '' };
+    if (request.endsWith('/app-dialog')) return require('../dist/utils/app-dialog.js');
     if (request.endsWith('/page-motion')) return { enterPage: () => {} };
     return {};
   };

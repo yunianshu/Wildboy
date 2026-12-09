@@ -1,3 +1,4 @@
+import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import {
   request,
   hasSession,
@@ -17,6 +18,7 @@ const empty = () => ({
 import { enterPage } from "../../utils/page-motion";
 
 Page({
+  ...appDialogActions,
   visible: false,
   mutation: 0,
   data: {
@@ -45,6 +47,7 @@ Page({
   },
   onShow() {
     enterPage(this);
+    resumeAppDialogs(this);
     this.visible = true;
     if (this.data.session !== sessionVersion()) {
       this.mutation++;
@@ -62,6 +65,7 @@ Page({
     void this.load();
   },
   onHide() {
+    suspendAppDialogs(this);
     this.visible = false;
     epoch.invalidate();
     if (isSessionCurrent(this.data.session)) {
@@ -78,6 +82,7 @@ Page({
     });
   },
   onUnload() {
+    suspendAppDialogs(this, false);
     this.visible = false;
     this.mutation++;
     epoch.invalidate();
@@ -259,9 +264,10 @@ Page({
     const session = sessionVersion();
     let answer;
     try {
-      answer = await wx.showModal({
+      answer = await showAppDialog(this, {
         title: "删除这个地址？",
         content: "已下单的收货信息不受影响。",
+        confirmText: "删除地址", cancelText: "保留地址", danger: true,
       });
     } catch (error) {
       if (this.visible && isSessionCurrent(session))

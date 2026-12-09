@@ -1,3 +1,4 @@
+const { answer, failDialog } = require("./dialog-helpers.cjs");
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -319,11 +320,11 @@ test("cancel confirmation after page hide cannot send mutation", async () => {
   const p = page("orders");
   p.data.loading = false;
   p.data.items = [p.view(baseOrder)];
-  let release;
-  wx.showModal = () => new Promise((resolve) => (release = resolve));
   const pending = p.cancel(event("order-1"));
+  const ticket = p.data.appDialog.ticket;
   p.onHide();
-  release({ confirm: true });
+  assert.equal(p.data.appDialog, null);
+  answer(p, true, ticket);
   await pending;
   assert.equal(requests.length, 0);
 });
@@ -333,7 +334,9 @@ test("successful cancel removes row from pending status list", async () => {
   p.data.selected = "PENDING_PAYMENT";
   p.data.items = [p.view(baseOrder)];
   api.request = async () => ({ ...baseOrder, status: "CANCELLED" });
-  await p.cancel(event("order-1"));
+  const pending = p.cancel(event("order-1"));
+  answer(p, true);
+  await pending;
   assert.deepEqual(p.data.items, []);
 });
 test("pay helper does not launch native payment when page became stale", async () => {
@@ -350,9 +353,7 @@ test("cancel modal failure unlocks row without sending cancellation", async () =
   const p = page("orders");
   p.data.loading = false;
   p.data.items = [p.view(baseOrder)];
-  wx.showModal = async () => {
-    throw new Error("弹窗未打开");
-  };
+  failDialog(p, "弹窗未打开");
   await p.cancel(event("order-1"));
   assert.equal(p.data.busyId, "");
   assert.equal(requests.length, 0);
@@ -676,9 +677,9 @@ test('malformed quote total never becomes payable', async () => {
 });
 test('free merchandise orders expose cancellation without implying payment or refund',async()=>{
  const p=page('orders');p.data.loading=false;p.data.items=[{...baseOrder,status:'CONFIRMED_FREE',totalCents:0}];
- let prompt;wx.showModal=async o=>{prompt=o;return {confirm:true};};
  api.request=async(path,method)=>{requests.push({path,method});return {...baseOrder,status:'CANCELLED',totalCents:0};};
- await p.cancel(event(baseOrder.id));assert.match(prompt.content,/免支付.*不涉及支付退款/);assert.equal(requests[0].path,'/orders/order-1/cancel');assert.equal(p.data.items[0].status,'CANCELLED');
+ const pending=p.cancel(event(baseOrder.id));assert.match(p.data.appDialog.content,/免支付.*不涉及支付退款/);
+ answer(p,true);await pending;assert.equal(requests[0].path,'/orders/order-1/cancel');assert.equal(p.data.items[0].status,'CANCELLED');
  p.data.items=[{...baseOrder,status:'PAID'}];await p.cancel(event(baseOrder.id));assert.equal(requests.length,1);
  const markup=fs.readFileSync('src/pages/orders/index.wxml','utf8');assert.match(markup,/PENDING_PAYMENT' \|\| item.status === 'CONFIRMED_FREE'[\s\S]*?(?:bind|catch)tap="cancel"/);
 });

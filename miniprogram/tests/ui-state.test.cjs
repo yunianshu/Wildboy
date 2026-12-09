@@ -66,7 +66,7 @@ test("user icon controls share assets and retain their accessible actions", () =
   assert.match(product, /icons-slate\/plus\.svg/);
   assert.match(read("pages/register/index.wxml"), /bindtap="addParticipant"/);
   assert.match(read("pages/participant-editor/index.wxml"), /class="person-form" aria-label="人员信息"/);
-  for (const route of ["orders", "activity-orders"])
-    assert.match(read(`pages/${route}/index.wxml`), /<ui-dialog /);
-  assert.match(read("components/ui-dialog/index.wxml"), /class="ui-dialog-panel motion-dialog-enter"/);
+  assert.match(read("pages/orders/index.wxml"), /<ui-dialog /);
+  assert.match(read("pages/activity-orders/index.wxml"), /<app-confirm wx:if="{{confirmId}}"/);
+  assert.match(read("components/ui-dialog/index.wxml"), /class="ui-dialog-panel motion-dialog-enter/);
 });

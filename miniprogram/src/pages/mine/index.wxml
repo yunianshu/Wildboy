@@ -71,3 +71,4 @@
   <text wx:else class="identity-pending">正在读取身份…</text>
   <view wx:if="{{membership}}" slot="footer" class="dialog-actions"><button class="secondary" bindtap="copyMemberId">复制用户编号</button></view>
 </ui-dialog>
+<app-confirm wx:if="{{appDialog}}" ticket="{{appDialog.ticket}}" title="{{appDialog.title}}" content="{{appDialog.content}}" confirm-text="{{appDialog.confirmText}}" cancel-text="{{appDialog.cancelText}}" danger="{{appDialog.danger}}" single="{{!appDialog.showCancel}}" bindaccept="acceptAppDialog" binddismiss="dismissAppDialog" />

@@ -13,9 +13,10 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // The home layout hash was refreshed to give the shortcut cards a placeholder background: their default images load from the server now, not from the package.
 // The home script hash also includes the configured webpage shortcut.
 // The home layout baseline permits the explicitly requested price/availability alignment only.
+// Home script and markup now host only the copy-article fallback dialog; existing home CSS remains protected.
 const protectedFiles = {
-  "pages/home/index.ts": "0d0364c46719ef50d3162ba9483465908c247ca962ba0b2a27f2eb9dd0c3ba8f",
-  "pages/home/index.wxml": "432fcbf6709915ac525c4d9a13f6b77bf3079ba6fbea3ea4680ab63af615264a",
+  "pages/home/index.ts": "8f567f0bd9ef9dcb4c7f000608a826f8b266404d7755bc25be4012a7f6cf52f1",
+  "pages/home/index.wxml": "ae79b3a538fce03b5a2cef756e0a4cbe7ef60e24bca5d4bffe5940c9734b471f",
   "pages/home/index.json": "5983938690a29e5e0c2c102a4d679490c6642acaa5b7db74d517b7785c686f12",
   "custom-tab-bar/index.ts": "49c31bba30887b7738d581e0855b4a0385b363c8d2a120845381ce777414f544",
   "custom-tab-bar/index.wxml": "293e5ce2fe4b104aa34447520d06b2f57449b6de0ee951ac99fe5a9f4c088719",

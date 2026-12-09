@@ -1,0 +1,39 @@
+/* Scoped to short product prompts. Form dialogs keep their existing density. */
+.app-confirm-copy {
+  color: var(--rf-muted, #5D7064);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.app-confirm-actions {
+  display: flex;
+  gap: 10px;
+}
+button.app-confirm-action {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--rf-control-radius, 8px);
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.app-confirm-action::after { border: 0; }
+.app-confirm-neutral { color: var(--rf-ink, #20372C); background: var(--rf-neutral-bg, #F0F3EF); }
+.app-confirm-primary { color: var(--rf-on-primary, #FFFFFF); background: var(--rf-primary-text, #1D6543); }
+.app-confirm-danger { color: #FFFFFF; background: var(--rf-danger, #9F4C46); }
+.app-confirm-action.app-confirm-neutral-pressed { background: var(--rf-line, #E2E9E1); }
+.app-confirm-action.app-confirm-pressed { opacity: .84; }
+.app-confirm-action:focus-visible { outline: 2px solid var(--rf-primary-text, #1D6543); outline-offset: 2px; }

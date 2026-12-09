@@ -1,3 +1,4 @@
+import { DialogPage, offerArticleLink, onSameDialogVisit } from "./app-dialog";
 import { mediaUrl } from "./api";
 export type Shortcut = {
   slot: number;
@@ -117,36 +118,21 @@ export function aboutArticlePath(rawUrl: string, articleId?: string): string {
     + (url ? "&source=" + encodeURIComponent(url) : "")
     + (id ? "&content=" + id : "");
 }
-export function openWechatOfficialArticle(rawUrl: string): boolean {
+export function openWechatOfficialArticle(page: DialogPage, rawUrl: string): boolean {
   const url = safeWechatArticleUrl(rawUrl);
   if (!url) {
     wx.showToast({ title: "公众号文章链接无效", icon: "none" });
     return false;
   }
-  const fallbackCopy = () => {
-    if (typeof wx.showModal === "function") {
-      wx.showModal({
-        title: "打开公众号文章",
-        content: "当前微信版本暂不支持内嵌打开，是否复制文章链接到微信聊天中查看？",
-        confirmText: "复制链接",
-        success: (res) => {
-          if (res.confirm && typeof wx.setClipboardData === "function") {
-            wx.setClipboardData({ data: url });
-          }
-        },
-      });
-    } else if (typeof wx.showToast === "function") {
-      wx.showToast({ title: "请升级微信版本后查看公众号文章", icon: "none" });
-    }
-  };
+  const fallbackCopy = onSameDialogVisit(page, () => offerArticleLink(page, url));
   if (typeof wx.openOfficialAccountArticle === "function") {
     wx.openOfficialAccountArticle({
       url,
-      fail: () => fallbackCopy(),
+      fail: fallbackCopy,
     });
     return true;
   }
-  fallbackCopy();
+  fallbackCopy(undefined);
   return false;
 }
 export function shortcutViews(config: ShortcutConfig) {

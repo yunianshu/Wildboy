@@ -1,3 +1,4 @@
+const { answer } = require("./dialog-helpers.cjs");
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const api = require('../dist/utils/api.js');
@@ -28,15 +29,19 @@ beforeEach(() => {
 test('logout clears consent notices and an old confirmation cannot sign out another account', async () => {
   const p = page('mine');
   p.setData({ user: { id: 'u1' }, requiresConsent: true, legalStatusError: 'old', activityUser: true });
-  let finish;
-  wx.showModal = () => new Promise(resolve => { finish = resolve; });
+  const stayed = p.signOut();
+  assert.equal(p.data.appDialog.title, '退出当前账号？');
+  answer(p, false);
+  await stayed;
+  assert.equal(signedIn, true);
   const stale = p.signOut();
   session++;
-  finish({ confirm: true });
+  answer(p, true);
   await stale;
   assert.equal(signedIn, true);
-  wx.showModal = async () => ({ confirm: true });
-  await p.signOut();
+  const pending = p.signOut();
+  answer(p, true);
+  await pending;
   assert.equal(signedIn, false);
   assert.equal(p.data.user, null);
   assert.equal(p.data.requiresConsent, false);

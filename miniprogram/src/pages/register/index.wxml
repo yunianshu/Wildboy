@@ -119,3 +119,4 @@
     </block>
   </block>
 </view>
+<app-confirm wx:if="{{appDialog}}" ticket="{{appDialog.ticket}}" title="{{appDialog.title}}" content="{{appDialog.content}}" confirm-text="{{appDialog.confirmText}}" cancel-text="{{appDialog.cancelText}}" danger="{{appDialog.danger}}" single="{{!appDialog.showCancel}}" bindaccept="acceptAppDialog" binddismiss="dismissAppDialog" />

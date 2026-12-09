@@ -1,3 +1,4 @@
+const { answer, failDialog } = require("./dialog-helpers.cjs");
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -124,13 +125,12 @@ test("cancelled deletion and confirmation after account change send no delete", 
   const p = page("addresses");
   p.onShow();
   await flush();
-  wx.showModal = async () => ({ confirm: false });
-  await p.remove(event("a1"));
-  let release;
-  wx.showModal = () => new Promise((r) => (release = r));
+  const cancelled = p.remove(event("a1"));
+  answer(p, false);
+  await cancelled;
   const pending = p.remove(event("a1"));
   session++;
-  release({ confirm: true });
+  answer(p, true);
   await pending;
   assert.equal(calls.filter((x) => x.method === "DELETE").length, 0);
 });
@@ -293,9 +293,7 @@ test("failed delete confirmation leaves address untouched and reports error", as
   const p = page("addresses");
   p.onShow();
   await flush();
-  wx.showModal = async () => {
-    throw new Error("弹窗未打开");
-  };
+  failDialog(p, "弹窗未打开");
   await p.remove(event("a1"));
   assert.equal(calls.filter((x) => x.method === "DELETE").length, 0);
   assert.match(p.data.error, /弹窗未打开/);

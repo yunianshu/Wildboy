@@ -39,3 +39,4 @@
   </scroll-view>
   <view slot="footer" class="dialog-actions"><button class="secondary" bindtap="closeRefund" disabled="{{busyId}}">关闭</button><button wx:if="{{!refundRecord || refundReRequestable}}" class="primary" bindtap="requestRefund" disabled="{{busyId}}" loading="{{busyId}}">提交申请</button></view>
 </ui-dialog>
+<app-confirm wx:if="{{appDialog}}" ticket="{{appDialog.ticket}}" title="{{appDialog.title}}" content="{{appDialog.content}}" confirm-text="{{appDialog.confirmText}}" cancel-text="{{appDialog.cancelText}}" danger="{{appDialog.danger}}" single="{{!appDialog.showCancel}}" bindaccept="acceptAppDialog" binddismiss="dismissAppDialog" />

@@ -1,3 +1,4 @@
+import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import {
   request,
   hasSession,
@@ -24,6 +25,7 @@ type OrderView = Order & {
 import { enterPage } from "../../utils/page-motion";
 
 Page({
+  ...appDialogActions,
   _listSession: -1,
   _listLoaded: false,
   _afterSalesId: "",
@@ -55,6 +57,7 @@ Page({
   _showGeneration: 0,
   async onShow() {
     enterPage(this);
+    resumeAppDialogs(this);
     this._showGeneration++;
     const session = sessionVersion();
     const loggedIn = hasSession();
@@ -75,6 +78,7 @@ Page({
     await this.loadRefund(id);
   },
   onHide() {
+    suspendAppDialogs(this);
     this._showGeneration++;
     this._afterSalesId = "";
     epoch.invalidate();
@@ -98,6 +102,7 @@ Page({
     void this.load(false);
   },
   onUnload() {
+    suspendAppDialogs(this, false);
     this._showGeneration++;
     epoch.invalidate();
   },
@@ -217,11 +222,11 @@ Page({
       this.updateOrder(order);
       if (order.status === "PAID") wx.showToast?.({ title: "付款已确认", icon: "success" });
       if (order.status === "PENDING_PAYMENT")
-        wx.showModal({
+        void showAppDialog(this, {
           title: "支付结果确认中",
           content: "请稍后下拉刷新订单；不要重复创建新订单。",
           showCancel: false,
-        });
+        }).catch(() => { wx.showToast?.({ title: "付款尚待确认", icon: "none" }); });
     } catch (error) {
       if (epoch.valid(current))
         this.setData({
@@ -297,10 +302,10 @@ Page({
     this.setData({ busyId: id });
     let answer;
     try {
-      answer = await wx.showModal({
+      answer = await showAppDialog(this, {
         title: "取消这笔订单？",
         content: row.status === "CONFIRMED_FREE" ? "取消这笔免支付订单后释放库存，不涉及支付退款。" : "服务端关单成功后会释放库存；已支付订单不能直接取消。",
-        confirmText: "确认取消",
+        confirmText: "确认取消", cancelText: "保留订单", danger: true,
       });
     } catch (error) {
       if (epoch.valid(prompt))

@@ -70,6 +70,7 @@ function definition(stubs = {}) {
   const modules = { '../../utils/domain': { RequestEpoch: class { invalidate() {} } }, ...stubs.modules };
   vm.runInNewContext(code, { exports: {}, wx: stubs.wx, Page: value => { page = value; }, require(name) {
     if (modules[name]) return modules[name];
+    if (name === '../../utils/app-dialog') return require('../dist/utils/app-dialog.js');
     return {};
   } });
   return page;

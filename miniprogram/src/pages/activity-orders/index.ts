@@ -1,3 +1,4 @@
+import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import { enterPage } from "../../utils/page-motion";
 import { ApiError, request, hasSession, sessionVersion, isSessionCurrent, isAccessDenied } from '../../utils/api';
 import { activityView, message, safeId, dateLabel } from '../../utils/domain';
@@ -6,6 +7,7 @@ import { Activity, Participant, Registration } from '../../utils/models';
 import { ActivityOrder, ActivityRefund, activityOrderStatus, activityRefundStatus, payActivityOrder, verifyActivityPayment, priceLines } from '../../utils/activity-orders';
 type Row=ActivityOrder & {statusText:string;totalText:string;originalText:string;expiresText:string;lines:ReturnType<typeof priceLines>};
 Page({
+  ...appDialogActions,
   data: {
     filters: [
       { code: "", name: "全部" },
@@ -30,13 +32,15 @@ Page({
   },
   async onShow() {
     enterPage(this);
+    resumeAppDialogs(this);
     const session = sessionVersion();
     const pending = this.load();
     const attempt = this._epoch;
     await pending;
     if (this.current(attempt, session)) await this.reconcilePending();
   },
-  onHide(){this.clear();},onUnload(){this.clear();},
+  onHide(){this.clear(); suspendAppDialogs(this);},
+  onUnload(){this.clear(); suspendAppDialogs(this, false);},
   clear(loggedIn = false) {
     this._epoch++;
     this.setData({
@@ -117,8 +121,8 @@ Page({
     const n=this._epoch, s=this._session;
     this.setData({busyId:"free-registration"});
     try {
-      const result = await wx.showModal({title:"取消报名？", content:"已登记的所有参与人都会取消，包含后来增加的人员。",
-        confirmText:"确认取消", confirmColor:"#8A4B31"});
+      const result = await showAppDialog(this, {title:"取消报名？", content:"已登记的所有参与人都会取消，包含后来增加的人员。",
+        confirmText:"确认取消", cancelText:"保留报名", danger:true});
       if (!result.confirm || !this.current(n,s)) return;
       await request(`/activities/${this.data.activityId}/registrations/me`, "DELETE");
       if (this.current(n,s)) {

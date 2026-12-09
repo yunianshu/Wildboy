@@ -66,7 +66,8 @@
   },
   "style": "v2",
   "usingComponents": {
-    "ui-state": "/components/ui-state/index"
+    "ui-state": "/components/ui-state/index",
+    "app-confirm": "/components/app-confirm/index"
   },
   "sitemapLocation": "sitemap.json"
 }

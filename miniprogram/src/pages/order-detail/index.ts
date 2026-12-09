@@ -1,3 +1,4 @@
+import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import { request, hasSession, mediaUrl, sessionVersion, isSessionCurrent } from "../../utils/api";
 import { Order } from "../../utils/models";
 import { message, dateLabel, RequestEpoch, safeId } from "../../utils/domain";
@@ -51,6 +52,7 @@ type ActivityView = {
 type DetailView = ShopView | ActivityView;
 
 Page({
+  ...appDialogActions,
   data: {
     pageMotionClass: "",
     loggedIn: false,
@@ -85,14 +87,17 @@ Page({
 
   onShow() {
     enterPage(this);
+    resumeAppDialogs(this);
     this.setData({ loggedIn: hasSession() });
     void this.load();
   },
   onHide() {
+    suspendAppDialogs(this);
     epoch.invalidate();
     this.setData({ busy: false });
   },
   onUnload() {
+    suspendAppDialogs(this, false);
     epoch.invalidate();
   },
 
@@ -165,8 +170,8 @@ Page({
     const current = () => epoch.valid(n) && isSessionCurrent(session);
     this.setData({ busy: true, confirmError: "" });
     try {
-      const answer = await wx.showModal({
-        title: "取消订单？", content: "服务端确认取消后将释放库存。", confirmText: "取消订单",
+      const answer = await showAppDialog(this, {
+        title: "取消订单？", content: "服务端确认取消后将释放库存。", confirmText: "取消订单", cancelText: "保留订单", danger: true,
       });
       if (!answer.confirm || !current()) return;
       const order = await request<Order>("/orders/" + encodeURIComponent(detail.order.id) + "/cancel", "POST");

@@ -1,3 +1,4 @@
+const { answer } = require("./dialog-helpers.cjs");
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -176,7 +177,10 @@ test("removing the final participant clears the pending quote and blocks submiss
   const p = register({ priceCents: 1000 }, [first]);
   p.data.quote = { totalCents: 1000 };
   const request = t.mock.method(api, "request", async () => assert.fail("empty quote or submit"));
-  await p.removeParticipant(event({ index: 0 }));
+  const pending = p.removeParticipant(event({ index: 0 }));
+  assert.equal(p.data.participants.length, 1);
+  answer(p, true);
+  await pending;
   assert.deepEqual(p.data.participants, []);
   assert.equal(p.data.quote, null);
   p.data.legal = {};

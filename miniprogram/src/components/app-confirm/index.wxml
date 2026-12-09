@@ -1,0 +1,7 @@
+<ui-dialog title="{{title}}" compact="{{true}}" fit-content="{{true}}" mask-closable="{{false}}" data-ticket="{{ticket}}" bindclose="dismiss">
+  <view wx:if="{{content}}" class="app-confirm-copy"><text>{{content}}</text></view>
+  <view slot="footer" class="app-confirm-actions">
+    <button wx:if="{{!single}}" class="app-confirm-action app-confirm-neutral" data-ticket="{{ticket}}" bindtap="dismiss" hover-class="app-confirm-neutral-pressed"><text>{{cancelText}}</text></button>
+    <button class="app-confirm-action {{danger ? 'app-confirm-danger' : 'app-confirm-primary'}}" data-ticket="{{ticket}}" bindtap="accept" hover-class="app-confirm-pressed"><text>{{confirmText}}</text></button>
+  </view>
+</ui-dialog>

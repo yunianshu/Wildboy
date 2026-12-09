@@ -6,7 +6,6 @@
   "navigationBarTextStyle": "black",
   "usingComponents": {
     "section-tabs": "/components/section-tabs/index",
-    "ui-dialog": "/components/ui-dialog/index",
     "ui-state": "/components/ui-state-slate/index"
   }
 }

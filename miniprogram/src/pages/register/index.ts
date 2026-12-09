@@ -1,3 +1,4 @@
+import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import {
   currentLegal,
   legalLink,
@@ -62,6 +63,7 @@ function confirmedRegistration(value: Registration | null, activityId: string): 
 import { enterPage } from "../../utils/page-motion";
 
 Page({
+  ...appDialogActions,
   _hadSession: true,
   _draftAccount: undefined as string | undefined,
   _parkedDraft: null as { accountId: string; session: number; participants: ParticipantForm[] } | null,
@@ -114,6 +116,7 @@ Page({
   },
   onShow() {
     enterPage(this);
+    resumeAppDialogs(this);
     this._participantEditor = null;
     const session = sessionVersion();
     const authenticated = hasSession();
@@ -189,6 +192,7 @@ Page({
     });
   },
   onHide() {
+    suspendAppDialogs(this);
     this._profileEpoch++;
     this._reloadOnShow = this.data.loading;
     epoch.invalidate();
@@ -196,6 +200,7 @@ Page({
     this.setData({ submitting: false });
   },
   onUnload() {
+    suspendAppDialogs(this, false);
     this._parkedDraft = null;
     this._profileEpoch++;
     epoch.invalidate();
@@ -461,11 +466,17 @@ Page({
       return;
     const target = this.data.participants[index];
     const session = sessionVersion();
-    const answer = await wx.showModal({
-      title: "移除参与人",
-      content: `将从本次报名中移除「${target.participantName || "未命名参与人"}」。`,
-      confirmText: "移除",
-    });
+    let answer;
+    try {
+      answer = await showAppDialog(this, {
+        title: "移除参与人",
+        content: `将从本次报名中移除「${target.participantName || "未命名参与人"}」。`,
+        confirmText: "移除", cancelText: "保留人员", danger: true,
+      });
+    } catch (error) {
+      if (isSessionCurrent(session)) this.setData({ fieldError: message(error) });
+      return;
+    }
     if (
       !answer.confirm ||
       this.data.submitting || this.data.recoveryNeeded || this.data.success ||

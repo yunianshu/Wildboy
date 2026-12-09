@@ -1,3 +1,4 @@
+import { appDialogActions, resumeAppDialogs, suspendAppDialogs } from "../../utils/app-dialog";
 import { ApiError, mediaUrl, request } from "../../utils/api";
 import type { Article } from "../../utils/articles";
 import { aboutIntro } from "../../utils/about-intro";
@@ -15,6 +16,7 @@ import { message, safeId } from "../../utils/domain";
 import { enterPage } from "../../utils/page-motion";
 
 Page({
+  ...appDialogActions,
   data: {
     pageMotionClass: "",
     article: null as ReadableArticle | null,
@@ -58,13 +60,16 @@ Page({
   },
   onShow() {
     enterPage(this);
+    resumeAppDialogs(this);
     if (this._path) void this.load(!!this.data.article);
   },
   onHide() {
+    suspendAppDialogs(this);
     this._epoch++;
     this.setData({ loading: false });
   },
   onUnload() {
+    suspendAppDialogs(this, false);
     this._epoch++;
   },
   async load(background = false) {
@@ -121,7 +126,7 @@ Page({
   },
   openOriginal() {
     if (this.data.isAbout && this.data.originalUrl)
-      openWechatOfficialArticle(this.data.originalUrl);
+      openWechatOfficialArticle(this, this.data.originalUrl);
   },
   onShareAppMessage() {
     const article = this.data.article;

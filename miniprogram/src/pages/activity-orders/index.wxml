@@ -76,16 +76,14 @@
 
     </view>
 
-    <ui-dialog wx:if="{{confirmId}}" title="{{confirmAction === 'cancel' ? '取消报名？' : '申请退款？'}}" bindclose="dismiss">
-      <view>{{confirmAction === 'cancel' ? '确认取消本单全部参与人？服务端确认后释放名额。' : '退款须管理员审核，以实际到账为准。'}}</view>
-      <view slot="footer" class="order-actions">
-        <button class="secondary" bindtap="dismiss">返回</button>
-        <button class="primary" bindtap="confirm">确认</button>
-      </view>
-    </ui-dialog>
+    <app-confirm wx:if="{{confirmId}}" title="{{confirmAction === 'cancel' ? '取消报名？' : '申请退款？'}}"
+      content="{{confirmAction === 'cancel' ? '确认取消本单全部参与人？服务端确认后释放名额。' : '退款须管理员审核，以实际到账为准。'}}"
+      cancel-text="{{confirmAction === 'cancel' ? '保留报名' : '返回'}}" confirm-text="{{confirmAction === 'cancel' ? '确认取消' : '申请退款'}}"
+      danger="{{confirmAction === 'cancel'}}" binddismiss="dismiss" bindaccept="confirm" />
     <ui-state wx:if="{{loggedIn && !loading && !error && !items.length}}" kind="empty">暂无活动订单。免费活动记录在“报名记录”。</ui-state>
     <ui-state wx:if="{{loadingMore}}" kind="loading" compact="{{true}}">正在加载更多…</ui-state>
     <button wx:if="{{hasMore && !loadingMore}}" class="secondary more" bindtap="more" loading="{{loadingMore}}" disabled="{{loadingMore || busyId}}">加载更多</button>
   </view>
 
 </view>
+<app-confirm wx:if="{{appDialog}}" ticket="{{appDialog.ticket}}" title="{{appDialog.title}}" content="{{appDialog.content}}" confirm-text="{{appDialog.confirmText}}" cancel-text="{{appDialog.cancelText}}" danger="{{appDialog.danger}}" single="{{!appDialog.showCancel}}" bindaccept="acceptAppDialog" binddismiss="dismissAppDialog" />
