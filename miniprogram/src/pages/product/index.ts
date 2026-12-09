@@ -34,6 +34,7 @@ Page({
     galleryHeights: [] as number[],
     galleryHeightPercent: DEFAULT_GALLERY_HEIGHT_PERCENT,
     selectedVariant: "",
+    variantGroupTitle: "款式",
     variantRows: [] as { name: string; priceText: string }[],
     selectedSize: "",
     selectedColor: "",
@@ -134,6 +135,10 @@ Page({
           hasMixedOptions: variants.length > 1 || sizes.length > 1 || colors.length > 1,
           draftStock: Math.max(0, Math.min(product.stock, 99) - purchaseQuantity(this.data.savedPurchaseLines)),
           selectedVariant: selected?.name ?? "",
+          // Other products still use real style options, e.g. 成人款 / 儿童款.
+          variantGroupTitle: variants.length && variants.every(({ name }) =>
+            /^(?:快递|直接快递|快递配送|自提|活动自提|到店自提)$/.test(name.trim()))
+            ? "快递/自提" : "款式",
           variantRows: variants.map(row => ({name: row.name, priceText: priceText(row.priceCents)})),
           product: { ...product, variants, sizes, colors, imageUrl: mediaUrl(product.imageUrl) },
           colorPictureRows: colors.map((color, index) => ({ color, index,

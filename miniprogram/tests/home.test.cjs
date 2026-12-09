@@ -150,6 +150,16 @@ test("home requests six activities and cards navigate using original IDs", async
   p.openActivity({ currentTarget: { dataset: { id: p.data.items[0].id } } });
   assert.deepEqual(navigation, ["/pages/detail/index?id=real-1"]);
 });
+test("homepage cards show an activity's lowest price rather than the range", async () => {
+  responses([{ ...activity("trip"), priceCents: 20000, priceOptions: [
+    { id: "long", name: "两天", priceCents: 33000 },
+    { id: "short", name: "一天", priceCents: 20000 },
+  ] }]);
+  const p = page();
+  await p.load();
+  assert.equal(p.data.items[0].priceLabel, "¥200.00 起 / 人");
+  assert.equal(p.data.items[0].priceOptions[0].priceCents, 33000);
+});
 test("without articles the carousel uses activity banners and their original IDs", async () => {
   const request = api.request;
   api.request = (path) =>

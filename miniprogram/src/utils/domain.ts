@@ -160,15 +160,18 @@ export function activityView(a: Activity) {
   const meetingPoint = a.meetingPoint === "示例集合点"
     ? a.navigationPoints?.find((p) => p.kind === "MEETING" && p.address?.trim() && p.address.trim() !== a.meetingPoint)?.address.trim() || ""
     : a.meetingPoint;
-  const price = priceText(a.priceCents);
   const priceOptions = (a.priceOptions ?? []).map((option) => ({
     ...option,
     priceLabel: option.priceCents === 0 ? "免费" : `${priceText(option.priceCents)} / 人`,
   }));
-  const highestPrice = priceOptions.length ? Math.max(...priceOptions.map((option) => option.priceCents)) : a.priceCents;
-  const priceLabel = highestPrice > a.priceCents
-    ? `${a.priceCents === 0 ? "免费" : price}–${priceText(highestPrice)} / 人`
-    : a.priceCents === 0 ? "免费参与" : price ? `${price} / 人` : "价格待确认";
+  // With signup tiers, show the lowest actual tier, not the legacy base amount.
+  const prices = (priceOptions.length ? priceOptions.map((option) => option.priceCents) : [a.priceCents])
+    .filter((cents) => Number.isSafeInteger(cents) && cents >= 0);
+  const lowestPrice = Math.min(...prices);
+  const highestPrice = Math.max(...prices);
+  const priceLabel = !prices.length ? "价格待确认"
+    : highestPrice > lowestPrice ? `${priceText(lowestPrice)} 起 / 人`
+    : lowestPrice === 0 ? "免费参与" : `${priceText(lowestPrice)} / 人`;
   return {
     ...a,
     priceOptions,

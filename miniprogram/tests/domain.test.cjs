@@ -54,6 +54,23 @@ test("capacity and date boundaries close registration", () => {
       false,
     );
 });
+test("activity summaries use the cheapest configured tier without hiding the original tier prices", () => {
+  const priceOptions = [
+    { id: "overnight", name: "过夜", priceCents: 33000 },
+    { id: "day", name: "单日", priceCents: 20000 },
+  ];
+  const view = d.activityView({ ...a, priceCents: 0, priceOptions });
+  assert.equal(view.priceLabel, "¥200.00 起 / 人");
+  assert.equal(view.hasPaidPrice, true);
+  assert.deepEqual(view.priceOptions.map(x => [x.id, x.priceCents, x.priceLabel]),
+    [["overnight", 33000, "¥330.00 / 人"], ["day", 20000, "¥200.00 / 人"]]);
+  assert.equal(d.activityView({ ...a, priceOptions: [priceOptions[1]] }).priceLabel, "¥200.00 / 人");
+  assert.equal(d.activityView({ ...a, priceOptions: [priceOptions[1], { ...priceOptions[0], priceCents: 20000 }] }).priceLabel, "¥200.00 / 人");
+  assert.equal(d.activityView({ ...a, priceOptions: [priceOptions[1], { ...priceOptions[0], priceCents: 0 }] }).priceLabel, "¥0.00 起 / 人");
+  assert.equal(d.activityView({ ...a, priceCents: 13000 }).priceLabel, "¥130.00 / 人");
+  assert.equal(d.activityView(a).priceLabel, "免费参与");
+  assert.equal(d.activityView({ ...a, priceCents: -1 }).priceLabel, "价格待确认");
+});
 test("early-bird cards expose real limits, remaining slots and stacking policy", () => {
   const view=d.activityView({...a,priceCents:1000,earlyBird:{participantLimit:10,remaining:3,pricingMode:'REDUCTION',pricingValue:500,stackMember:false}});
   assert.equal(view.earlyBirdLabel,'前 10 名每人立减 ¥5.00 · 剩 3 名');

@@ -84,8 +84,8 @@
               <view class="section-title small-title">颜色</view>
               <view class="option-list"><button wx:for="{{product.colors}}" wx:key="*this" class="product-option {{selectedColor === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedColor === item ? '，已选' : ''}}" data-kind="color" data-value="{{item}}" bindtap="selectOption"><image wx:if="{{colorPictureRows[index].image}}" class="product-option-image" src="{{colorPictureRows[index].image}}" mode="aspectFit" data-index="{{index}}" data-url="{{colorPictureRows[index].image}}" binderror="hideColorImage" aria-hidden="{{true}}" /><text class="product-option-label">{{item}}</text></button></view>
             </view>
-            <view wx:if="{{variantRows.length}}" class="product-options" aria-label="商品款式">
-              <view class="section-title small-title">款式</view>
+            <view wx:if="{{variantRows.length}}" class="product-options" aria-label="{{variantGroupTitle}}">
+              <view class="section-title small-title">{{variantGroupTitle}}</view>
               <view class="option-list purchase-sizes">
                 <button wx:for="{{variantRows}}" wx:key="name" class="product-option {{selectedVariant === item.name ? 'product-option-selected' : ''}}"
                   aria-label="{{item.name}} {{item.priceText}}{{selectedVariant === item.name ? '，已选' : ''}}"
@@ -100,7 +100,7 @@
         </scroll-view>
         <view class="purchase-sheet-footer" catchtouchmove="keepPurchasePageStill">
           <button wx:if="{{hasMixedOptions && draftStock > 1}}" class="secondary purchase-add" disabled="{{!canChooseMore}}" bindtap="chooseAnother">再选一款</button>
-          <button class="primary purchase-next" disabled="{{!product.stock || (savedPurchaseLines.length ? !canCheckoutMix : ((variantRows.length && !selectedVariant) || (product.sizes.length && !selectedSize) || (product.colors.length && !selectedColor)))}}" bindtap="confirmPurchaseOptions">{{savedPurchaseLines.length ? '结算 ' + purchaseRowsQuantity + ' 件 · ' + purchaseRowsTotal : (variantRows.length && !selectedVariant ? '请选择款式' : '下一步 · ' + (memberTotalText || totalText))}}</button>
+          <button class="primary purchase-next" disabled="{{!product.stock || (savedPurchaseLines.length ? !canCheckoutMix : ((variantRows.length && !selectedVariant) || (product.sizes.length && !selectedSize) || (product.colors.length && !selectedColor)))}}" bindtap="confirmPurchaseOptions">{{savedPurchaseLines.length ? '结算 ' + purchaseRowsQuantity + ' 件 · ' + purchaseRowsTotal : (variantRows.length && !selectedVariant ? ('请选择' + variantGroupTitle) : '下一步 · ' + (memberTotalText || totalText))}}</button>
         </view>
       </view>
     </view>

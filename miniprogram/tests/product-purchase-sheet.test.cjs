@@ -138,6 +138,30 @@ test("multiple options still require a choice, and reload only keeps choices tha
   }
 });
 
+test("delivery-only variants show 快递/自提 without renaming choices or changing their prices", async (t) => {
+  const { page, choose, options } = launch();
+  const api = require("../dist/utils/api.js");
+  const basic = { imageUrl: "", stock: 5, priceCents: 2000 };
+  let variants = [{ name: "直接快递", priceCents: 2800 }, { name: "活动自提", priceCents: 2000 }];
+  t.mock.method(api, "request", async () => ({ ...basic, variants }));
+  await page.load();
+  assert.equal(page.data.variantGroupTitle, "快递/自提");
+  assert.deepEqual(page.data.variantRows, [
+    { name: "直接快递", priceText: "¥28.00" }, { name: "活动自提", priceText: "¥20.00" },
+  ]);
+  page.buy();
+  choose("variant", "活动自提");
+  assert.equal(page.data.totalText, "¥20.00");
+  page.confirmPurchaseOptions();
+  assert.equal(new URL(options[0].url, "https://local.invalid").searchParams.get("variant"), "活动自提");
+  options[0].complete();
+  variants = [{ name: "儿童款", priceCents: 500 }, { name: "成人款", priceCents: 700 }];
+  await page.load();
+  assert.equal(page.data.variantGroupTitle, "款式");
+  variants = [{ name: "直接快递", priceCents: 2800 }, { name: "成人款", priceCents: 700 }];
+  await page.load();
+  assert.equal(page.data.variantGroupTitle, "款式");
+});
 test("unconfigured variants go directly to checkout; sold-out button cannot navigate", () => {
   const { page, options } = launch();
   page.buy();
@@ -158,17 +182,26 @@ test("WeChat native template renders only configured options and keeps Next stab
   const env = { window: {}, console };
   vm.runInNewContext(result.stdout, env);
   const walk = node => node && typeof node === "object" ? [node, ...(node.children || []).flatMap(walk)] : [];
-  function render({ sizes = [], colors = [], colorPictureRows = [], selectedSize = "", selectedColor = "", purchaseSheetOpen = true } = {}) {
+  function render({ sizes = [], colors = [], colorPictureRows = [], variantRows = [], variantGroupTitle = "款式",
+    selectedVariant = "", selectedSize = "", selectedColor = "", purchaseSheetOpen = true } = {}) {
     env.serialized = JSON.stringify({ loading: false, error: "", product: { name: "野小子定制头巾", stock: 53, sizes, colors },
       gallery: [], contentNodes: [], contentBlocks: [], colorPictureRows, quantity: 1, selectedSize, selectedColor, purchaseSheetOpen,
+      variantRows, variantGroupTitle, selectedVariant,
     });
-    return walk(env.$gwx(pagePath, {})(vm.runInNewContext("JSON.parse(serialized)", env))).filter(x => x.tag === "wx-button" || x.tag === "wx-image");
+    return walk(env.$gwx(pagePath, {})(vm.runInNewContext("JSON.parse(serialized)", env)));
   }
   const colorImages = nodes => nodes.filter(x => x.tag === "wx-image" && x.attr?.class === "product-option-image").map(x=>x.attr.src);
   assert.deepEqual(colorImages(render({ colors:["藏蓝","白"] })), []);
   assert.deepEqual(colorImages(render({ colors:["藏蓝","白"], colorPictureRows:[{image:"https://example.invalid/blue.jpg"},{image:""}] })), ["https://example.invalid/blue.jpg"]);
   const kind = buttons => buttons.map(x=>x.attr?.["data-kind"]).filter(Boolean);
   const next = buttons => buttons.find(x => x.attr?.bindtap === "confirmPurchaseOptions");
+  const delivery = render({ variantGroupTitle: "快递/自提",
+    variantRows: [{ name: "活动自提", priceText: "¥20.00" }] });
+  assert.ok(delivery.some(x => x.attr?.ariaLabel === "快递/自提"));
+  assert.match(JSON.stringify(next(delivery)), /请选择快递\/自提/);
+  assert.deepEqual(kind(delivery), ["variant"]);
+  assert.ok(render({ variantRows: [{ name: "儿童款", priceText: "¥5.00" }] })
+    .some(x => x.attr?.ariaLabel === "款式"));
   assert.equal(next(render({ colors:["藏蓝"], purchaseSheetOpen:false })), undefined);
   assert.deepEqual(kind(render({ colors:["藏蓝"] })), ["color"]);
   assert.deepEqual(kind(render({ sizes:["XL"] })), ["size"]);
