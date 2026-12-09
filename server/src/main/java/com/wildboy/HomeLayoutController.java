@@ -16,8 +16,8 @@ public class HomeLayoutController {
   }
 
   @GetMapping("/home/layout")
-  public PublicHomeResponse publicLayout() {
-    return service.publicHome();
+  public PublicHomeResponse publicLayout(@RequestParam(defaultValue = "0") String webLinks) {
+    return service.publicHome("1".equals(webLinks));
   }
 
   @GetMapping("/admin/home/layout")

@@ -1,0 +1,9 @@
+<view class="home-web-page page-motion {{pageMotionClass}}">
+  <web-view wx:if="{{webUrl && !failed}}" src="{{webUrl}}" binderror="onWebError" />
+  <view wx:else class="page">
+    <ui-state kind="error">
+      网页暂时无法打开。请稍后再试，或联系活动管理员。
+      <button wx:if="{{webUrl}}" class="secondary ui-button ui-button-block" bindtap="retry">重试</button>
+    </ui-state>
+  </view>
+</view>

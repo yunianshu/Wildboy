@@ -32,6 +32,7 @@ import {
   isPublicHomeLayout,
   normalizePublicHomeLayout,
 } from "../../utils/home-layout";
+import { stageHomeWebUrl, takeHomeWebUrl } from "../../utils/home-web";
 import { syncTabBar } from "../../utils/tab-bar";
 import { resetTabSwipe, tabSwipeHandlers } from "../../utils/tab-swipe";
 import { enterPage } from "../../utils/page-motion";
@@ -235,7 +236,7 @@ Page({
   },
   async loadLayout(n: number) {
     try {
-      const payload = await request<unknown>("/home/layout");
+      const payload = await request<unknown>("/home/layout?webLinks=1");
       if (!layoutEpoch.valid(n) || !isPublicHomeLayout(payload)) return;
       const normalized = normalizePublicHomeLayout(payload);
       const featuredActivities = Array.isArray(payload.featuredActivities)
@@ -571,6 +572,26 @@ Page({
       (x) => x.slot === Number(e.currentTarget.dataset.slot),
     );
     if (!entry) return;
+    if (entry.type === "WEB") {
+      if (this._singlePage) {
+        wx.showToast({ title: "请先进入小程序再打开网页", icon: "none" });
+        return;
+      }
+      if (!stageHomeWebUrl(entry.webUrl)) {
+        wx.showToast({ title: "网页链接暂不可用", icon: "none" });
+        return;
+      }
+      this.setData({ shortcutBusy: true });
+      wx.navigateTo({
+        url: "/pages/home-web/index",
+        fail: () => {
+          takeHomeWebUrl();
+          wx.showToast({ title: "未能打开网页，请重试", icon: "none" });
+        },
+        complete: () => this.setData({ shortcutBusy: false }),
+      });
+      return;
+    }
     if (entry.type === "WECHAT_ARTICLE") {
       if (entry.icon === "INTRO") {
         this.setData({ shortcutBusy: true });

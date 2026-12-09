@@ -50,7 +50,7 @@ public class HomeShortcutService {
     if (current != null && sameAction) {
       return new ShortcutItem(current.id(), edit.name(), edit.icon(), current.imageUrl(), current.type(),
           current.page(), current.activityId(), current.articleId(), current.wechatArticleUrl(),
-          current.popupTitle(), current.popupText(), current.popupImageUrl(), current.popupImages());
+          current.popupTitle(), current.popupText(), current.popupImageUrl(), current.popupImages(), current.webUrl());
     }
     // The legacy form can edit only the first QR image. Keep labels and additional images.
     var images = new ArrayList<QrImage>();

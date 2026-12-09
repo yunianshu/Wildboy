@@ -322,7 +322,8 @@ export interface HomeShortcutItem {
   name: string;
   icon: string;
   imageUrl: string;
-  type: Exclude<HomeActionType, "NONE">;
+  type: Exclude<HomeActionType, "NONE"> | "WEB";
+  webUrl?: string;
   page: string;
   activityId: string;
   articleId: string;

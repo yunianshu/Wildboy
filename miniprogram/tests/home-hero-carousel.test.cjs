@@ -28,7 +28,7 @@ function homePage() {
 
 function mockLayout(t, getLayout) {
   t.mock.method(api, "request", async path => {
-    if (path === "/home/layout") return getLayout();
+    if (path === "/home/layout?webLinks=1") return getLayout();
     if (path === "/home") return { banners: [], equipment: [] };
     return { items: [] };
   });

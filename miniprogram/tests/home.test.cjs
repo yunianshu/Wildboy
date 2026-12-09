@@ -139,7 +139,7 @@ test("home requests six activities and cards navigate using original IDs", async
   const p = page();
   await p.load();
   assert.deepEqual(calls, [
-    { path: "/home/layout", method: "GET" },
+    { path: "/home/layout?webLinks=1", method: "GET" },
     { path: "/articles?page=0&size=10", method: "GET" },
     { path: "/home/shortcuts", method: "GET" },
     { path: "/home", method: "GET" },
@@ -284,7 +284,7 @@ test("empty refresh removes old activities; failure offers retry without fake da
 test("late refresh cannot overwrite newer activities", async () => {
   let resolveOld;
   api.request = async (path) =>
-    path === "/home/layout"
+    path === "/home/layout?webLinks=1"
       ? null
       : path === "/home/shortcuts"
         ? { version: 0, items: homeEntries }
@@ -310,7 +310,7 @@ test("late refresh cannot overwrite newer activities", async () => {
 test("unload invalidates inflight home response", async () => {
   let finish;
   api.request = async (path) =>
-    path === "/home/layout"
+    path === "/home/layout?webLinks=1"
       ? null
       : path === "/home/shortcuts"
         ? { version: 0, items: homeEntries }
@@ -344,7 +344,7 @@ test("a managed home ignores late legacy failures and keeps curated content on r
   };
   api.request = async (path) => {
     calls.push(path);
-    if (path === "/home/layout") return layoutAvailable ? layout : null;
+    if (path === "/home/layout?webLinks=1") return layoutAvailable ? layout : null;
     if (path.startsWith("/articles")) return { items: [] };
     if (!layoutAvailable) return legacyPending;
     throw new Error("旧接口离线");

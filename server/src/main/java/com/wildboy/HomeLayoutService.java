@@ -5,6 +5,7 @@ import static com.wildboy.HomeLayoutModels.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.util.*;
+import java.util.regex.Pattern;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,7 +61,31 @@ public class HomeLayoutService {
     }
   }
 
+  // Validate without requesting the URL: WeChat enforces the configured business domains.
+  private static final Pattern WEB_HOST = Pattern.compile(
+      "(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59}[a-z0-9])",
+      Pattern.CASE_INSENSITIVE);
+
+  static boolean validWebUrl(String value) {
+    if (value == null || !value.startsWith("https://") || value.length() > 2048
+        || value.codePoints().anyMatch(c -> Character.isISOControl(c)
+            || Character.isWhitespace(c) || Character.isSpaceChar(c)
+            || "<>\"'\\{}|^`".indexOf(c) >= 0)) return false;
+    try {
+      URI uri = URI.create(value);
+      String host = uri.getHost();
+      return host != null && host.length() <= 253 && WEB_HOST.matcher(host).matches()
+          && (host.equals(uri.getRawAuthority()) || (host + ":443").equals(uri.getRawAuthority()));
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+  }
+
   public LayoutConfig get(boolean admin) {
+    return get(admin, false);
+  }
+
+  private LayoutConfig get(boolean admin, boolean webLinks) {
     var stored =
         db.queryForObject(
             "SELECT version, config_json FROM home_page_settings WHERE id=1",
@@ -80,11 +105,15 @@ public class HomeLayoutService {
                 throw new IllegalStateException("Invalid home_page_settings JSON", e);
               }
             });
-    return admin ? stored : sanitizePublicLayout(stored);
+    return admin ? stored : sanitizePublicLayout(stored, webLinks);
   }
 
   public PublicHomeResponse publicHome() {
-    LayoutConfig layout = get(false);
+    return publicHome(false);
+  }
+
+  public PublicHomeResponse publicHome(boolean webLinks) {
+    LayoutConfig layout = get(false, webLinks);
     List<Models.Activity> resolvedActivities = resolveFeaturedActivities(layout.activities());
     List<Map<String, Object>> resolvedEquipment = resolveFeaturedEquipment(layout.shop());
     return new PublicHomeResponse(layout, resolvedActivities, resolvedEquipment);
@@ -208,7 +237,7 @@ public class HomeLayoutService {
     return action;
   }
 
-  private LayoutConfig sanitizePublicLayout(LayoutConfig cfg) {
+  private LayoutConfig sanitizePublicLayout(LayoutConfig cfg, boolean webLinks) {
     HeroConfig hero =
         cfg.hero() == null
             ? null
@@ -231,6 +260,15 @@ public class HomeLayoutService {
                     : cfg.shortcuts().items().stream()
                         .map(
                             item -> {
+                              if ("WEB".equals(item.type())) {
+                                boolean valid = validWebUrl(item.webUrl());
+                                if (webLinks && valid) return item;
+                                return new ShortcutItem(
+                                    item.id(), item.name(), item.icon(), item.imageUrl(),
+                                    "POPUP", "", "", "", "", item.name(),
+                                    valid ? "请更新小程序后查看此入口" : "网页链接暂不可用",
+                                    "", List.of());
+                              }
                               if ("ARTICLE".equals(item.type())
                                   && !isArticlePublished(item.articleId())) {
                                 return new ShortcutItem(
@@ -425,6 +463,16 @@ public class HomeLayoutService {
       if (!imageUrl.isEmpty() && !ContentService.safeImage(imageUrl)) {
         bad("快捷入口自定义配图地址无效");
       }
+      String id = clean(item.id());
+      if (id.isEmpty() || !id.matches("[A-Za-z0-9_-]{1,64}")) id = "slot-" + idx;
+      if ("WEB".equals(clean(item.type()))) {
+        String url = clean(item.webUrl());
+        if (!validWebUrl(url)) bad("快捷入口「" + name + "」请填写有效的 HTTPS 网页链接");
+        items.add(new ShortcutItem(id, name, icon, imageUrl, "WEB", "", "", "", "",
+            "", "", "", List.of(), url));
+        idx++;
+        continue;
+      }
       List<QrImage> mergedPopupImages =
           "POPUP".equals(clean(item.type()))
               ? validateQrImages(item.popupImages(), item.popupImageUrl(), 8)
@@ -451,8 +499,6 @@ public class HomeLayoutService {
           bad("请选择已发布的小程序介绍文章，或使用内置介绍");
         }
       }
-      String id = clean(item.id());
-      if (id.isEmpty() || !id.matches("[A-Za-z0-9_-]{1,64}")) id = "slot-" + idx;
       String firstPopupImg =
           validated.popupImages().isEmpty() ? "" : validated.popupImages().getFirst().url();
       items.add(

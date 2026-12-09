@@ -461,6 +461,53 @@ class HomeLayoutAndActivityUpgradeTest {
 
   @Test
   @org.springframework.transaction.annotation.Transactional
+  void websiteShortcutValidatesAndProjectsForOlderClientsWithoutLosingConfiguration() throws Exception {
+    String adminLayout = "/api/v1/admin/home/layout";
+    String publicLayout = "/api/v1/home/layout";
+    String adminLegacy = "/api/v1/admin/home/shortcuts";
+    String address = "https://guide.example.com:443/徒步?day=2&name=%E5%B1%B1#map";
+    var config = json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(homeLayout.get(true));
+    var shortcut = (com.fasterxml.jackson.databind.node.ObjectNode) config.path("shortcuts").path("items").get(0);
+    shortcut.put("type", "WEB").put("name", "路线网页");
+    for (String invalid : List.of("", "http://guide.example.com", "javascript:alert(1)",
+        "//guide.example.com", "https://guide.example.com@other.example", "https://192.0.2.1",
+        "https://guide.example.com:8443", "https://guide.example.com/%zz",
+        "https://guide.example.com/line\nbreak", "https://guide.example.com/" + "a".repeat(2048))) {
+      shortcut.put("webUrl", invalid);
+      mvc.perform(put(adminLayout).header("Authorization", adminHeader)
+          .contentType("application/json").content(config.toString()))
+          .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_HOME_LAYOUT"));
+    }
+    shortcut.put("webUrl", " " + address + " ");
+    mvc.perform(put(adminLayout).contentType("application/json").content(config.toString()))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(put(adminLayout).header("Authorization", adminHeader)
+        .contentType("application/json").content(config.toString()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.shortcuts.items[0].webUrl").value(address))
+        .andExpect(jsonPath("$.shortcuts.items[0].page").value(""));
+    mvc.perform(get(publicLayout).param("webLinks", "1")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.layout.shortcuts.items[0].type").value("WEB"))
+        .andExpect(jsonPath("$.layout.shortcuts.items[0].webUrl").value(address));
+    mvc.perform(get(publicLayout)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.layout.shortcuts.items[0].type").value("POPUP"))
+        .andExpect(jsonPath("$.layout.shortcuts.items[0].webUrl").doesNotExist())
+        .andExpect(jsonPath("$.layout.shortcuts.items[0].popupText").value("请更新小程序后查看此入口"));
+    var legacy = mvc.perform(get(adminLegacy).header("Authorization", adminHeader))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].type").value("POPUP")).andReturn();
+    var legacyInput = json.readTree(legacy.getResponse().getContentAsByteArray());
+    ((com.fasterxml.jackson.databind.node.ObjectNode) legacyInput.path("items").get(0)).put("name", "线路指南");
+    mvc.perform(put(adminLegacy).header("Authorization", adminHeader)
+        .contentType("application/json").content(legacyInput.toString())).andExpect(status().isOk());
+    mvc.perform(get(publicLayout).param("webLinks", "1")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.layout.shortcuts.items[0].name").value("线路指南"))
+        .andExpect(jsonPath("$.layout.shortcuts.items[0].webUrl").value(address));
+    mvc.perform(get("/api/v1/home/shortcuts")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(4))
+        .andExpect(jsonPath("$.items[0].type").value("POPUP"));
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
   void introShortcutKeepsOriginalLinkAndOnlyExposesThePublishedArticle() throws Exception {
     var id = UUID.randomUUID().toString();
     var source = "https://mp.weixin.qq.com/s/AbCdEfGh123456";

@@ -1,6 +1,7 @@
 {
   "pages": [
     "pages/home/index",
+    "pages/home-web/index",
     "pages/activities/index",
     "pages/shop/index",
     "pages/product/index",

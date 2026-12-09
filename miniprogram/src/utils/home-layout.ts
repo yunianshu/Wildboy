@@ -1,5 +1,6 @@
 import { mediaUrl } from "./api";
 import { Activity, Home } from "./models";
+import { safeHomeWebUrl } from "./home-web";
 import {
   defaultShortcutViews,
   safeGalleryVideo,
@@ -38,7 +39,8 @@ export interface HomeShortcutView {
   name: string;
   icon: string;
   image: string;
-  type: "PAGE" | "ACTIVITY" | "ARTICLE" | "WECHAT_ARTICLE" | "POPUP";
+  type: "PAGE" | "ACTIVITY" | "ARTICLE" | "WECHAT_ARTICLE" | "POPUP" | "WEB";
+  webUrl?: string;
   page: string;
   activityId: string;
   articleId: string;
@@ -598,7 +600,7 @@ export function normalizePublicHomeLayout(payload: PublicHomeLayoutPayload) {
         }
         const type =
           item.type &&
-          ["PAGE", "ACTIVITY", "ARTICLE", "WECHAT_ARTICLE", "POPUP"].includes(
+          ["PAGE", "ACTIVITY", "ARTICLE", "WECHAT_ARTICLE", "POPUP", "WEB"].includes(
             item.type,
           )
             ? item.type
@@ -610,6 +612,7 @@ export function normalizePublicHomeLayout(payload: PublicHomeLayoutPayload) {
           icon,
           image: customImg || shortcutIcons[icon] || shortcutIcons.WEEKLY,
           type,
+          webUrl: type === "WEB" ? safeHomeWebUrl(item.webUrl) : undefined,
           page: typeof item.page === "string" ? item.page : "",
           activityId: typeof item.activityId === "string" ? item.activityId : "",
           articleId: typeof item.articleId === "string" ? item.articleId : "",

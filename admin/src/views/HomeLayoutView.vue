@@ -682,6 +682,7 @@ function normalizeLoaded(raw: HomeLayoutConfig): HomeLayoutConfig {
       activityId: item.activityId || "",
       articleId: item.articleId || "",
       wechatArticleUrl: item.wechatArticleUrl || "",
+      webUrl: item.webUrl || "",
       popupImages: imgs,
     };
   });
@@ -869,6 +870,7 @@ const candidateActivities = computed(() => {
 
 const shortcutTypeLabels: Record<string, string> = {
   PAGE: "页面",
+  WEB: "网页",
   WECHAT_ARTICLE: "公众号",
   POPUP: "弹窗",
   ACTIVITY: "活动",
@@ -989,6 +991,7 @@ function addShortcut() {
     activityId: "",
     articleId: "OFFICIAL",
     wechatArticleUrl: "",
+    webUrl: "",
     popupTitle: "",
     popupText: "",
     popupImageUrl: "",
@@ -1761,6 +1764,7 @@ onUnmounted(() => {
                     @change="activeShortcut.articleId = ''"
                   >
                     <option value="PAGE">打开小程序内页面</option>
+                    <option value="WEB">打开网页</option>
                     <option value="WECHAT_ARTICLE">
                       微信公众号文章（介绍入口先在小程序内阅读）
                     </option>
@@ -1813,6 +1817,22 @@ onUnmounted(() => {
                   </select>
                 </label>
               </div>
+
+            <div v-if="activeShortcut.type === 'WEB'" class="wechat-tip-box">
+              <label>
+                网页链接
+                <input
+                  v-model.trim="activeShortcut.webUrl"
+                  type="url"
+                  maxlength="2048"
+                  placeholder="https://example.com/..."
+                  aria-describedby="shortcut-web-hint"
+                />
+              </label>
+              <small id="shortcut-web-hint" class="field-hint">
+                仅支持 HTTPS。网页及其跳转域名需先在微信公众平台设为小程序「业务域名」。
+              </small>
+            </div>
 
             <div
               v-if="activeShortcut.type === 'WECHAT_ARTICLE'"

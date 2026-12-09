@@ -750,3 +750,38 @@ it("appends batches to the selected homepage QR list and carousel in selection o
   ]);
   w.unmount();
 });
+
+it("adds a webpage shortcut and retains the link returned on save", async () => {
+  const layout = sampleLayout();
+  const links: Array<Record<string, unknown>> = [];
+  const href = "https://guide.example.com/route?day=2&lang=zh#map";
+  vi.stubGlobal("fetch", vi.fn(async (url: string, opts: RequestInit = {}) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (url.includes("/admin/home/layout")) {
+        if (opts.method !== "PUT") return layout;
+        const payload = JSON.parse(String(opts.body));
+        links.push(...payload.shortcuts.items);
+        return { ...payload, version: 3 };
+      }
+      if (/shop\/products$|activity-suggestions$/.test(url)) return [];
+      return { items: [], hasMore: false };
+    },
+  })));
+  const w = mount(HomeLayoutView, { global: { stubs: { RouterLink: true } } });
+  await flushPromises();
+  await w.findAll(".module-select").find((item) => item.text().includes("快捷入口区"))!.trigger("click");
+  await w.get(".shortcut-add-slot").trigger("click");
+  await w.get(".shortcut-action-row select").setValue("WEB");
+  const input = 'input[aria-describedby="shortcut-web-hint"]';
+  expect(w.get("#shortcut-web-hint").text()).toContain("业务域名");
+  await w.get(input).setValue("  " + href + " ");
+  await w.findAll("button").find((item) => item.text() === "保存首页配置")!.trigger("click");
+  await flushPromises();
+  expect(links.map((item) => item.type)).toEqual(["PAGE", "POPUP", "ARTICLE", "WEB"]);
+  expect(links[3]?.webUrl).toBe(href);
+  expect(w.get<HTMLInputElement>(input).element.value).toBe(href);
+  expect(w.text()).toContain("首页配置已保存");
+  w.unmount();
+});

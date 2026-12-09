@@ -11,8 +11,9 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // The home layout hash was refreshed again to hide the page scrollbar on the explore page (a ::-webkit-scrollbar rule, no layout change).
 // The home script hash was refreshed to turn on the system share menu (转发 / 分享到朋友圈) and adapt the Moments single-page mode.
 // The home layout hash was refreshed to give the shortcut cards a placeholder background: their default images load from the server now, not from the package.
+// The home script hash also includes the new configured webpage shortcut; layout and Tab baselines are unchanged.
 const protectedFiles = {
-  "pages/home/index.ts": "f7cd68f000a3718b853936c6b5bdb09522c5193daa4563189d9bd418fe625a66",
+  "pages/home/index.ts": "0d0364c46719ef50d3162ba9483465908c247ca962ba0b2a27f2eb9dd0c3ba8f",
   "pages/home/index.wxml": "432fcbf6709915ac525c4d9a13f6b77bf3079ba6fbea3ea4680ab63af615264a",
   "pages/home/index.json": "5983938690a29e5e0c2c102a4d679490c6642acaa5b7db74d517b7785c686f12",
   "custom-tab-bar/index.ts": "49c31bba30887b7738d581e0855b4a0385b363c8d2a120845381ce777414f544",

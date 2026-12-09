@@ -63,7 +63,7 @@ beforeEach(() => {
 
 test("modular home layout renders drag-ordered activities, multi-QR popup, WeChat OA link and custom footer brand width", async () => {
   api.request = async (path) => {
-    if (path === "/home/layout") {
+    if (path === "/home/layout?webLinks=1") {
       return {
         layout: {
           version: 5,

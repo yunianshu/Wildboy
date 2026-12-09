@@ -44,7 +44,15 @@ public final class HomeLayoutModels {
       String popupTitle,
       String popupText,
       String popupImageUrl,
-      List<QrImage> popupImages) {}
+      List<QrImage> popupImages,
+      String webUrl) {
+    public ShortcutItem(String id, String name, String icon, String imageUrl, String type,
+        String page, String activityId, String articleId, String wechatArticleUrl,
+        String popupTitle, String popupText, String popupImageUrl, List<QrImage> popupImages) {
+      this(id, name, icon, imageUrl, type, page, activityId, articleId, wechatArticleUrl,
+          popupTitle, popupText, popupImageUrl, popupImages, null);
+    }
+  }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record ShortcutsConfig(
