@@ -1,5 +1,6 @@
 package com.wildboy;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -40,7 +41,8 @@ public final class ShopModels {
       long version,
       OffsetDateTime createdAt,
       OffsetDateTime updatedAt,
-      List<String> sizes, List<String> colors, List<String> galleryUrls, Map<String, String> colorImages, List<ProductVariant> variants, String defaultVariant) {}
+      List<String> sizes, List<String> colors, List<String> galleryUrls, Map<String, String> colorImages, List<ProductVariant> variants, String defaultVariant,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Long soldQuantity) {}
 
   public record ProductInput(
       @NotBlank @Size(max = 120) String name,

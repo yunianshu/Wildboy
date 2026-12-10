@@ -166,6 +166,7 @@ export interface Product {
   priceCents: number;
   originalPriceCents: number;
   stock: number;
+  soldQuantity?: number;
   status: "ON_SALE" | "OFF_SHELF";
   version: number;
   createdAt: string;

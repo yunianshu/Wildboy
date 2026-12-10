@@ -22,8 +22,11 @@ button.product-option { display: flex; align-items: center; justify-content: cen
 button.product-option-selected { border-color: var(--rf-primary); background: var(--rf-soft); color: var(--rf-primary-text); font-weight: 700; }
 .product-content { padding-top: 36rpx; }
 .product-title { margin: 12px 0 16px; font-size: 24px; font-weight: 700; line-height: 1.45; }
-.price-line { display: flex; align-items: center; justify-content: space-between; }
-.price-wrap { display: flex; align-items: baseline; gap: 10rpx; }
+.price-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8rpx 16rpx; }
+.price-wrap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4rpx 10rpx; }
+.stock-summary { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 4rpx 12rpx; }
+.stock-summary .stock { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stock-after-sales { border-left: 1px solid var(--rf-line); padding-left: 12rpx; }
 .price { color: var(--rf-primary-text); font-size: 40rpx; font-weight: 700; }
 .original-price { color: var(--rf-muted); font-size: 24rpx; text-decoration: line-through; }
 .stock { color: var(--rf-muted); font-size: 23rpx; }

@@ -77,3 +77,32 @@ test("WeChat compiles and renders the product consultation card on sold-out deta
   assert.equal(Object.hasOwn(consult.attr, "disabled"), false);
   assert.equal(buttons.find(node => node.attr?.bindtap === "buy").attr.disabled, true);
 });
+
+test("WeChat renders sales, remaining stock and sold-out states beside the price", { skip: !process.env.WILDBOY_WCC }, () => {
+  const { spawnSync } = require("node:child_process");
+  const vm = require("node:vm");
+  const page = "pages/product/index.wxml";
+  const result = spawnSync(process.env.WILDBOY_WCC, [page], {
+    cwd: path.join(__dirname, "../dist"), encoding: "utf8", maxBuffer: 2 ** 20,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const env = { window: {}, console };
+  vm.runInNewContext(result.stdout, env);
+  const walk = node => node && typeof node === "object" ? [node, ...(node.children || []).flatMap(walk)] : [];
+  for (const [stock, soldText, expected] of [
+    [26,"已售 26 件",["已售 26 件","剩余 26 件"]],
+    [0,"已售 26 件",["已售 26 件","暂时售罄"]],
+    [26,"已售 0 件",["已售 0 件","剩余 26 件"]],
+    [26,"",["剩余 26 件"]],
+  ]) {
+    env.serialized = JSON.stringify({
+      product: { name:"测试雨衣", stock, sizes:[], colors:[] },
+      gallery: [], contentNodes: [], contentBlocks: [], priceText:"¥10.00", soldText, quantity:1,
+    });
+    const nodes = walk(env.$gwx(page, {})(vm.runInNewContext("JSON.parse(serialized)", env)));
+    const summary = nodes.find(node => node.attr?.class === "stock-summary");
+    assert.ok(summary);
+    assert.deepEqual(Array.from(summary.children, node => node.children.join("")), expected);
+  }
+});

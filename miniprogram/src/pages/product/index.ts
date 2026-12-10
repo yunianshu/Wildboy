@@ -51,6 +51,7 @@ Page({
     draftStock: 0,
     priceText: "",
     originalPriceText: "",
+    soldText: "",
     totalText: "",
     quantity: 1,
     quoteLoading: false,
@@ -124,6 +125,7 @@ Page({
       const product = await request<Product>(`/shop/products/${this.data.id}`);
       if (epoch.valid(current)) {
         const quantity = Math.max(1, Math.min(this.data.quantity, product.stock, 99));
+        const { soldQuantity } = product;
         const variants = product.variants || [];
         const preferred = defaultProductVariant(product);
         const variantPresentation = preferred ? [preferred, ...variants.filter(row => row !== preferred)] : variants;
@@ -134,6 +136,8 @@ Page({
         const unit = selected?.priceCents ?? product.priceCents;
         this.setData({
           quantity,
+          soldText: typeof soldQuantity === "number" && Number.isSafeInteger(soldQuantity) && soldQuantity >= 0
+            ? "已售 " + soldQuantity + " 件" : "",
           hasMixedOptions: variants.length > 1 || sizes.length > 1 || colors.length > 1,
           draftStock: Math.max(0, Math.min(product.stock, 99) - purchaseQuantity(this.data.savedPurchaseLines)),
           selectedVariant: selected?.name ?? "",

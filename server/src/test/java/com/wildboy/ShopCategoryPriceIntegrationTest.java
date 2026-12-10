@@ -87,6 +87,61 @@ class ShopCategoryPriceIntegrationTest {
         .contentType("application/json").content(json.writeValueAsBytes(body)));
   }
 
+  private String salesFixture(String status, int total, boolean paymentConfirmed) {
+    String id = UUID.randomUUID().toString();
+    db.update("""
+        INSERT INTO shop_order(id,order_no,user_id,total_cents,original_total_cents,status,
+            recipient_name,phone,address,paid_at)
+        VALUES(?,?,?,?,?,?,'QA buyer','13800000000','QA address',
+            CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE NULL END)
+        """, id, id.replace("-", ""), owner.id(), total, total, status, paymentConfirmed);
+    return id;
+  }
+
+  private void salesItem(String orderId, ShopModels.Product product, int quantity, String variant) {
+    int original = variant == null ? product.priceCents() : product.variants().stream()
+        .filter(option -> option.name().equals(variant)).findFirst().orElseThrow().priceCents();
+    int total = db.queryForObject("SELECT total_cents FROM shop_order WHERE id=?", Integer.class, orderId);
+    db.update("""
+        INSERT INTO shop_order_item(id,order_id,product_id,product_name,image_url,
+            price_cents,original_price_cents,quantity,product_variant)
+        VALUES(?,?,?,?,?,?,?,?,?)
+        """, UUID.randomUUID().toString(), orderId, product.id(), product.name(), product.imageUrl(),
+        total == 0 ? 0 : original, original, quantity, variant);
+  }
+
+  @Test void publicProductDetailCountsRealPaidItemsAcrossVariantsWithoutChangingStock() throws Exception {
+    var p = create(100, null, null, "ON_SALE");
+    var other = create(100, null, null, "ON_SALE");
+    var styles = productBody(100, null, null, p.version(), "ON_SALE");
+    styles.put("variants", List.of(new ShopModels.ProductVariant("儿童款", 100),
+        new ShopModels.ProductVariant("成人款", 200)));
+    edit(p, styles).andExpect(status().isOk());
+    p = shop.product(p.id(), true);
+    String route = "/api/v1/shop/products/" + p.id();
+    mvc.perform(get(route)).andExpect(status().isOk()).andExpect(jsonPath("$.soldQuantity").value(0));
+    var paid = salesFixture("PAID", 1100, true);
+    salesItem(paid, p, 2, "儿童款");
+    salesItem(paid, p, 3, "成人款");
+    salesItem(paid, other, 3, null);
+    salesItem(salesFixture("SHIPPED", 800, true), p, 4, "成人款");
+    salesItem(salesFixture("PENDING_PAYMENT", 900, false), p, 9, "儿童款");
+    salesItem(salesFixture("CANCELLED", 900, false), p, 9, "儿童款");
+    salesItem(salesFixture("REFUNDED", 900, true), p, 9, "儿童款");
+    salesItem(salesFixture("CONFIRMED_FREE", 0, false), p, 9, "儿童款");
+    salesItem(salesFixture("SHIPPED", 0, false), p, 9, "儿童款");
+    mvc.perform(get(route)).andExpect(status().isOk()).andExpect(jsonPath("$.soldQuantity").value(9))
+        .andExpect(jsonPath("$.stock").value(10));
+    mvc.perform(get("/api/v1/shop/products/" + other.id())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.soldQuantity").value(3));
+    mvc.perform(get("/api/v1/shop/products")).andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].soldQuantity").doesNotExist());
+    db.update("UPDATE shop_order SET status='REFUNDED' WHERE id=?", paid);
+    mvc.perform(get(route)).andExpect(status().isOk()).andExpect(jsonPath("$.soldQuantity").value(4));
+    db.update("UPDATE product SET status='OFF_SHELF' WHERE id=?", p.id());
+    mvc.perform(get(route)).andExpect(status().isNotFound());
+  }
+
   @Test void colorImagesAreOptionalAndOnlyUseConfiguredProductGalleryWithLegacyCompatibility() throws Exception {
     var p = create(100, null, null, "ON_SALE");
     assertThat(p.colorImages()).isEmpty();

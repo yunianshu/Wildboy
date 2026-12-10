@@ -81,6 +81,26 @@ test("styles have independent prices before checkout and are encoded as their ow
   page.onHide();
 });
 
+test("product detail presents the real sales count and hides missing or invalid legacy values", async () => {
+  const { page } = launch();
+  const api = require("../dist/utils/api.js");
+  const previous = api.request;
+  try {
+    for (const [soldQuantity, expected] of [[26, "已售 26 件"], [0, "已售 0 件"],
+      [undefined, ""], [null, ""], [-1, ""], [2.5, ""], ["26", ""]]) {
+      api.request = async url => {
+        assert.equal(url, "/shop/products/hat-1");
+        return { imageUrl: "", stock: 26, priceCents: 500, soldQuantity };
+      };
+      await page.load();
+      assert.equal(page.data.soldText, expected);
+      assert.equal(page.data.product.stock, 26);
+    }
+  } finally {
+    api.request = previous;
+  }
+});
+
 test("the only configured choice in each group is selected without automatically opening checkout", async () => {
   const { page, options } = launch();
   const api = require("../dist/utils/api.js");

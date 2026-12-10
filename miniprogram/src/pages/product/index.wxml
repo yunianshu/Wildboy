@@ -17,7 +17,13 @@
     </view>
     <view class="page product-content">
       <view class="product-title">{{product.name}}</view>
-      <view class="price-line"><view class="price-wrap"><text class="price">{{priceText}}</text><text wx:if="{{originalPriceText}}" class="original-price">{{originalPriceText}}</text></view><text class="stock">{{product.stock ? '库存 ' + product.stock + ' 件' : '暂时售罄'}}</text></view>
+      <view class="price-line">
+        <view class="price-wrap"><text class="price">{{priceText}}</text><text wx:if="{{originalPriceText}}" class="original-price">{{originalPriceText}}</text></view>
+        <view class="stock-summary">
+          <text wx:if="{{soldText}}" class="stock">{{soldText}}</text>
+          <text class="stock {{soldText ? 'stock-after-sales' : ''}}">{{product.stock ? '剩余 ' + product.stock + ' 件' : '暂时售罄'}}</text>
+        </view>
+      </view>
       <view wx:if="{{memberPriceText}}" class="notice">{{tierName || '会员'}}优惠价 {{memberPriceText}} / 件</view>
       <view wx:elif="{{quoteLoading}}" class="muted" aria-role="status">正在核对会员价…</view>
       <view wx:elif="{{quoteError}}" class="muted" bindtap="refreshQuote">会员价暂未确认 · 点击重试</view>

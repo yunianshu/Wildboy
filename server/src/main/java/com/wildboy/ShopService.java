@@ -64,9 +64,18 @@ public class ShopService {
 
   // The category name is resolved at read time so renaming a category updates every product
   // label immediately without touching product rows.
+  private static final String PRODUCT_FROM = " FROM product p LEFT JOIN product_category c ON c.id=p.category_id";
   private static final String PRODUCT_SELECT =
-      "SELECT p.*, c.name AS category_name FROM product p"
-          + " LEFT JOIN product_category c ON c.id=p.category_id";
+      "SELECT p.*, c.name AS category_name, NULL::bigint AS sold_quantity" + PRODUCT_FROM;
+  // Only the public detail needs a sales count. Read it with stock in one SQL snapshot.
+  private static final String PRODUCT_DETAIL_SELECT = """
+      SELECT p.*, c.name AS category_name, (
+        SELECT COALESCE(SUM(i.quantity), 0)
+        FROM shop_order_item i JOIN shop_order o ON o.id=i.order_id
+        WHERE i.product_id=p.id AND o.status IN ('PAID','SHIPPED')
+          AND o.paid_at IS NOT NULL AND o.total_cents > 0
+      ) AS sold_quantity
+      """ + PRODUCT_FROM;
 
   private final RowMapper<Product> productMapper =
       (r, n) ->
@@ -84,7 +93,8 @@ public class ShopService {
               r.getLong("version"),
               r.getObject("created_at", OffsetDateTime.class),
               r.getObject("updated_at", OffsetDateTime.class),
-              readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"), readColorImages(r), readVariants(r), r.getString("default_variant"));
+              readOptions(r, "sizes"), readOptions(r, "colors"), readOptions(r, "gallery_urls"), readColorImages(r), readVariants(r), r.getString("default_variant"),
+              r.getObject("sold_quantity", Long.class));
 
   private static final String ORDER_SELECT = """
       SELECT shop_order.*,
@@ -178,7 +188,7 @@ public class ShopService {
   public Product product(String id, boolean admin) {
     var result =
         db.query(
-            PRODUCT_SELECT + " WHERE p.id=? AND p.archived_at IS NULL" + (admin ? "" : " AND p.status='ON_SALE'"),
+            (admin ? PRODUCT_SELECT : PRODUCT_DETAIL_SELECT) + " WHERE p.id=? AND p.archived_at IS NULL" + (admin ? "" : " AND p.status='ON_SALE'"),
             productMapper,
             id);
     if (result.isEmpty()) throw ApiException.notFound();

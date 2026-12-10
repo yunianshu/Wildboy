@@ -193,9 +193,22 @@ class MembershipMergeMigrationTest {
               'PAID',1,1000,800,'{}',CURRENT_TIMESTAMP)
           """);
       var paidBeforeMigration = db.queryForMap("SELECT * FROM activity_order WHERE id='paid-before-append'");
+      var beforeProductSales = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).target("67").load();
+      assertThat(beforeProductSales.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
+          .containsExactlyInAnyOrder("62", "63", "64", "65", "66", "67");
+      // Flyway's output grouping is not chronological; validate the actual application order.
+      assertThat(db.queryForList("""
+          SELECT version FROM flyway_schema_history
+          WHERE version IN ('62','63','64','65','66','67') ORDER BY installed_rank
+          """, String.class)).containsExactly("62", "63", "64", "65", "66", "67");
+      var originalProducts = db.queryForList("SELECT id, stock, version FROM product ORDER BY id");
+      var originalItems = db.queryForList("SELECT id, order_id, product_id, quantity FROM shop_order_item ORDER BY id");
       var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
-          .containsExactly("62", "63", "64", "65");
+          .containsExactly("68");
+      assertThat(db.queryForObject("SELECT to_regclass('shop_order_item_product_sales_idx') IS NOT NULL", Boolean.class)).isTrue();
+      assertThat(db.queryForList("SELECT id, stock, version FROM product ORDER BY id")).isEqualTo(originalProducts);
+      assertThat(db.queryForList("SELECT id, order_id, product_id, quantity FROM shop_order_item ORDER BY id")).isEqualTo(originalItems);
       assertThat(db.queryForMap("SELECT * FROM activity_order WHERE id='paid-before-append'")).isEqualTo(paidBeforeMigration);
       assertThat(db.queryForObject("SELECT enabled FROM leader_activity_pricing WHERE id=1",Boolean.class)).isFalse();
       assertThat(db.queryForObject("SELECT count(*) FROM registration_append_receipt",Integer.class)).isZero();
