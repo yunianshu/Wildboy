@@ -98,8 +98,8 @@
                   data-kind="variant" data-value="{{item.name}}" bindtap="selectOption"><text class="product-option-label">{{item.name}} · {{item.priceText}}</text></button>
               </view>
             </view>
-            <view wx:if="{{product.sizes.length}}" class="product-options" aria-label="商品尺码">
-              <view class="section-title small-title">尺码</view>
+            <view wx:if="{{product.sizes.length}}" class="product-options" aria-label="商品{{sizeGroupTitle}}">
+              <view class="section-title small-title">{{sizeGroupTitle}}</view>
               <view class="option-list purchase-sizes"><button wx:for="{{product.sizes}}" wx:key="*this" class="product-option {{selectedSize === item ? 'product-option-selected' : ''}}" aria-label="{{item}}{{selectedSize === item ? '，已选' : ''}}" data-kind="size" data-value="{{item}}" bindtap="selectOption"><text class="product-option-label">{{item}}</text></button></view>
             </view>
           </view>

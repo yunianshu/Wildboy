@@ -656,7 +656,7 @@ onUnmounted(() => {
               />
             </label>
             <ProductVariants v-model="form.variants" v-model:default-variant="form.defaultVariant" :disabled="basicBusy" />
-            <ProductOptions class="product-purchase-options" v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="basicBusy" />
+            <ProductOptions class="product-purchase-options" v-model:sizes="form.sizes" :saved-sizes="product?.sizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="basicBusy" />
           </div>
           <ProductGallery :key="productId" v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="basicBusy" @busy="galleryBusy = $event" />
         </form>

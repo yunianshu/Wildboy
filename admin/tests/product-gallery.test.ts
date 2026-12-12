@@ -195,15 +195,39 @@ it("keeps clothing sizes and allows shoes in the same purchase option editor", a
   expect(root.vm.sizes).toEqual(["XL"]);
   const shoeGroup = root.get('[aria-label="鞋码"]');
   expect(shoeGroup.findAll("input").map((box) => box.attributes("value")))
-    .toEqual(Array.from({ length: 26 }, (_, index) => String(25 + index)));
+    .toEqual(["35", "36", "37", "38", "39", "40", "41", "42", "43", "44"]);
+  expect(shoeGroup.text()).toContain("鞋码");
+  expect(shoeGroup.element.closest("details")).toBeNull();
+  expect(root.find('[aria-label="原有其他鞋码"]').exists()).toBe(false);
   await shoeGroup.get('input[value="37"]').setValue(true);
   await shoeGroup.get('input[value="35"]').setValue(true);
   expect(root.vm.sizes).toEqual(["XL", "37", "35"]);
-  expect(root.get(".shoe-size-options summary").text()).toContain("已选 2 个");
   await shoeGroup.get('input[value="37"]').setValue(false);
   expect(root.vm.sizes).toEqual(["XL", "35"]);
   await root.get("textarea").setValue(" 沙色，黑色\n沙色,蓝色 ");
   expect(productColors(root.vm.colors)).toEqual(["沙色", "黑色", "蓝色"]);
+  root.unmount();
+});
+
+it("preserves saved sizes outside the new shoe range unless explicitly deselected", async () => {
+  const root = mount(defineComponent({
+    components: { ProductOptions },
+    setup: () => ({
+      sizes: ref(["34", "44", "47", "M"]),
+      savedSizes: ["34", "44", "47", "M"],
+      colors: ref(""),
+    }),
+    template: '<ProductOptions v-model:sizes="sizes" v-model:colors-text="colors" :saved-sizes="savedSizes" />',
+  }));
+  const legacy = root.get('[aria-label="原有其他鞋码"]');
+  expect(legacy.findAll("input").map(box => box.attributes("value"))).toEqual(["34", "47"]);
+  expect(legacy.get<HTMLInputElement>('input[value="47"]').element.checked).toBe(true);
+  await root.get('[aria-label="鞋码"]').get('input[value="35"]').setValue(true);
+  expect(root.vm.sizes).toEqual(["34", "44", "47", "M", "35"]);
+  await legacy.get('input[value="47"]').setValue(false);
+  expect(root.vm.sizes).toEqual(["34", "44", "M", "35"]);
+  await legacy.get('input[value="47"]').setValue(true);
+  expect(root.vm.sizes).toEqual(["34", "44", "M", "35", "47"]);
   root.unmount();
 });
 

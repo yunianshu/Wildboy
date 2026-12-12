@@ -48,18 +48,36 @@ test("one-dimension hat opens on the first tap; invalid choice cannot progress; 
   page.onHide();
 });
 
-test("numeric shoe sizes remain strings and reach checkout only after a valid choice", () => {
-  const { page, choose, options } = launch({ sizes: ["35", "36", "37"] });
+test("numeric shoe sizes remain strings and reach checkout only after a valid choice", async () => {
+  const { page, choose, options } = launch();
+  const api = require("../dist/utils/api.js");
+  const previous = api.request;
+  let sizes = ["35", "44"];
+  try {
+    api.request = async () => ({ imageUrl: "", stock: 3, priceCents: 1000, sizes });
+    await page.load();
+    assert.equal(page.data.sizeGroupTitle, "鞋码");
+    sizes = ["M", "XL"];
+    await page.load();
+    assert.equal(page.data.sizeGroupTitle, "尺码");
+    sizes = ["M", "44"];
+    await page.load();
+    assert.equal(page.data.sizeGroupTitle, "尺码");
+    sizes = ["35", "44"];
+    await page.load();
+  } finally {
+    api.request = previous;
+  }
   page.buy();
   assert.equal(page.data.purchaseSheetOpen, true);
   choose("size", "34");
   page.confirmPurchaseOptions();
   assert.equal(options.length, 0);
-  choose("size", "36");
-  assert.equal(page.data.selectedSize, "36");
+  choose("size", "44");
+  assert.equal(page.data.selectedSize, "44");
   page.confirmPurchaseOptions();
   assert.equal(options.length, 1);
-  assert.equal(new URL(options[0].url, "https://local.invalid").searchParams.get("size"), "36");
+  assert.equal(new URL(options[0].url, "https://local.invalid").searchParams.get("size"), "44");
 });
 
 test("dismissal does not navigate; reopening retains valid choices; out-of-stock prevents checkout", () => {
@@ -307,11 +325,11 @@ test("WeChat native template renders only configured options and keeps Next stab
   const env = { window: {}, console };
   vm.runInNewContext(result.stdout, env);
   const walk = node => node && typeof node === "object" ? [node, ...(node.children || []).flatMap(walk)] : [];
-  function render({ sizes = [], colors = [], colorPictureRows = [], variantRows = [], variantGroupTitle = "款式",
+  function render({ sizes = [], sizeGroupTitle = "尺码", colors = [], colorPictureRows = [], variantRows = [], variantGroupTitle = "款式",
     selectedVariant = "", selectedSize = "", selectedColor = "", purchaseSheetOpen = true, purchaseRows = [] } = {}) {
     env.serialized = JSON.stringify({ loading: false, error: "", product: { name: "野小子定制头巾", stock: 53, sizes, colors },
       gallery: [], contentNodes: [], contentBlocks: [], colorPictureRows, quantity: 1, selectedSize, selectedColor, purchaseSheetOpen,
-      variantRows, variantGroupTitle, selectedVariant, purchaseRows,
+      variantRows, variantGroupTitle, sizeGroupTitle, selectedVariant, purchaseRows,
     });
     return walk(env.$gwx(pagePath, {})(vm.runInNewContext("JSON.parse(serialized)", env)));
   }
@@ -339,6 +357,11 @@ test("WeChat native template renders only configured options and keeps Next stab
   assert.equal(next(render({ colors:["藏蓝"], purchaseSheetOpen:false })), undefined);
   assert.deepEqual(kind(render({ colors:["藏蓝"] })), ["color"]);
   assert.deepEqual(kind(render({ sizes:["XL"] })), ["size"]);
+  assert.ok(render({ sizes:["XL"] }).some(x => x.attr?.ariaLabel === "商品尺码"));
+  const shoes = render({ sizes:["35","44"], sizeGroupTitle:"鞋码", selectedSize:"44" });
+  assert.ok(shoes.some(x => x.attr?.ariaLabel === "商品鞋码"));
+  assert.deepEqual(shoes.filter(x=>x.attr?.["data-kind"]==="size").map(x=>x.attr["data-value"]), ["35","44"]);
+  assert.equal(Boolean(next(shoes).attr.disabled), false);
   assert.equal(next(render({ colors:["藏蓝"] })).attr.disabled, true);
   assert.equal(next(render({ colors:["藏蓝"], selectedColor:"藏蓝" })).attr.disabled, false);
   assert.equal(next(render({ sizes:["XL"], colors:["藏蓝"], selectedColor:"藏蓝" })).attr.disabled, true);

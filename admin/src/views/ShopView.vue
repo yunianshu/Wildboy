@@ -241,7 +241,9 @@ function closePreview() {
   previewContentLoading.value = false;
   previewContentError.value = "";
 }
+const savedSizes = ref<string[]>([]);
 function openNew() {
+  savedSizes.value = [];
   formError.value = "";
   createUncertain.value = false;
   editingId.value = "";
@@ -266,6 +268,7 @@ function openNew() {
   formOpen.value = true;
 }
 function edit(product: Product) {
+  savedSizes.value = [...(product.sizes || [])];
   formError.value = "";
   createUncertain.value = false;
   editingId.value = product.id;
@@ -776,7 +779,7 @@ useForegroundRefresh(() => {
           />
         </label>
         <ProductVariants v-model="form.variants" v-model:default-variant="form.defaultVariant" :disabled="busy" />
-        <ProductOptions v-model:sizes="form.sizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="busy" />
+        <ProductOptions v-model:sizes="form.sizes" :saved-sizes="savedSizes" v-model:colors-text="form.colorsText" v-model:color-images="form.colorImages" :pictures="[form.imageUrl, ...form.galleryUrls]" :disabled="busy" />
         <ProductGallery v-model:cover="form.imageUrl" v-model:images="form.galleryUrls" :disabled="busy" @busy="galleryBusy = $event" />
       </form>
       <template #footer>

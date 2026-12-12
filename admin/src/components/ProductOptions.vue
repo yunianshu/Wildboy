@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { PRODUCT_SHOE_SIZES, PRODUCT_SIZES, productColors } from "../product-options";
-const props = defineProps<{ disabled?: boolean; pictures?: string[] }>();
+const props = defineProps<{ disabled?: boolean; pictures?: string[]; savedSizes?: readonly string[] }>();
 const sizes = defineModel<string[]>("sizes", { required: true });
 const colorsText = defineModel<string>("colorsText", { required: true });
 const colorImages = defineModel<Record<string, string>>("colorImages", { default: () => ({}) });
 const colors = computed(() => productColors(colorsText.value));
-const shoeSizeCount = computed(() => sizes.value.filter((size) => PRODUCT_SHOE_SIZES.includes(size)).length);
+const legacyShoeSizes = computed(() =>
+  [...new Set(props.savedSizes ?? [])]
+    .filter((size) => /^\d{2}$/.test(size) && !PRODUCT_SHOE_SIZES.includes(size))
+    .sort(),
+);
 const images = computed(() => [...new Set((props.pictures || []).filter(Boolean))]);
 function currentImage(color: string) {
   return images.value.includes(colorImages.value[color]) ? colorImages.value[color] : "";
@@ -23,21 +27,31 @@ function selectImage(color: string, event: Event) {
   <fieldset class="full-field product-options" :disabled="disabled">
     <legend>购买选项（可选）</legend>
     <div class="option-fields">
-      <div role="group" aria-label="尺码">
-        <span class="size-label" aria-hidden="true">尺码</span>
-        <div class="size-list" role="group" aria-label="服装尺码">
-          <label v-for="size in PRODUCT_SIZES" :key="size">
-            <input v-model="sizes" type="checkbox" :value="size" />{{ size }}
-          </label>
+      <div class="size-fields">
+        <div role="group" aria-label="服装尺码">
+          <span class="size-label" aria-hidden="true">服装尺码</span>
+          <div class="size-list">
+            <label v-for="size in PRODUCT_SIZES" :key="size">
+              <input v-model="sizes" type="checkbox" :value="size" />{{ size }}
+            </label>
+          </div>
         </div>
-        <details class="shoe-size-options">
-          <summary>鞋码<span v-if="shoeSizeCount" class="muted">（已选 {{ shoeSizeCount }} 个）</span></summary>
-          <div class="size-list" role="group" aria-label="鞋码">
+        <div role="group" aria-label="鞋码">
+          <span class="size-label" aria-hidden="true">鞋码</span>
+          <div class="size-list shoe-size-list">
             <label v-for="size in PRODUCT_SHOE_SIZES" :key="size">
               <input v-model="sizes" type="checkbox" :value="size" />{{ size }}
             </label>
           </div>
-        </details>
+        </div>
+        <div v-if="legacyShoeSizes.length" role="group" aria-label="原有其他鞋码">
+          <span class="size-label" aria-hidden="true">原有其他鞋码</span>
+          <div class="size-list shoe-size-list">
+            <label v-for="size in legacyShoeSizes" :key="size">
+              <input v-model="sizes" type="checkbox" :value="size" />{{ size }}
+            </label>
+          </div>
+        </div>
       </div>
       <label class="color-field">
         颜色
@@ -82,8 +96,16 @@ function selectImage(color: string, event: Event) {
   display: grid;
   gap: 8px;
 }
+.size-fields {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
 .size-label {
-  display: none;
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
 }
 .size-list {
   display: flex;
@@ -105,12 +127,6 @@ function selectImage(color: string, event: Event) {
   align-items: start;
   gap: 10px 20px;
 }
-.product-purchase-options .size-label {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 13px;
-  font-weight: 600;
-}
 .product-purchase-options .size-list {
   gap: 4px 12px;
 }
@@ -128,18 +144,10 @@ function selectImage(color: string, event: Event) {
 .product-purchase-options .color-field textarea {
   margin: 0;
 }
-.shoe-size-options {
-  margin-top: 4px;
-}
-.shoe-size-options summary {
-  min-height: 32px;
-  line-height: 32px;
-  cursor: pointer;
-}
-.shoe-size-options .size-list {
+.size-fields .shoe-size-list {
   gap: 4px 10px;
 }
-.shoe-size-options .size-list label {
+.shoe-size-list label {
   min-height: 32px;
   min-width: 42px;
 }

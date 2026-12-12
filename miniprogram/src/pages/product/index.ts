@@ -37,6 +37,7 @@ Page({
     variantGroupTitle: "款式",
     variantRows: [] as { name: string; priceText: string }[],
     selectedSize: "",
+    sizeGroupTitle: "尺码",
     selectedColor: "",
     colorPictureRows: [] as { color: string; image: string; index: number }[],
     purchaseSheetOpen: false,
@@ -152,6 +153,7 @@ Page({
           galleryIndex: 0,
           galleryHeights: [],
           galleryHeightPercent: DEFAULT_GALLERY_HEIGHT_PERCENT,
+          sizeGroupTitle: sizes.length > 0 && sizes.every(size => /^\d{2}$/.test(size)) ? "鞋码" : "尺码",
           selectedSize: sizes.includes(this.data.selectedSize) ? this.data.selectedSize : sizes.length === 1 ? sizes[0] : "",
           selectedColor: colors.includes(this.data.selectedColor) ? this.data.selectedColor : colors.length === 1 ? colors[0] : "",
           // Quantity math uses the current price only; the higher original is display-only.
