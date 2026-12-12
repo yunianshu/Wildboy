@@ -40,7 +40,7 @@ test('membership UI has only activity and shop controls and no course entry or d
 });
 test('the summary opens a dialog that can show progress and retry before details are available', () => {
   const markup = require('node:fs').readFileSync(path.join(__dirname, '../src/pages/mine/index.wxml'), 'utf8');
-  assert.match(markup, /<button\b[^>]*wx:if="\{\{membershipSummary\}\}"[^>]*bindtap="openMembership"/);
+  assert.match(markup, /<button\b[^>]*wx:if="\{\{membershipSummary\}\}"[^>]*catchtap="openMembership"/);
   const dialog = markup.match(/<ui-dialog\b[^>]*wx:if="\{\{membershipOpen\}\}"[^>]*>([\s\S]*?)<\/ui-dialog>/);
   assert.ok(dialog, 'the dialog opens while details are pending');
   assert.match(dialog[1], /<button\b[^>]*bindtap="retryMembership"/);

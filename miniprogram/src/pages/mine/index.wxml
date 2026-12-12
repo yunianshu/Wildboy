@@ -7,25 +7,25 @@
     </view>
     <view class="page slate-tab-content my-content">
       <ui-state wx:if="{{loading}}" kind="loading">正在加载账号…</ui-state>
-      <view wx:elif="{{user || loginRequired}}" class="profile {{user ? '' : 'guest'}}">
-        <button class="avatar" bindtap="displayProfile" hover-class="avatar-pressed" aria-label="打开头像与昵称">
+      <view wx:elif="{{user || loginRequired}}" class="profile {{user ? '' : 'guest'}}" bindtap="displayProfile" hover-class="card-pressed">
+        <button class="avatar" catchtap="displayProfile" hover-class="avatar-pressed" hover-stop-propagation="{{true}}" aria-label="打开头像与昵称">
           <image class="{{avatarUrl ? 'avatar-photo' : 'avatar-icon'}}" src="{{avatarUrl || '/assets/icons-slate/user.svg'}}" mode="aspectFill" binderror="avatarError" aria-hidden="{{true}}" />
         </button>
         <view class="profile-main">
           <block wx:if="{{user}}">
-            <button class="profile-name-action" bindtap="displayProfile" hover-class="tap-pressed" aria-label="修改头像与昵称">
+            <button class="profile-name-action" catchtap="displayProfile" hover-class="tap-pressed" hover-stop-propagation="{{true}}" aria-label="修改头像与昵称">
               <text class="profile-name">{{user.nickname || '山野同行者'}}</text>
               <text wx:if="{{user.role === 'ADMIN'}}" class="profile-admin">管理员</text>
             </button>
-            <button wx:if="{{membershipSummary}}" class="identity-action" bindtap="openMembership" hover-class="tap-pressed" aria-label="查看会员身份，{{membershipSummary}}">
+            <button wx:if="{{membershipSummary}}" class="identity-action" catchtap="openMembership" hover-class="tap-pressed" hover-stop-propagation="{{true}}" aria-label="查看会员身份，{{membershipSummary}}">
               <view class="identity-chip"><text>{{membershipSummary}}</text><image class="identity-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
             </button>
-            <button wx:elif="{{membershipFailed}}" class="identity-action" bindtap="retryMembership" hover-class="tap-pressed">身份加载失败，重试</button>
+            <button wx:elif="{{membershipFailed}}" class="identity-action" catchtap="retryMembership" hover-class="tap-pressed" hover-stop-propagation="{{true}}">身份加载失败，重试</button>
             <text wx:else class="identity-pending">正在读取身份…</text>
           </block>
-          <view wx:else class="profile-name" bindtap="displayProfile">一起走进山野</view>
+          <view wx:else class="profile-name">一起走进山野</view>
         </view>
-        <button wx:if="{{loginRequired}}" class="login-button" loading="{{loggingIn}}" disabled="{{loggingIn}}" bindtap="signIn">微信登录</button>
+        <button wx:if="{{loginRequired}}" class="login-button" loading="{{loggingIn}}" disabled="{{loggingIn}}" catchtap="signIn">微信登录</button>
       </view>
       <ui-state wx:if="{{error}}" kind="error">{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
       <view wx:if="{{requiresConsent}}" class="notice">

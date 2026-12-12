@@ -28,20 +28,33 @@ beforeEach(() => {
  api.request=async(path,method,data)=> {calls.push({path,method,data});return {...user,nickname:data.nickname||user.nickname,avatarUrl:data.avatarBase64?"/assets/uploads/avatar-new.png":user.avatarUrl,displayProfileCompleted:true};};
  helpers.readAvatarBase64=async()=>"aW1hZ2U=";
 });
-test("the My page avatar opens profile editing or login without a duplicate menu entry", () => {
+test("the full My profile card opens the existing avatar and nickname entry once", () => {
  const markup = require("node:fs").readFileSync(require.resolve("../dist/pages/mine/index.wxml"), "utf8");
- assert.match(markup, /<button\b[^>]*class="avatar"[^>]*bindtap="displayProfile"/);
+ const [card] = markup.match(/<view\b[^>]*class="profile \{\{[^}]+\}\}"[^>]*>/) || [];
+ assert.ok(card, "the profile container should cover the whole card");
+ const [, handler] = card.match(/\bbindtap="(\w+)"/) || [];
+ assert.equal(handler, "displayProfile");
+ assert.match(card, /\bhover-class="card-pressed"/);
+ assert.match(markup, /<button\b[^>]*class="avatar"[^>]*catchtap="displayProfile"[^>]*aria-label="打开头像与昵称"/);
+ assert.match(markup, /<button\b[^>]*class="profile-name-action"[^>]*catchtap="displayProfile"/);
+ assert.match(markup, /<view wx:else class="profile-name">一起走进山野<\/view>/);
  assert.doesNotMatch(markup, /class="menu-row"[^>]*bindtap="displayProfile"/);
  require("../dist/pages/mine/index.js");
  const mine = { ...definition, data: { user } };
- mine.displayProfile();
+ mine[handler]();
  mine.data.user = null;
  api.hasSession = () => false;
- mine.displayProfile();
+ mine[handler]();
  api.hasSession = () => true;
  mine.data.user = { ...user, wechatVerified: false };
- mine.displayProfile();
+ mine[handler]();
  assert.deepEqual(calls, ["/pages/display-profile/index", "/pages/login/index", "/pages/profile/index"]);
+});
+test("membership, retry and sign-in on the card stop the parent profile tap", () => {
+ const markup = require("node:fs").readFileSync(require.resolve("../dist/pages/mine/index.wxml"), "utf8");
+ assert.match(markup, /class="identity-action" catchtap="openMembership"/);
+ assert.match(markup, /class="identity-action" catchtap="retryMembership"/);
+ assert.match(markup, /class="login-button"[^>]*catchtap="signIn"/);
 });
 test("existing data is loaded and skipping never writes or changes login",async()=>{
  const p=page();await p.load();assert.equal(p.data.nickname,"Existing");p.skip();assert.equal(calls.length,0);assert.equal(back,1);
