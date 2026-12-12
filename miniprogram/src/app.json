@@ -22,7 +22,8 @@
     "pages/display-profile/index",
     "pages/article/index",
     "pages/activity-orders/index",
-    "pages/order-detail/index"
+    "pages/order-detail/index",
+    "pages/admin-roster/index"
   ],
   "window": {
     "navigationBarTitleText": "Wildboy",

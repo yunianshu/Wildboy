@@ -52,6 +52,9 @@
       </view>
       <view class="menu-row" bindtap="profile" hover-class="card-pressed" aria-role="button"><view class="menu-title">报名联系人</view><image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
       <view class="menu-row" bindtap="addresses" hover-class="card-pressed" aria-role="button"><view class="menu-title">收货地址</view><image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+      <view wx:if="{{user && user.role === 'ADMIN' && user.accountSource === 'WECHAT' && user.wechatVerified}}" class="menu-row" bindtap="openAdminRoster" hover-class="card-pressed" aria-role="button">
+        <view class="menu-title">导出活动名单</view><image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" />
+      </view>
       <view class="links">
         <view bindtap="privacy" hover-class="tap-pressed" aria-role="button">隐私政策<image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
         <view bindtap="terms" hover-class="tap-pressed" aria-role="button">用户协议<image class="row-chevron" src="/assets/icons-slate/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>

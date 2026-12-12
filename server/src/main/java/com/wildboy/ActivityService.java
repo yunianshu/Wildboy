@@ -1210,9 +1210,36 @@ public class ActivityService {
     return where;
   }
 
+  public Page<Registration> adminRoster(
+      String activity, RegistrationStatus status, int page, int size, String query) {
+    get(activity, true);
+    var result = registrations(null, activity, status, page, size, query);
+    var entries = result.items().stream().map(registration -> withParticipants(registration,
+        registration.participants().stream().map(p -> new Participant(p.id(), p.participantName(),
+            p.idNumber(), UserService.maskPhone(p.phone()), p.boardingPoint(),
+            p.boardingPointLabel(), p.priceOptionName())).toList())).toList();
+    return new Page<>(entries, result.total(), result.page(), result.size(), result.hasMore());
+  }
+
   public record RosterExportRow(String name, String maskedPhone, String status, OffsetDateTime createdAt, String boardingPoint) {}
 
   public List<RosterExportRow> exportRoster(String activity, RegistrationStatus status, String query) {
+    return rosterExportRows(activity, status, query, false).stream()
+        .map(row -> new RosterExportRow(row.name(), UserService.maskPhone(row.phone()),
+            row.status(), row.createdAt(), row.boardingPoint()))
+        .toList();
+  }
+
+  @Transactional
+  public ActivityRosterCsv exportRosterContacts(
+      String activity, RegistrationStatus status, String query, boolean confirmedOnly, String actor) {
+    var csv = ActivityRosterCsv.format(rosterExportRows(activity, status, query, confirmedOnly));
+    audit(actor, activity, "REGISTRATION_CONTACT_EXPORT");
+    return csv;
+  }
+
+  private List<ActivityRosterCsv.Row> rosterExportRows(
+      String activity, RegistrationStatus status, String query, boolean confirmedOnly) {
     if (get(activity, true).usesActivityOrders()) {
       if (status != null || (query != null && !query.isBlank())) {
         throw new ApiException(400, "INVALID_PAID_ROSTER_FILTER", "收费活动导出仅包含已确认报名");
@@ -1223,19 +1250,20 @@ public class ActivityService {
           WHERE o.activity_id=? AND o.status IN ('PAID', 'CONFIRMED_FREE')
           ORDER BY o.created_at DESC, o.id, p.position
           """,
-          (row, i) -> new RosterExportRow(row.getString("participant_name"),
-              UserService.maskPhone(row.getString("phone")), RegistrationStatus.CONFIRMED.name(),
+          (row, i) -> new ActivityRosterCsv.Row(row.getString("participant_name"),
+              row.getString("phone"), RegistrationStatus.CONFIRMED.name(),
               row.getObject("created_at", OffsetDateTime.class), row.getString("boarding_point")),
           activity);
     }
     var args = new ArrayList<Object>();
-    String where = registrationFilter(null, activity, status, query, args);
+    var effectiveStatus = confirmedOnly ? RegistrationStatus.CONFIRMED : status;
+    String where = registrationFilter(null, activity, effectiveStatus, query, args);
     return db.query(
         "SELECT p.participant_name, p.phone, p.boarding_point, r.status, r.created_at"
             + " FROM registration r JOIN registration_participant p ON p.registration_id=r.id"
             + " WHERE " + where + " ORDER BY r.created_at DESC,r.id,p.position",
-        (row, i) -> new RosterExportRow(row.getString("participant_name"),
-            UserService.maskPhone(row.getString("phone")), row.getString("status"),
+        (row, i) -> new ActivityRosterCsv.Row(row.getString("participant_name"),
+            row.getString("phone"), row.getString("status"),
             row.getObject("created_at", OffsetDateTime.class), row.getString("boarding_point")),
         args.toArray());
   }

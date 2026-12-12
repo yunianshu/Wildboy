@@ -10,6 +10,10 @@
       "page": "pages/mine/index"
     },
     {
+      "action": "disallow",
+      "page": "pages/admin-roster/index"
+    },
+    {
       "action": "allow",
       "page": "*"
     }

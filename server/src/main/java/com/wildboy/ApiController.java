@@ -237,8 +237,7 @@ public class ApiController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @RequestParam(required = false) String query) {
-    activities.get(id, true);
-    return activities.registrations(null, id, status, page, size, query);
+    return activities.adminRoster(id, status, page, size, query);
   }
 
   @GetMapping("/admin/activities/{id}/registrations/export")
@@ -247,6 +246,17 @@ public class ApiController {
       @RequestParam(required = false) String query) {
     return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
         .body(activities.exportRoster(id, status, query));
+  }
+
+  record RosterContactExportInput(
+      RegistrationStatus status, @jakarta.validation.constraints.Size(max = 80) String query, boolean confirmedOnly) {}
+
+  @PostMapping("/admin/activities/{id}/registrations/contact-export")
+  ResponseEntity<ActivityRosterCsv> exportRosterContacts(
+      @PathVariable String id, @Valid @RequestBody RosterContactExportInput input,
+      @AuthenticationPrincipal User user) {
+    return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+        .body(activities.exportRosterContacts(id, input.status(), input.query(), input.confirmedOnly(), user.id()));
   }
 
   @PostMapping("/admin/privacy/encrypt-legacy-identities")

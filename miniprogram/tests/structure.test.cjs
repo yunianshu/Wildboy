@@ -5,9 +5,9 @@ const fs = require("node:fs"),
 const root = path.resolve(__dirname, "../dist");
 test("all registered native pages have compiled JS WXML WXSS JSON", () => {
   const app = JSON.parse(fs.readFileSync(path.join(root, "app.json")));
-  assert.equal(app.pages.length, 23);
+  assert.equal(app.pages.length, 24);
   assert.equal(new Set(app.pages).size, app.pages.length);
-  assert.equal(app.pages.filter((route) => route.includes("admin")).length, 0);
+  assert.deepEqual(app.pages.filter((route) => route.includes("admin")), ["pages/admin-roster/index"]);
   for (const route of [
     "article",
     "home-web",

@@ -143,6 +143,9 @@ class ActivityOrderIntegrationTest {
       assertThat(row.maskedPhone()).isEqualTo("138****8000");
       assertThat(row.status()).isEqualTo("CONFIRMED");
     });
+    var full = activities.exportRosterContacts(a.id(), null, null, true, "fixture");
+    assertThat(full.rowCount()).isEqualTo(3);
+    assertThat(full.csv()).contains("13800138000", "QA waived").doesNotContain("138****8000", "身份证");
   }
   @Test void paidRosterCorrectionsPreserveOrderSnapshotsAndReachTheOwnerAndExport() throws Exception {
     var activity = activity(4);

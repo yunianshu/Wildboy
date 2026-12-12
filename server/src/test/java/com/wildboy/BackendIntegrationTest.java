@@ -1015,7 +1015,7 @@ class BackendIntegrationTest {
     mvc.perform(get(base + "/registrations").header("Authorization", adminToken))
         .andExpect(
             jsonPath("$.items[0].participants[0].participantName").value("Private attendee"))
-        .andExpect(jsonPath("$.items[0].participants[0].phone").value("13800008888"));
+        .andExpect(jsonPath("$.items[0].participants[0].phone").value("138****8888"));
     current = activities.get(draft.id(), true);
     mvc.perform(
             post(base + "/cancel")
@@ -1181,6 +1181,55 @@ class BackendIntegrationTest {
         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PAGE"));
     mvc.perform(get(path + "?status=CONFIRMED").header("Authorization", bearer(user())))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void fullContactRosterIsAdminOnlyAuditedAndKeepsOrdinaryRoutesMasked() throws Exception {
+    Activity a = publish(5);
+    User confirmed = user(), cancelled = user();
+    activities.register(a.id(), confirmed.id(), registrationInput("QA confirmed", "13800000001"));
+    activities.register(a.id(), cancelled.id(), registrationInput("QA cancelled", "13800000002"));
+    activities.cancelOwn(a.id(), cancelled.id());
+    Activity other = publish(5);
+    var otherUser = user();
+    activities.register(other.id(), otherUser.id(), registrationInput("QA unselected", "13800000003"));
+    User admin = auth.user("fixture:full-roster-admin", "QA admin", "ADMIN");
+    String path = "/api/v1/admin/activities/" + a.id() + "/registrations";
+    String export = path + "/contact-export";
+    String body = "{\"confirmedOnly\":true}";
+    var contains = org.hamcrest.Matchers.containsString("13800000001");
+    var not = org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("13800000002"));
+    mvc.perform(post(export).contentType("application/json").content(body))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(post(export).header("Authorization", bearer(confirmed)).contentType("application/json").content(body))
+        .andExpect(status().isForbidden());
+    mvc.perform(get(export).header("Authorization", bearer(admin)))
+        .andExpect(status().isMethodNotAllowed());
+    mvc.perform(post(export).header("Authorization", bearer(admin)).contentType("application/json").content(body))
+        .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.rowCount").value(1)).andExpect(jsonPath("$.csv").value(contains))
+        .andExpect(jsonPath("$.csv").value(not))
+        .andExpect(jsonPath("$.csv").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("13800000003"))))
+        .andExpect(jsonPath("$.csv").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("身份证"))));
+    mvc.perform(post(export).header("Authorization", bearer(admin)).contentType("application/json")
+            .content("{\"status\":\"CANCELLED\",\"query\":\"QA cancelled\"}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.rowCount").value(1))
+        .andExpect(jsonPath("$.csv").value(org.hamcrest.Matchers.containsString("13800000002")));
+    Integer auditCount = db.queryForObject("""
+        SELECT count(*) FROM audit_event
+        WHERE actor_id=? AND entity_id=? AND action='REGISTRATION_CONTACT_EXPORT'
+        """, Integer.class, admin.id(), a.id());
+    assertThat(auditCount).isEqualTo(2);
+    mvc.perform(get(path).header("Authorization", bearer(admin)))
+        .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.not(contains)));
+    String participantId = activities.registrations(confirmed.id(), a.id(), 0, 20)
+        .items().getFirst().participants().getFirst().id();
+    mvc.perform(post("/api/v1/admin/activities/" + a.id() + "/participants/" + participantId + "/reveal")
+            .header("Authorization", bearer(admin)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.phone").value("13800000001"));
+    mvc.perform(get(path + "/export").header("Authorization", bearer(admin)))
+        .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.not(contains)))
+        .andExpect(jsonPath("$[0].maskedPhone").isNotEmpty());
   }
 
   void publishLegalPrivacy2() {

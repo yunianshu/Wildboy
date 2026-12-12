@@ -73,15 +73,8 @@ beforeEach(() => {
       return ok(refund);
     }
     if (url.endsWith("/participants")) return ok([]);
-    if (url.endsWith("/registrations/export"))
-      return ok([
-        {
-          name: "参加者一",
-          maskedPhone: "138****8000",
-          status: "CONFIRMED",
-          createdAt: "2026-01-01T00:00:00Z",
-        },
-      ]);
+    if (url.endsWith("/registrations/contact-export"))
+      return ok({ rowCount: 1, csv: '\uFEFF"姓名","手机号"\r\n"测试报名","13800138000"' });
     if (url.endsWith("/refund")) return ok(refund);
     if (options.method) return ok({ ...order, status: "PENDING_PAYMENT" });
     return ok({
@@ -116,7 +109,7 @@ async function open() {
   await flushPromises();
 }
 describe("activity order management", () => {
-  it("downloads a masked roster scoped to the activity, regardless of the current order filter", async () => {
+  it("downloads the admin contact roster scoped to the activity, regardless of the current order filter", async () => {
     const createObjectURL = vi.fn(() => "blob:roster");
     vi.stubGlobal(
       "URL",
@@ -128,7 +121,7 @@ describe("activity order management", () => {
     const download = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(function (this: HTMLAnchorElement) {
-        expect(this.download).toBe("山野徒步-报名名单-脱敏.csv");
+        expect(this.download).toBe("山野徒步-报名名单.csv");
       });
     const router = await view("/?activityId=a1");
     await wrapper.get('[aria-label="订单状态"]').setValue("PENDING_PAYMENT");
@@ -137,8 +130,9 @@ describe("activity order management", () => {
     await button("导出已确认名单").trigger("click");
     await flushPromises();
     expect(fetcher.mock.calls.at(-1)![0]).toMatch(
-      /\/admin\/activities\/a1\/registrations\/export$/,
+      /\/admin\/activities\/a1\/registrations\/contact-export$/,
     );
+    expect(fetcher.mock.calls.at(-1)![1]).toMatchObject({ method: "POST", cache: "no-store" });
     expect(createObjectURL).toHaveBeenCalledOnce();
     expect(download).toHaveBeenCalledOnce();
     await router.push("/");

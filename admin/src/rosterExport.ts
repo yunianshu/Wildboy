@@ -1,37 +1,10 @@
 import { onUnmounted, ref, watch } from "vue";
 import { currentUser, errorMessage, request } from "./api";
-import { displayDate } from "./forms";
+type RosterContactExport = { rowCount: number; csv: string };
 
-type RosterRow = {
-  name: string;
-  maskedPhone: string;
-  boardingPoint?: string | null;
-  status: "CONFIRMED" | "CANCELLED";
-  createdAt: string;
-};
-
-function saveCsv(entries: RosterRow[], title: string) {
-  const quote = (value: string) => {
-    const safe = /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(value)
-      ? "'" + value
-      : value;
-    return '"' + safe.replaceAll('"', '""') + '"';
-  };
-  const rows = [
-    ["姓名", "手机号（脱敏）", "报名状态", "报名时间（北京时间）", "上车地点"],
-  ];
-  for (const entry of entries) {
-    rows.push([
-      entry.name,
-      entry.maskedPhone,
-      entry.status === "CONFIRMED" ? "已报名" : "已取消",
-      displayDate(entry.createdAt),
-      entry.boardingPoint ?? "",
-    ]);
-  }
-  const csv = rows.map((row) => row.map(quote).join(",")).join("\r\n");
+function saveCsv(csv: string, title: string) {
   const url = URL.createObjectURL(
-    new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
+    new Blob([csv], { type: "text/csv;charset=utf-8" }),
   );
   const link = document.createElement("a");
   link.href = url;
@@ -39,7 +12,7 @@ function saveCsv(entries: RosterRow[], title: string) {
     .replace(/[<>:"/\\|?*]/g, "_")
     .trim()
     .slice(0, 80);
-  link.download = `${name ? name + "-" : ""}报名名单-脱敏.csv`;
+  link.download = `${name ? name + "-" : ""}报名名单.csv`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -70,21 +43,22 @@ export function useRosterExport() {
     controller = attempt;
     exporting.value = true;
     exportError.value = "";
-    const params = new URLSearchParams();
-    if (filters?.query) params.set("query", filters.query);
-    if (filters?.status) params.set("status", filters.status);
-    const endpoint = `/admin/activities/${encodeURIComponent(activityId)}/registrations/export`;
+    const endpoint = '/admin/activities/' + encodeURIComponent(activityId) + '/registrations/contact-export';
     try {
-      const entries = await request<RosterRow[]>(
-        params.size ? `${endpoint}?${params}` : endpoint,
-        {
-          signal: attempt.signal,
-          cache: "no-store",
-        },
-      );
+      const result = await request<RosterContactExport>(endpoint, {
+        method: "POST",
+        body: JSON.stringify({
+          query: filters?.query || undefined,
+          status: filters?.status || undefined,
+        }),
+        signal: attempt.signal,
+        cache: "no-store",
+      });
       if (attempt.signal.aborted) return;
-      if (!entries.length) exportError.value = "没有可导出的报名记录。";
-      else saveCsv(entries, title);
+      if (!Number.isInteger(result.rowCount) || result.rowCount < 0 || typeof result.csv !== "string") {
+        exportError.value = "名单格式异常，请重试。";
+      } else if (result.rowCount === 0) exportError.value = "没有可导出的报名记录。";
+      else saveCsv(result.csv, title);
     } catch (e) {
       if (!attempt.signal.aborted) exportError.value = errorMessage(e);
     } finally {

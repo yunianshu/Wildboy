@@ -280,6 +280,13 @@ Page({
     if (this.data.user.accountSource !== "WECHAT" || !this.data.user.wechatVerified) { this.profile(); return; }
     wx.navigateTo({ url: "/pages/display-profile/index" });
   },
+  openAdminRoster() {
+    const user = this.data.user;
+    if (this._viewSession === sessionVersion() && hasSession()
+        && user?.role === "ADMIN" && user.accountSource === "WECHAT" && user.wechatVerified === true) {
+      wx.navigateTo({ url: "/pages/admin-roster/index" });
+    }
+  },
   avatarError() { this.setData({ avatarUrl: "" }); },
   profile() {
     wx.navigateTo({ url: "/pages/profile/index" });

@@ -1,0 +1,19 @@
+<view class="page admin-roster page-motion {{pageMotionClass}}">
+  <ui-state wx:if="{{error}}" kind="error">
+    {{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button>
+  </ui-state>
+  <view wx:if="{{allowed}}">
+    <view wx:for="{{items}}" wx:key="id" class="roster-activity">
+      <view class="roster-description">
+        <view class="roster-title">{{item.title}}</view>
+        <view class="muted roster-date">{{item.date}}{{item.date ? ' · ' : ''}}{{item.count}} 人报名</view>
+      </view>
+      <button class="secondary roster-button" data-id="{{item.id}}" bindtap="shareRoster"
+        loading="{{exportingId === item.id}}" disabled="{{!!exportingId || !item.count}}">分享名单</button>
+    </view>
+    <ui-state wx:if="{{!items.length && !loading && !error}}" kind="empty">暂无已发布活动</ui-state>
+    <button wx:if="{{hasMore && !loading && !error}}" class="secondary ui-button ui-button-block" bindtap="more">加载更多</button>
+  </view>
+  <ui-state wx:if="{{loading}}" kind="loading">正在加载活动…</ui-state>
+</view>
+<app-confirm wx:if="{{appDialog}}" ticket="{{appDialog.ticket}}" title="{{appDialog.title}}" content="{{appDialog.content}}" confirm-text="{{appDialog.confirmText}}" cancel-text="{{appDialog.cancelText}}" danger="{{appDialog.danger}}" single="{{!appDialog.showCancel}}" bindaccept="acceptAppDialog" binddismiss="dismissAppDialog" />

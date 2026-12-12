@@ -1,0 +1,5 @@
+.roster-activity { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 10px; border-radius: 12px; background: var(--rf-surface); }
+.roster-description { flex: 1; min-width: 0; }
+.roster-title { color: var(--rf-ink); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.roster-date { margin-top: 4px; font-size: 12px; }
+button.roster-button { flex: 0 0 auto; min-height: 44px; width: auto; margin: 0; padding: 0 12px; font-size: 13px; }
