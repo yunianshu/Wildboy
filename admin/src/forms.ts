@@ -3,6 +3,7 @@ import { routeStepError } from "./activityRouteDetails";
 
 export const maxBoardingPoints = 20;
 export const maxBoardingPointLength = 200;
+export const ACTIVITY_GALLERY_LIMIT = 12;
 
 export function toShanghaiInput(value: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return "";
@@ -60,10 +61,10 @@ export function validateActivity(input: ActivityInput, registered = 0, requireSc
   if (!imageUrlValid(input.coverUrl))
     errors.coverUrl = "封面须为 HTTPS 图片地址或 /assets/ 路径";
   if (
-    input.galleryUrls.length > 8 ||
+    input.galleryUrls.length > ACTIVITY_GALLERY_LIMIT ||
     input.galleryUrls.some((url) => !imageUrlValid(url))
   )
-    errors.galleryUrls = "最多 8 张图片，使用 HTTPS 地址或 /assets/ 路径";
+    errors.galleryUrls = `最多 ${ACTIVITY_GALLERY_LIMIT} 张图片，使用 HTTPS 地址或 /assets/ 路径`;
   const gear = input.recommendedGearUrls ?? [];
   if (gear.length > 8 || gear.some((url) => url.length > 2048 || !imageUrlValid(url)))
     errors.recommendedGearUrls = "建议装备最多 8 张，请使用有效图片";

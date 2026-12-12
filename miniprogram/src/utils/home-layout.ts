@@ -1,5 +1,11 @@
 import { mediaUrl } from "./api";
 import { Activity, Home } from "./models";
+import {
+  HOME_ACTIVITY_COUNT,
+  HOME_ACTIVITY_LIMIT,
+  HOME_EQUIPMENT_COUNT,
+  HOME_EQUIPMENT_LIMIT,
+} from "./home";
 import { safeHomeWebUrl } from "./home-web";
 import {
   defaultShortcutViews,
@@ -247,7 +253,7 @@ export const defaultActivitiesHeader: HomeActivitiesHeader = {
   eyebrow: "FIND YOUR NEXT ADVENTURE",
   title: "正在发生的山野",
   showAllLink: true,
-  maxCount: 6,
+  maxCount: HOME_ACTIVITY_COUNT,
   autoFill: true,
 };
 
@@ -258,7 +264,7 @@ export const defaultShopView: HomeShopView = {
   bannerTitle: "把山野，装进行囊",
   bannerCta: "去逛逛",
   showProducts: true,
-  maxCount: 4,
+  maxCount: HOME_EQUIPMENT_COUNT,
 };
 
 export const defaultGalleryView: HomeGalleryView = {
@@ -645,10 +651,11 @@ export function normalizePublicHomeLayout(payload: PublicHomeLayoutPayload) {
     showAllLink: raw.activities?.showAllLink !== false,
     maxCount:
       typeof raw.activities?.maxCount === "number" &&
+      Number.isInteger(raw.activities.maxCount) &&
       raw.activities.maxCount >= 1 &&
-      raw.activities.maxCount <= 12
+      raw.activities.maxCount <= HOME_ACTIVITY_LIMIT
         ? raw.activities.maxCount
-        : 6,
+        : defaultActivitiesHeader.maxCount,
     autoFill: raw.activities?.autoFill !== false,
   };
 
@@ -673,10 +680,11 @@ export function normalizePublicHomeLayout(payload: PublicHomeLayoutPayload) {
     showProducts: raw.shop?.showProducts !== false,
     maxCount:
       typeof raw.shop?.maxCount === "number" &&
+      Number.isInteger(raw.shop.maxCount) &&
       raw.shop.maxCount >= 1 &&
-      raw.shop.maxCount <= 8
+      raw.shop.maxCount <= HOME_EQUIPMENT_LIMIT
         ? raw.shop.maxCount
-        : 4,
+        : defaultShopView.maxCount,
   };
 
   const slides: HomeGallerySlideView[] = Array.isArray(raw.gallery?.slides)

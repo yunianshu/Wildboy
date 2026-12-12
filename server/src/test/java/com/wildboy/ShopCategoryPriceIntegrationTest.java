@@ -382,6 +382,45 @@ class ShopCategoryPriceIntegrationTest {
     assertThat(shop.product(p.id(), true).stock()).isEqualTo(10);
   }
 
+  @Test void shoesCanUseManyNumericSizesAndTwelveOrderedGalleryImages() throws Exception {
+    String adminPath = "/api/v1/admin/shop/products";
+    var body = productBody(100, null, null, null, "ON_SALE");
+    body.put("name", "Synthetic hiking shoes");
+    body.put("sizes", List.of("50", "37", "36", "35", "34", "25"));
+    var photos = java.util.stream.IntStream.rangeClosed(1, 13)
+        .mapToObj(i -> "https://example.com/shoe-" + i + ".jpg").toList();
+    body.put("galleryUrls", photos.subList(0, 12));
+    var result = mvc.perform(post(adminPath).header("Authorization", adminToken)
+        .contentType("application/json").content(json.writeValueAsBytes(body)))
+        .andExpect(status().isCreated()).andReturn();
+    var product = json.readValue(result.getResponse().getContentAsByteArray(), ShopModels.Product.class);
+    assertThat(product.sizes()).containsExactly("25", "34", "35", "36", "37", "50");
+    assertThat(product.galleryUrls()).containsExactlyElementsOf(photos.subList(0, 12));
+    mvc.perform(get("/api/v1/shop/products/" + product.id()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.sizes[2]").value("35"))
+        .andExpect(jsonPath("$.galleryUrls.length()").value(12))
+        .andExpect(jsonPath("$.galleryUrls[11]").value(photos.get(11)));
+    var invalidSize = productBody(100, null, null, product.version(), "ON_SALE");
+    invalidSize.put("sizes", List.of("24", "51"));
+    edit(product, invalidSize).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PRODUCT_OPTIONS"));
+    var tooMany = productBody(100, null, null, product.version(), "ON_SALE");
+    tooMany.put("galleryUrls", photos);
+    edit(product, tooMany).andExpect(status().isBadRequest());
+    assertThat(shop.product(product.id(), true).galleryUrls()).containsExactlyElementsOf(photos.subList(0, 12));
+    assertThatThrownBy(() -> shop.createOrder(owner.id(), variantOrder(List.of(
+        new ShopModels.OrderItemInput(product.id(), 1, "38", null)))))
+        .isInstanceOf(ApiException.class);
+    assertThat(shop.product(product.id(), true).stock()).isEqualTo(10);
+    var order = shop.createOrder(owner.id(), variantOrder(List.of(
+        new ShopModels.OrderItemInput(product.id(), 2, "35", null),
+        new ShopModels.OrderItemInput(product.id(), 1, "36", null))));
+    assertThat(shop.order(order.id(), owner.id(), false).items())
+        .extracting(ShopModels.OrderItem::size, ShopModels.OrderItem::quantity)
+        .containsExactlyInAnyOrder(tuple("35", 2), tuple("36", 1));
+    assertThat(shop.product(product.id(), true).stock()).isEqualTo(7);
+  }
+
   @Test void defaultVariantIsVersionedOptionalAndDoesNotChangeAnyQuotedPrices() throws Exception {
     String adminPath = "/api/v1/admin/shop/products";
     var body = productBody(2000, null, null, null, "ON_SALE");

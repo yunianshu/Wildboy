@@ -1,4 +1,6 @@
 export const PRODUCT_SIZES = ["S", "M", "L", "XL", "XXL"] as const;
+export const PRODUCT_SHOE_SIZES = Array.from({ length: 26 }, (_, index) => String(25 + index));
+export const PRODUCT_GALLERY_LIMIT = 12;
 export function productColors(text: string): string[] {
   return [
     ...new Set(

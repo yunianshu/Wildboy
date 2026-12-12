@@ -78,7 +78,7 @@ function responses(items) {
     calls.push({ path, method });
     return path === "/home/shortcuts"
       ? { version: 0, items: homeEntries }
-      : path === "/home"
+      : path === "/home?expandedCards=1"
         ? home
         : {
             items: path.startsWith("/articles") ? [] : items,
@@ -116,16 +116,16 @@ test("home fourth shortcut is Wildboy without renaming the leisure activity cate
 test("zero real activities remains empty, never fabricates signups", () => {
   assert.deepEqual(homeActivitySlots([]), []);
 });
-for (const count of [1, 2, 3, 4, 5, 6, 7, 10]) {
-  test(`${count} real activities displays at most six ordered activities without repetition`, () => {
+for (const count of [1, 2, 3, 4, 5, 6, 7, 10, 11]) {
+  test(`${count} real activities displays at most ten ordered activities without repetition`, () => {
     const source = Array.from({ length: count }, (_, i) => activity(`a-${i}`));
     const before = structuredClone(source);
     const slots = homeActivitySlots(source);
-    assert.equal(slots.length, Math.min(count, 6));
+    assert.equal(slots.length, Math.min(count, 10));
     assert.equal(new Set(slots.map((x) => x.slotKey)).size, slots.length);
     assert.deepEqual(
       slots.map((x) => x.id),
-      source.slice(0, 6).map((x) => x.id),
+      source.slice(0, 10).map((x) => x.id),
     );
     assert.deepEqual(source, before);
     assert.deepEqual(
@@ -134,16 +134,16 @@ for (const count of [1, 2, 3, 4, 5, 6, 7, 10]) {
     );
   });
 }
-test("home requests six activities and cards navigate using original IDs", async () => {
+test("home requests ten activities and cards navigate using original IDs", async () => {
   responses([activity("real-1"), activity("real-2")]);
   const p = page();
   await p.load();
   assert.deepEqual(calls, [
-    { path: "/home/layout?webLinks=1", method: "GET" },
+    { path: "/home/layout?webLinks=1&expandedCards=1", method: "GET" },
     { path: "/articles?page=0&size=10", method: "GET" },
     { path: "/home/shortcuts", method: "GET" },
-    { path: "/home", method: "GET" },
-    { path: "/activities?page=0&size=6", method: "GET" },
+    { path: "/home?expandedCards=1", method: "GET" },
+    { path: "/activities?page=0&size=10", method: "GET" },
   ]);
   assert.equal(p.data.items.length, 2);
   assert.equal(p.onReachBottom, undefined);
@@ -163,7 +163,7 @@ test("homepage cards show an activity's lowest price rather than the range", asy
 test("without articles the carousel uses activity banners and their original IDs", async () => {
   const request = api.request;
   api.request = (path) =>
-    path === "/home" ? Promise.resolve({ ...home, banners: [banner] }) : request(path);
+    path === "/home?expandedCards=1" ? Promise.resolve({ ...home, banners: [banner] }) : request(path);
   const p = page();
   await p.load();
   assert.deepEqual(p.data.articles, []);
@@ -178,7 +178,7 @@ test("carousel opens article and official shortcut resolves current designation"
   api.request = async (path) =>
     path === "/home/shortcuts"
       ? { version: 0, items: homeEntries }
-      : path === "/home"
+      : path === "/home?expandedCards=1"
         ? home
         : {
             items: path.startsWith("/articles")
@@ -205,20 +205,20 @@ test("carousel opens article and official shortcut resolves current designation"
   ]);
   assert.equal(storage.has("wildboy-category"), false);
 });
-test("equipment uses the first four real products and shows only actual discounts", async () => {
+test("equipment uses up to twelve real products and shows only actual discounts", async () => {
   const products = [
     { ...equipment("sale", 10900, 12900), priceLabel: "¥109.00" },
     equipment("same"),
     equipment("third"),
     equipment("fourth"),
-    equipment("fifth"),
+    ...Array.from({ length: 9 }, (_, i) => equipment("extra-" + i)),
   ];
   const request = api.request;
   api.request = (path) =>
-    path === "/home" ? Promise.resolve({ ...home, equipment: products }) : request(path);
+    path === "/home?expandedCards=1" ? Promise.resolve({ ...home, equipment: products }) : request(path);
   const p = page();
   await p.load();
-  assert.deepEqual(p.data.equipment.map((item) => item.id), ["sale", "same", "third", "fourth"]);
+  assert.deepEqual(p.data.equipment.map((item) => item.id), products.slice(0, 12).map((product) => product.id));
   assert.equal(p.data.equipment[0].priceLabel, "¥109.00");
   assert.equal(p.data.equipment[0].originalPriceText, "¥129.00");
   assert.equal(p.data.equipment[1].priceLabel, "¥129.00");
@@ -230,7 +230,7 @@ test("equipment failure leaves activities usable and its retry reads only equipm
   responses([activity("a")]);
   const request = api.request;
   api.request = (path) =>
-    path === "/home" ? Promise.reject(new Error("装备暂不可用")) : request(path);
+    path === "/home?expandedCards=1" ? Promise.reject(new Error("装备暂不可用")) : request(path);
   const p = page();
   await p.load();
   assert.equal(p.data.equipmentError, "装备暂不可用");
@@ -245,7 +245,7 @@ test("equipment failure leaves activities usable and its retry reads only equipm
   };
   await p.retryEquipment();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls, ["/home"]);
+  assert.deepEqual(calls, ["/home?expandedCards=1"]);
   assert.equal(p.data.equipmentError, "");
   assert.deepEqual(p.data.equipment.map((item) => item.id), ["only-item"]);
   assert.deepEqual(p.data.items.map((item) => item.id), ["a"]);
@@ -277,7 +277,7 @@ test("empty refresh removes old activities; failure offers retry without fake da
   api.request = (path) =>
     path.startsWith("/activities")
       ? Promise.reject(new Error("网络失败"))
-      : path === "/home"
+      : path === "/home?expandedCards=1"
         ? Promise.resolve({ ...home, equipment: [equipment("ready")] })
         : request(path);
   await p.load();
@@ -294,11 +294,11 @@ test("empty refresh removes old activities; failure offers retry without fake da
 test("late refresh cannot overwrite newer activities", async () => {
   let resolveOld;
   api.request = async (path) =>
-    path === "/home/layout?webLinks=1"
+    path === "/home/layout?webLinks=1&expandedCards=1"
       ? null
       : path === "/home/shortcuts"
         ? { version: 0, items: homeEntries }
-        : path === "/home"
+        : path === "/home?expandedCards=1"
           ? home
           : path.startsWith("/articles")
             ? { items: [] }
@@ -320,11 +320,11 @@ test("late refresh cannot overwrite newer activities", async () => {
 test("unload invalidates inflight home response", async () => {
   let finish;
   api.request = async (path) =>
-    path === "/home/layout?webLinks=1"
+    path === "/home/layout?webLinks=1&expandedCards=1"
       ? null
       : path === "/home/shortcuts"
         ? { version: 0, items: homeEntries }
-        : path === "/home"
+        : path === "/home?expandedCards=1"
           ? home
           : path.startsWith("/articles")
             ? { items: [] }
@@ -354,7 +354,7 @@ test("a managed home ignores late legacy failures and keeps curated content on r
   };
   api.request = async (path) => {
     calls.push(path);
-    if (path === "/home/layout?webLinks=1") return layoutAvailable ? layout : null;
+    if (path === "/home/layout?webLinks=1&expandedCards=1") return layoutAvailable ? layout : null;
     if (path.startsWith("/articles")) return { items: [] };
     if (!layoutAvailable) return legacyPending;
     throw new Error("旧接口离线");
@@ -381,6 +381,41 @@ test("a managed home ignores late legacy failures and keeps curated content on r
   assert.equal(p.data.shortcutError, "");
   await p.openCategory({ currentTarget: { dataset: { slot: 1 } } });
   assert.deepEqual(navigation, ["/pages/shop/index"]);
+});
+test("managed home uses 10 and 12 defaults or saved counts, retaining resolved order", async () => {
+  const activityFeed = Array.from({ length: 12 }, (_, i) => activity("featured-" + i));
+  const equipmentFeed = Array.from({ length: 15 }, (_, i) => equipment("ranked-" + i));
+  let counts = {};
+  api.request = async (path) => {
+    calls.push(path);
+    if (path === "/home/layout?webLinks=1&expandedCards=1") {
+      return {
+        layout: {
+          modules: [],
+          activities: counts.activities,
+          shop: counts.shop,
+        },
+        featuredActivities: activityFeed,
+        featuredEquipment: equipmentFeed,
+      };
+    }
+    if (path === "/home") return home; // Configured home fetches only legacy carousel banners.
+    if (path.startsWith("/articles")) return { items: [] };
+    throw new Error("unexpected request " + path);
+  };
+  const p = page();
+  await p.load();
+  assert.deepEqual(p.data.items.map((x) => x.id), activityFeed.slice(0, 10).map((x) => x.id));
+  assert.deepEqual(p.data.equipment.map((x) => x.id), equipmentFeed.slice(0, 12).map((x) => x.id));
+  counts = { activities: { maxCount: 7 }, shop: { maxCount: 13 } };
+  await p.load();
+  assert.deepEqual(p.data.items.map((x) => x.id), activityFeed.slice(0, 7).map((x) => x.id));
+  assert.deepEqual(p.data.equipment.map((x) => x.id), equipmentFeed.slice(0, 13).map((x) => x.id));
+  counts = { activities: { maxCount: 4.5 }, shop: { maxCount: 25 } };
+  await p.load();
+  assert.equal(p.data.items.length, 10);
+  assert.equal(p.data.equipment.length, 12);
+  assert.ok(!calls.some((path) => path.startsWith("/activities?")));
 });
 test("all activities clears an earlier category and keeps separate pagination route", async () => {
   const p = page();

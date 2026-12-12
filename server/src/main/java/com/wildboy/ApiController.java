@@ -260,7 +260,7 @@ public class ApiController {
   }
 
   @GetMapping("/home")
-  Map<String, Object> home() {
+  Map<String, Object> home(@RequestParam(defaultValue = "0") String expandedCards) {
     var featured = activities.list(null, 0, 3, false).items();
     var banners =
         featured.stream()
@@ -289,7 +289,7 @@ public class ApiController {
             Map.of("code", "LEISURE", "name", "休闲活动")),
         "equipment",
         shop.products(false).stream()
-            .limit(6)
+            .limit("1".equals(expandedCards) ? HomeLayoutService.DEFAULT_EQUIPMENT_COUNT : 6)
             .map(
                 product ->
                     Map.of(

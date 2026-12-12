@@ -315,6 +315,14 @@ describe("HomeLayoutView modular workbench", () => {
     await cards[1]!.trigger("dragend", { dataTransfer });
     await cards[2]!.trigger("drop", { dataTransfer });
     expect(activityTitles()).toEqual(["路线C", "路线B", "路线A"]);
+    const activityCount = w.get('.editor-panel input[type="number"]');
+    expect(activityCount.attributes("max")).toBe("12");
+    await activityCount.setValue(2);
+    expect(activityTitles()).toEqual(["路线C", "路线B", "路线A"]);
+    expect(activityCards()[2]!.text()).toContain("超出当前设置的展示数量");
+    expect(w.findAll(".pv-activity-card")).toHaveLength(2);
+    await activityCount.setValue(10);
+    expect(w.findAll(".featured-activities .activity-empty-slot")).toHaveLength(7);
     const activityPreview = w.findAll(".pv-activity-card");
     expect(activityPreview.slice(0, 3).map((card) => card.text())).toEqual([
       expect.stringMatching(/路线C.*漳州/),
@@ -414,6 +422,13 @@ describe("HomeLayoutView modular workbench", () => {
     expect(productCards().map((card) => card.get("strong").text())).toEqual(
       rankedNames,
     );
+    expect(count.attributes("max")).toBe("24");
+    await count.setValue(2);
+    expect(productCards().map((card) => card.get("strong").text())).toEqual(rankedNames);
+    expect(productCards()[2]!.text()).toContain("超出当前设置的展示件数");
+    expect(w.findAll(".pv-product-card")).toHaveLength(2);
+    await count.setValue(12);
+    expect(workbench.findAll(".activity-empty-slot")).toHaveLength(9);
     const productPreview = w.findAll(".pv-product-card");
     expect(productPreview.map((card) => card.text())).toEqual(
       rankedNames.map((name) => expect.stringContaining(name)),
@@ -458,6 +473,8 @@ describe("HomeLayoutView modular workbench", () => {
     expect(saved.shortcuts.items[2].wechatArticleUrl).toBe(
       "https://mp.weixin.qq.com/s?__biz=example&mid=123",
     );
+    expect(saved.activities.maxCount).toBe(10);
+    expect(saved.shop.maxCount).toBe(12);
     expect(saved.shop.featuredProductIds).toEqual(["lamp", "pole", "pack"]);
     expect(saved.footer.brandWidthPx).toBe(300);
     expect(saved.footer.brandImageUrl).toBe(

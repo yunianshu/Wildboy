@@ -561,6 +561,14 @@ const activeShortcutIdx = ref(0);
 const loading = ref(false);
 const saving = ref(false);
 const HERO_IMAGE_LIMIT = 8;
+const DEFAULT_ACTIVITY_COUNT = 10;
+const ACTIVITY_COUNT_LIMIT = 12;
+const DEFAULT_EQUIPMENT_COUNT = 12;
+const EQUIPMENT_COUNT_LIMIT = 24;
+
+function isDisplayCount(value: unknown, limit: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= limit;
+}
 const DEFAULT_HERO_IMAGE = '/assets/hero-hiking.jpg';
 const heroImageUploading = ref(false);
 const galleryImageUploading = ref(false);
@@ -686,6 +694,8 @@ function normalizeLoaded(raw: HomeLayoutConfig): HomeLayoutConfig {
       popupImages: imgs,
     };
   });
+  copy.activities.maxCount ??= DEFAULT_ACTIVITY_COUNT;
+  copy.shop.maxCount ??= DEFAULT_EQUIPMENT_COUNT;
   copy.activities.featuredActivityIds =
     copy.activities.featuredActivityIds || [];
   copy.shop.featuredProductIds = copy.shop.featuredProductIds || [];
@@ -903,14 +913,17 @@ function dropModule(toIdx: number) {
   dragModuleIdx.value = null;
 }
 
-// Featured activities 6-slot workbench: fill, reorder, drag-swap & remove
+// Featured activities workbench: fill, reorder, drag-swap & remove
 const dragActivityIdx = ref<number | null>(null);
 const overActivityIdx = ref<number | null>(null);
 
+const activityDisplayCount = computed(() => {
+  const count = layout.value?.activities.maxCount;
+  return isDisplayCount(count, ACTIVITY_COUNT_LIMIT) ? count : 0;
+});
 const activitySlotCount = computed(() => {
-  const max = Number(layout.value?.activities.maxCount) || 6;
   const filled = layout.value?.activities.featuredActivityIds.length ?? 0;
-  return Math.min(12, Math.max(1, max, filled));
+  return Math.max(1, activityDisplayCount.value, filled);
 });
 
 const activitySlots = computed(() => {
@@ -930,7 +943,7 @@ const nextActivitySlotIndex = computed(() => {
 function addFeaturedActivity(id: string) {
   if (!layout.value) return;
   const list = layout.value.activities.featuredActivityIds;
-  if (list.length >= 12 || list.includes(id)) return;
+  if (list.length >= ACTIVITY_COUNT_LIMIT || list.includes(id)) return;
   list.push(id);
 }
 
@@ -1045,8 +1058,8 @@ const dragProductId = ref("");
 const overProductId = ref("");
 const productIds = computed(() => layout.value?.shop.featuredProductIds ?? []);
 const productDisplayCount = computed(() => {
-  const count = Number(layout.value?.shop.maxCount);
-  return Number.isInteger(count) && count >= 1 && count <= 8 ? count : 0;
+  const count = layout.value?.shop.maxCount;
+  return isDisplayCount(count, EQUIPMENT_COUNT_LIMIT) ? count : 0;
 });
 const productSlotCount = computed(() => Math.max(1, productDisplayCount.value, productIds.value.length));
 const productSlots = computed(() =>
@@ -1224,6 +1237,16 @@ async function save() {
   if (!layout.value || saving.value || batchImageUploading.value || conflict.value) return;
   error.value = "";
   success.value = "";
+  if (!isDisplayCount(layout.value.activities.maxCount, ACTIVITY_COUNT_LIMIT)) {
+    activeModule.value = "ACTIVITIES";
+    error.value = '首页活动展示数量须填写 1–' + ACTIVITY_COUNT_LIMIT + ' 的整数。';
+    return;
+  }
+  if (!isDisplayCount(layout.value.shop.maxCount, EQUIPMENT_COUNT_LIMIT)) {
+    activeModule.value = "SHOP";
+    error.value = '首页装备展示数量须填写 1–' + EQUIPMENT_COUNT_LIMIT + ' 的整数。';
+    return;
+  }
   saving.value = true;
   try {
     const saved = await request<HomeLayoutConfig>("/admin/home/layout", {
@@ -2000,7 +2023,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 3. ACTIVITIES (Drag-sort 6 activities!) -->
+        <!-- 3. ACTIVITIES -->
         <div v-else-if="activeModule === 'ACTIVITIES'" class="editor-panel">
           <h2>首页精选活动</h2>
           <div class="field-row">
@@ -2018,7 +2041,8 @@ onUnmounted(() => {
                 v-model.number="layout.activities.maxCount"
                 type="number"
                 min="1"
-                max="12"
+                :max="ACTIVITY_COUNT_LIMIT"
+                step="1"
               />
             </label>
           </div>
@@ -2079,6 +2103,7 @@ onUnmounted(() => {
                       <small class="muted">{{
                         slot.activity?.location || "活动详情同步中"
                       }}</small>
+                      <small v-if="activityDisplayCount && slot.index >= activityDisplayCount" class="muted">超出当前设置的展示数量</small>
                       <div class="slot-card-actions">
                         <button
                           type="button"
@@ -2161,7 +2186,7 @@ onUnmounted(() => {
                     type="button"
                     class="candidate-card-btn"
                     :disabled="
-                      saving || layout.activities.featuredActivityIds.length >= 12
+                      saving || layout.activities.featuredActivityIds.length >= ACTIVITY_COUNT_LIMIT
                     "
                     @click="addFeaturedActivity(act.id)"
                   >
@@ -2290,7 +2315,8 @@ onUnmounted(() => {
                     v-model.number="layout.shop.maxCount"
                     type="number"
                     min="1"
-                    max="8"
+                    :max="EQUIPMENT_COUNT_LIMIT"
+                    step="1"
                   />
                 </label>
                 <label class="field checkbox-field">

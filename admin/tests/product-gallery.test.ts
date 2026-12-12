@@ -53,7 +53,7 @@ it("takes one multi-file selection, uploading the cover and subsequent photos in
   try {
     expect(root.findAllComponents(ImageUpload)).toHaveLength(1);
     const uploader = root.getComponent(ImageUpload);
-    expect(uploader.props("maxFiles")).toBe(9);
+    expect(uploader.props("maxFiles")).toBe(13);
     const picker = uploader.get<HTMLInputElement>('input[type="file"]');
     expect(picker.element.multiple).toBe(true);
     const names = ["cover.png", "front.png", "back.png"];
@@ -108,7 +108,7 @@ it("appends to existing photos, skips duplicates and promotes the next photo whe
   const root = mountGallery(cover, [front]);
   try {
     const uploader = root.getComponent(ImageUpload);
-    expect(uploader.props("maxFiles")).toBe(7);
+    expect(uploader.props("maxFiles")).toBe(11);
     for (const url of [back, cover, back]) {
       uploader.vm.$emit("uploaded", url);
       await root.vm.$nextTick();
@@ -141,7 +141,7 @@ it("appends to existing photos, skips duplicates and promotes the next photo whe
 
 it("rejects an oversized selection before upload and allows only the remaining slots", async () => {
   const images = Array.from(
-    { length: 6 },
+    { length: 10 },
     (_, i) => "/assets/detail-" + i + ".jpg",
   );
   const root = mountGallery("/assets/cover.jpg", images);
@@ -174,7 +174,7 @@ it("rejects an oversized selection before upload and allows only the remaining s
   }
 });
 
-it("allows only the five standard sizes and preserves custom colors in input order", async () => {
+it("keeps clothing sizes and allows shoes in the same purchase option editor", async () => {
   const root = mount(
     defineComponent({
       components: { ProductOptions },
@@ -183,7 +183,7 @@ it("allows only the five standard sizes and preserves custom colors in input ord
         '<ProductOptions v-model:sizes="sizes" v-model:colors-text="colors" />',
     }),
   );
-  const boxes = root.findAll("input[type=checkbox]");
+  const boxes = root.get('[aria-label="服装尺码"]').findAll("input[type=checkbox]");
   expect(boxes.map((box) => box.attributes("value"))).toEqual([
     "S",
     "M",
@@ -193,6 +193,15 @@ it("allows only the five standard sizes and preserves custom colors in input ord
   ]);
   await boxes[3].setValue(true);
   expect(root.vm.sizes).toEqual(["XL"]);
+  const shoeGroup = root.get('[aria-label="鞋码"]');
+  expect(shoeGroup.findAll("input").map((box) => box.attributes("value")))
+    .toEqual(Array.from({ length: 26 }, (_, index) => String(25 + index)));
+  await shoeGroup.get('input[value="37"]').setValue(true);
+  await shoeGroup.get('input[value="35"]').setValue(true);
+  expect(root.vm.sizes).toEqual(["XL", "37", "35"]);
+  expect(root.get(".shoe-size-options summary").text()).toContain("已选 2 个");
+  await shoeGroup.get('input[value="37"]').setValue(false);
+  expect(root.vm.sizes).toEqual(["XL", "35"]);
   await root.get("textarea").setValue(" 沙色，黑色\n沙色,蓝色 ");
   expect(productColors(root.vm.colors)).toEqual(["沙色", "黑色", "蓝色"]);
   root.unmount();

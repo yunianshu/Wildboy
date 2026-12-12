@@ -12,6 +12,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class HomeLayoutService {
+  static final int DEFAULT_ACTIVITY_COUNT = 10;
+  static final int DEFAULT_EQUIPMENT_COUNT = 12;
+  private static final int MAX_ACTIVITY_COUNT = 12;
+  private static final int MAX_EQUIPMENT_COUNT = 24;
+  private static final int LEGACY_MAX_EQUIPMENT_COUNT = 8;
+
   private static final List<String> MODULE_IDS =
       List.of("HERO", "SHORTCUTS", "ACTIVITIES", "SHOP", "GALLERY", "FOOTER");
   private static final Set<String> ICONS = Set.of("WEEKLY", "DOMESTIC", "QRCODE", "INTRO");
@@ -82,10 +88,10 @@ public class HomeLayoutService {
   }
 
   public LayoutConfig get(boolean admin) {
-    return get(admin, false);
+    return get(admin, false, false);
   }
 
-  private LayoutConfig get(boolean admin, boolean webLinks) {
+  private LayoutConfig get(boolean admin, boolean webLinks, boolean expandedCards) {
     var stored =
         db.queryForObject(
             "SELECT version, config_json FROM home_page_settings WHERE id=1",
@@ -105,17 +111,17 @@ public class HomeLayoutService {
                 throw new IllegalStateException("Invalid home_page_settings JSON", e);
               }
             });
-    return admin ? stored : sanitizePublicLayout(stored, webLinks);
+    return admin ? stored : sanitizePublicLayout(stored, webLinks, expandedCards);
   }
 
   public PublicHomeResponse publicHome() {
-    return publicHome(false);
+    return publicHome(false, false);
   }
 
-  public PublicHomeResponse publicHome(boolean webLinks) {
-    LayoutConfig layout = get(false, webLinks);
+  public PublicHomeResponse publicHome(boolean webLinks, boolean expandedCards) {
+    LayoutConfig layout = get(false, webLinks, expandedCards);
     List<Models.Activity> resolvedActivities = resolveFeaturedActivities(layout.activities());
-    List<Map<String, Object>> resolvedEquipment = resolveFeaturedEquipment(layout.shop());
+    List<Map<String, Object>> resolvedEquipment = resolveFeaturedEquipment(layout.shop(), expandedCards);
     return new PublicHomeResponse(layout, resolvedActivities, resolvedEquipment);
   }
 
@@ -130,7 +136,8 @@ public class HomeLayoutService {
   }
 
   private List<Models.Activity> resolveFeaturedActivities(ActivitiesConfig cfg) {
-    int maxCount = cfg == null || cfg.maxCount() == null ? 6 : Math.clamp(cfg.maxCount(), 1, 12);
+    int maxCount = cfg == null || cfg.maxCount() == null
+        ? DEFAULT_ACTIVITY_COUNT : Math.clamp(cfg.maxCount(), 1, MAX_ACTIVITY_COUNT);
     boolean autoFill = cfg == null || cfg.autoFill() == null || cfg.autoFill();
     List<String> featuredIds =
         cfg == null || cfg.featuredActivityIds() == null ? List.of() : cfg.featuredActivityIds();
@@ -162,8 +169,13 @@ public class HomeLayoutService {
     return result;
   }
 
-  private List<Map<String, Object>> resolveFeaturedEquipment(ShopConfig cfg) {
-    int maxCount = cfg == null || cfg.maxCount() == null ? 4 : Math.clamp(cfg.maxCount(), 1, 8);
+  private static int equipmentDisplayCount(ShopConfig cfg, boolean expandedCards) {
+    int savedCount = cfg == null || cfg.maxCount() == null ? DEFAULT_EQUIPMENT_COUNT : cfg.maxCount();
+    return Math.clamp(savedCount, 1, expandedCards ? MAX_EQUIPMENT_COUNT : LEGACY_MAX_EQUIPMENT_COUNT);
+  }
+
+  private List<Map<String, Object>> resolveFeaturedEquipment(ShopConfig cfg, boolean expandedCards) {
+    int maxCount = equipmentDisplayCount(cfg, expandedCards);
     boolean autoFill = cfg == null || cfg.autoFill() == null || cfg.autoFill();
     List<String> featuredIds =
         cfg == null || cfg.featuredProductIds() == null ? List.of() : cfg.featuredProductIds();
@@ -237,7 +249,7 @@ public class HomeLayoutService {
     return action;
   }
 
-  private LayoutConfig sanitizePublicLayout(LayoutConfig cfg, boolean webLinks) {
+  private LayoutConfig sanitizePublicLayout(LayoutConfig cfg, boolean webLinks, boolean expandedCards) {
     HeroConfig hero =
         cfg.hero() == null
             ? null
@@ -316,8 +328,18 @@ public class HomeLayoutService {
                                   sanitizePublicAction(s.action()));
                             })
                         .toList());
+    // Older mini-programs accept at most 8 equipment cards; beyond that they reset to 4.
+    // Project the count, not the stored configuration, so saved ranks and the new client stay intact.
+    ShopConfig publicShop = cfg.shop();
+    if (publicShop != null) {
+      publicShop = new ShopConfig(
+          publicShop.showBanner(), publicShop.bannerImageUrl(), publicShop.bannerTag(),
+          publicShop.bannerTitle(), publicShop.bannerCta(), publicShop.showProducts(),
+          equipmentDisplayCount(publicShop, expandedCards), publicShop.autoFill(),
+          publicShop.featuredProductIds());
+    }
     return new LayoutConfig(
-        cfg.version(), cfg.modules(), hero, shortcuts, cfg.activities(), cfg.shop(), gallery, cfg.footer());
+        cfg.version(), cfg.modules(), hero, shortcuts, cfg.activities(), publicShop, gallery, cfg.footer());
   }
 
   private List<QrImage> validateQrImages(List<QrImage> images, String legacySingle, int maxCount) {
@@ -528,14 +550,14 @@ public class HomeLayoutService {
     if (title.isEmpty() || title.length() > 40 || eyebrow.length() > 80) {
       bad("活动板块标题请填写 1–40 字，眉题最多 80 字");
     }
-    int maxCount = in.maxCount() == null ? 6 : in.maxCount();
-    if (maxCount < 1 || maxCount > 12) bad("首页展示活动数量须在 1–12 之间");
+    int maxCount = in.maxCount() == null ? DEFAULT_ACTIVITY_COUNT : in.maxCount();
+    if (maxCount < 1 || maxCount > MAX_ACTIVITY_COUNT) bad("首页展示活动数量须在 1–" + MAX_ACTIVITY_COUNT + " 之间");
     boolean showAll = in.showAllLink() == null || in.showAllLink();
     boolean autoFill = in.autoFill() == null || in.autoFill();
     var ids = new ArrayList<String>();
     var seen = new HashSet<String>();
     if (in.featuredActivityIds() != null) {
-      if (in.featuredActivityIds().size() > 12) bad("最多可手动精选 12 场活动");
+      if (in.featuredActivityIds().size() > MAX_ACTIVITY_COUNT) bad("最多可手动精选 " + MAX_ACTIVITY_COUNT + " 场活动");
       for (String raw : in.featuredActivityIds()) {
         String id = clean(raw);
         if (id.isEmpty() || !seen.add(id)) continue;
@@ -560,13 +582,13 @@ public class HomeLayoutService {
       bad("装备横幅文案超出长度限制");
     }
     boolean showProducts = in.showProducts() == null || in.showProducts();
-    int maxCount = in.maxCount() == null ? 4 : in.maxCount();
-    if (maxCount < 1 || maxCount > 8) bad("首页装备展示数量须在 1–8 之间");
+    int maxCount = in.maxCount() == null ? DEFAULT_EQUIPMENT_COUNT : in.maxCount();
+    if (maxCount < 1 || maxCount > MAX_EQUIPMENT_COUNT) bad("首页装备展示数量须在 1–" + MAX_EQUIPMENT_COUNT + " 之间");
     boolean autoFill = in.autoFill() == null || in.autoFill();
     var ids = new ArrayList<String>();
     var seen = new HashSet<String>();
     if (in.featuredProductIds() != null) {
-      if (in.featuredProductIds().size() > 8) bad("最多可手动精选 8 件商品");
+      if (in.featuredProductIds().size() > MAX_EQUIPMENT_COUNT) bad("最多可手动精选 " + MAX_EQUIPMENT_COUNT + " 件商品");
       for (String raw : in.featuredProductIds()) {
         String id = clean(raw);
         if (id.isEmpty() || !seen.add(id)) continue;

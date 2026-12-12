@@ -39,7 +39,7 @@ import {
   type ActivityPriceOption,
   type NavigationPoint,
 } from "../types";
-import { fromShanghaiInput, toShanghaiInput, validateActivity } from "../forms";
+import { ACTIVITY_GALLERY_LIMIT, fromShanghaiInput, toShanghaiInput, validateActivity } from "../forms";
 import { activityStatusTone } from "../statusTone";
 import {
   earlyBirdForm,
@@ -1143,20 +1143,20 @@ useForegroundRefresh(() => {
                     <div>
                       <h3>
                         更多图片
-                        <small>{{ fields.galleryUrls.length }} / 8</small>
+                        <small>{{ fields.galleryUrls.length }} / {{ ACTIVITY_GALLERY_LIMIT }}</small>
                       </h3>
                       <p class="media-hint">选填，按这里的顺序展示。</p>
                     </div>
                     <ImageUpload
-                      v-if="fields.galleryUrls.length < 8 || galleryUploading"
+                      v-if="fields.galleryUrls.length < ACTIVITY_GALLERY_LIMIT || galleryUploading"
                       label="添加图片（可多选）"
                       compact
                       category="ACTIVITY"
-                      :max-files="8 - fields.galleryUrls.length"
+                      :max-files="ACTIVITY_GALLERY_LIMIT - fields.galleryUrls.length"
                       :disabled="saving || readonly"
                       @busy="galleryUploading = $event"
                       @uploaded="
-                        fields.galleryUrls.length < 8 &&
+                        fields.galleryUrls.length < ACTIVITY_GALLERY_LIMIT &&
                         fields.galleryUrls.push($event)
                       "
                     />

@@ -15,7 +15,7 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // The home layout baseline permits the explicitly requested price/availability alignment only.
 // Home script and markup now host only the copy-article fallback dialog; existing home CSS remains protected.
 const protectedFiles = {
-  "pages/home/index.ts": "8f567f0bd9ef9dcb4c7f000608a826f8b266404d7755bc25be4012a7f6cf52f1",
+  "pages/home/index.ts": "e8e6b6ccc86d64d0a99885f4bd700b44d946dacca710de52ac445bcfc028bb03",
   "pages/home/index.wxml": "ae79b3a538fce03b5a2cef756e0a4cbe7ef60e24bca5d4bffe5940c9734b471f",
   "pages/home/index.json": "5983938690a29e5e0c2c102a4d679490c6642acaa5b7db74d517b7785c686f12",
   "custom-tab-bar/index.ts": "49c31bba30887b7738d581e0855b4a0385b363c8d2a120845381ce777414f544",

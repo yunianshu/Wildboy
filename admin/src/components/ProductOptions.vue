@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { PRODUCT_SIZES, productColors } from "../product-options";
+import { PRODUCT_SHOE_SIZES, PRODUCT_SIZES, productColors } from "../product-options";
 const props = defineProps<{ disabled?: boolean; pictures?: string[] }>();
 const sizes = defineModel<string[]>("sizes", { required: true });
 const colorsText = defineModel<string>("colorsText", { required: true });
 const colorImages = defineModel<Record<string, string>>("colorImages", { default: () => ({}) });
 const colors = computed(() => productColors(colorsText.value));
+const shoeSizeCount = computed(() => sizes.value.filter((size) => PRODUCT_SHOE_SIZES.includes(size)).length);
 const images = computed(() => [...new Set((props.pictures || []).filter(Boolean))]);
 function currentImage(color: string) {
   return images.value.includes(colorImages.value[color]) ? colorImages.value[color] : "";
@@ -24,11 +25,19 @@ function selectImage(color: string, event: Event) {
     <div class="option-fields">
       <div role="group" aria-label="尺码">
         <span class="size-label" aria-hidden="true">尺码</span>
-        <div class="size-list">
+        <div class="size-list" role="group" aria-label="服装尺码">
           <label v-for="size in PRODUCT_SIZES" :key="size">
             <input v-model="sizes" type="checkbox" :value="size" />{{ size }}
           </label>
         </div>
+        <details class="shoe-size-options">
+          <summary>鞋码<span v-if="shoeSizeCount" class="muted">（已选 {{ shoeSizeCount }} 个）</span></summary>
+          <div class="size-list" role="group" aria-label="鞋码">
+            <label v-for="size in PRODUCT_SHOE_SIZES" :key="size">
+              <input v-model="sizes" type="checkbox" :value="size" />{{ size }}
+            </label>
+          </div>
+        </details>
       </div>
       <label class="color-field">
         颜色
@@ -118,6 +127,21 @@ function selectImage(color: string, event: Event) {
 }
 .product-purchase-options .color-field textarea {
   margin: 0;
+}
+.shoe-size-options {
+  margin-top: 4px;
+}
+.shoe-size-options summary {
+  min-height: 32px;
+  line-height: 32px;
+  cursor: pointer;
+}
+.shoe-size-options .size-list {
+  gap: 4px 10px;
+}
+.shoe-size-options .size-list label {
+  min-height: 32px;
+  min-width: 42px;
 }
 .color-image-list { display: grid; gap: 8px; margin: 4px 0; }
 .color-image-list summary { cursor: pointer; font-size: 13px; }

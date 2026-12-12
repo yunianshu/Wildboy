@@ -104,6 +104,41 @@ class RollbackArtifactTest(unittest.TestCase):
                     self.assertEqual(jar.read(entry), entry.encode())
             self.assertFalse(rollback.prepare(result, new, old))
 
+    def test_v68_rollback_carries_exact_v69_and_v70_and_rejects_a_downgrade_missing_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old, new, result, rejected = (Path(directory) / name for name in (
+                "old.jar", "new.jar", "rollback.jar", "rejected.jar",
+            ))
+            library = "BOOT-INF/lib/example.jar"
+            with ZipFile(old, "w") as jar:
+                jar.writestr(rollback.SESSION_RENEWAL, b"v61")
+                jar.writestr(rollback.PRODUCT_SALES_LOOKUP, b"v68")
+                jar.writestr(library, b"nested library", compress_type=ZIP_STORED)
+                jar.writestr("BOOT-INF/classes/ShopService.class", b"previous code")
+            before = old.read_bytes()
+            scripts = {
+                rollback.PRODUCT_SIZES_AND_GALLERY: b"exact expanded size checks\n",
+                rollback.HOME_DISPLAY_COUNTS: b"exact compatible JSON update\n",
+            }
+            with ZipFile(new, "w") as jar:
+                for name, data in scripts.items():
+                    jar.writestr(name, data)
+            self.assertTrue(rollback.prepare(old, new, result))
+            self.assertEqual(old.read_bytes(), before)
+            with ZipFile(result) as jar:
+                self.assertIsNone(jar.testzip())
+                self.assertEqual(jar.getinfo(library).compress_type, ZIP_STORED)
+                self.assertEqual(jar.read("BOOT-INF/classes/ShopService.class"), b"previous code")
+                for name, data in scripts.items():
+                    self.assertEqual(jar.read(name), data)
+            self.assertFalse(rollback.prepare(result, new, rejected))
+            with ZipFile(new, "w") as jar:
+                jar.writestr(rollback.PRODUCT_SIZES_AND_GALLERY, scripts[rollback.PRODUCT_SIZES_AND_GALLERY])
+            with self.assertRaisesRegex(ValueError, "V70"):
+                rollback.prepare(result, new, rejected)
+            self.assertFalse(rejected.exists())
+
+
 @unittest.skipUnless(SHELL, "a POSIX shell is required")
 class HttpsReleaseTest(unittest.TestCase):
     def setUp(self):

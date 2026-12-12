@@ -270,7 +270,11 @@ public class ShopService {
       throw new ApiException(400, "INVALID_STOCK", "商品库存超出范围");
   }
 
-  private static final List<String> SIZE_OPTIONS = List.of("S", "M", "L", "XL", "XXL");
+  private static final List<String> SIZE_OPTIONS = java.util.stream.Stream.concat(
+      java.util.stream.Stream.of("S", "M", "L", "XL", "XXL"),
+      java.util.stream.IntStream.rangeClosed(ShopModels.MIN_SHOE_SIZE, ShopModels.MAX_SHOE_SIZE)
+          .mapToObj(Integer::toString))
+      .toList();
 
   private static List<String> readOptions(ResultSet row, String field) throws SQLException {
     var array = row.getArray(field);
@@ -294,13 +298,13 @@ public class ShopService {
   }
 
   private List<String> sizes(ProductInput input, List<String> current) {
-    var chosen = options(input.sizes(), current, 5, 3);
-    if (!SIZE_OPTIONS.containsAll(chosen)) throw new ApiException(400, "INVALID_PRODUCT_OPTIONS", "规格只能选择 S、M、L、XL、XXL");
+    var chosen = options(input.sizes(), current, ShopModels.MAX_PRODUCT_SIZES, 3);
+    if (!SIZE_OPTIONS.containsAll(chosen)) throw new ApiException(400, "INVALID_PRODUCT_OPTIONS", "尺码只能选择 S、M、L、XL、XXL 或 25–50 的整数鞋码");
     return SIZE_OPTIONS.stream().filter(chosen::contains).toList();
   }
 
   private List<String> gallery(ProductInput input, List<String> current) {
-    var urls = options(input.galleryUrls(), current, 8, 2048);
+    var urls = options(input.galleryUrls(), current, ShopModels.MAX_PRODUCT_GALLERY_IMAGES, 2048);
     urls.forEach(activities::validateUrl);
     return urls.stream().filter(url -> !url.equals(input.imageUrl())).toList();
   }

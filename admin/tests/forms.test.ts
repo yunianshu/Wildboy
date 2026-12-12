@@ -42,6 +42,12 @@ describe("Shanghai date boundaries", () => {
   });
 });
 describe("activity form validation", () => {
+  it("accepts 12 extra photos while rejecting a 13th and leaving gear limits unchanged", () => {
+    const images = Array.from({ length: 13 }, (_, index) => "/assets/activity-" + index + ".jpg");
+    expect(validateActivity({ ...valid, galleryUrls: images.slice(0, 12) }).galleryUrls).toBeUndefined();
+    expect(validateActivity({ ...valid, galleryUrls: images }).galleryUrls).toContain("12");
+    expect(validateActivity({ ...valid, recommendedGearUrls: images.slice(0, 9) }).recommendedGearUrls).toContain("8");
+  });
   it("accepts valid free activity", () =>
     expect(validateActivity(valid)).toEqual({}));
   it("rejects paid activities", () =>

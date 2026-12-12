@@ -461,6 +461,126 @@ class HomeLayoutAndActivityUpgradeTest {
 
   @Test
   @org.springframework.transaction.annotation.Transactional
+  void featuredDisplayCountsDefaultValidateAndPreserveRanksAcrossSmallerSettings() throws Exception {
+    String publicPath = "/api/v1/home/layout";
+    String adminPath = "/api/v1/admin/home/layout";
+    var activeIds = new ArrayList<String>();
+    var equipmentIds = new ArrayList<String>();
+    for (int i = 0; i < 12; i++) {
+      activeIds.add(createPublished("精选用例" + i, i + 1, List.of()).id());
+      String id = UUID.randomUUID().toString();
+      db.update("""
+          INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status)
+          VALUES(?,?,?,'/assets/equipment.jpg','uncategorized',100,100,3,'ON_SALE')
+          """, id, "精选装备" + i, "测试商品");
+      equipmentIds.add(id);
+    }
+    Collections.reverse(activeIds);
+    Collections.reverse(equipmentIds);
+    var config = json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(homeLayout.get(true));
+    var act = (com.fasterxml.jackson.databind.node.ObjectNode) config.get("activities");
+    var gear = (com.fasterxml.jackson.databind.node.ObjectNode) config.get("shop");
+    act.remove("maxCount");
+    gear.remove("maxCount");
+    act.set("featuredActivityIds", json.valueToTree(activeIds));
+    gear.set("featuredProductIds", json.valueToTree(equipmentIds));
+    long initial = config.get("version").asLong();
+    mvc.perform(put(adminPath).header("Authorization", adminHeader)
+        .contentType("application/json").content(config.toString()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.activities.maxCount").value(10))
+        .andExpect(jsonPath("$.shop.maxCount").value(12));
+    mvc.perform(get(publicPath).param("webLinks", "1").param("expandedCards", "1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.featuredActivities.length()").value(10))
+        .andExpect(jsonPath("$.featuredActivities[0].id").value(activeIds.getFirst()))
+        .andExpect(jsonPath("$.featuredEquipment.length()").value(12))
+        .andExpect(jsonPath("$.featuredEquipment[11].id").value(equipmentIds.getLast()));
+    mvc.perform(get(publicPath).param("webLinks", "1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.layout.shop.maxCount").value(8))
+        .andExpect(jsonPath("$.featuredEquipment.length()").value(8))
+        .andExpect(jsonPath("$.featuredEquipment[0].id").value(equipmentIds.getFirst()));
+    mvc.perform(get("/api/v1/home").param("expandedCards", "1"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.equipment.length()").value(12));
+    mvc.perform(get("/api/v1/home"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.equipment.length()").value(6));
+
+    config.put("version", initial + 1);
+    act.put("maxCount", 13);
+    gear.put("maxCount", 12);
+    mvc.perform(put(adminPath).header("Authorization", adminHeader)
+        .contentType("application/json").content(config.toString())).andExpect(status().isBadRequest());
+    act.put("maxCount", 10);
+    gear.put("maxCount", 25);
+    mvc.perform(put(adminPath).header("Authorization", adminHeader)
+        .contentType("application/json").content(config.toString())).andExpect(status().isBadRequest());
+
+    act.put("maxCount", 2);
+    gear.put("maxCount", 3);
+    mvc.perform(put(adminPath).header("Authorization", adminHeader)
+        .contentType("application/json").content(config.toString()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.activities.featuredActivityIds.length()").value(12))
+        .andExpect(jsonPath("$.shop.featuredProductIds.length()").value(12));
+    mvc.perform(get(publicPath).param("expandedCards", "1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.featuredActivities.length()").value(2))
+        .andExpect(jsonPath("$.featuredEquipment.length()").value(3));
+
+    config.put("version", initial + 2);
+    act.put("maxCount", 12);
+    gear.put("maxCount", 24);
+    mvc.perform(put(adminPath).header("Authorization", adminHeader)
+        .contentType("application/json").content(config.toString())).andExpect(status().isOk());
+    var expanded = homeLayout.publicHome(false, true);
+    assertThat(expanded.featuredActivities()).extracting(Activity::id)
+        .containsExactlyElementsOf(activeIds);
+    assertThat(expanded.featuredEquipment().stream().limit(12).map(x -> x.get("id")).toList())
+        .containsExactlyElementsOf(equipmentIds);
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
+  void homeCountsMigrationChangesOnlyConfirmedOldPairOrUntouchedSeed() throws Exception {
+    // Shadow the real table for this test's transaction. Exercise the exact executable SQL.
+    db.execute("""
+        CREATE TEMP TABLE home_page_settings (
+          id integer PRIMARY KEY, version bigint, config_json text, updated_at timestamptz
+        ) ON COMMIT DROP
+        """);
+    String migration = new org.springframework.core.io.ClassPathResource(
+        "db/migration/V70__home_featured_display_counts.sql")
+        .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    record Scenario(int activities, int equipment, long version, boolean changes) {}
+    for (var scenario : List.of(new Scenario(6, 6, 19, true), new Scenario(6, 4, 0, true),
+        new Scenario(6, 4, 19, false), new Scenario(10, 6, 19, false),
+        new Scenario(6, 8, 19, false), new Scenario(12, 10, 19, false))) {
+      db.update("DELETE FROM home_page_settings");
+      var original = json.readTree("""
+          {"activities":{"maxCount":%d,"featuredActivityIds":["a3","a1"],"autoFill":false},
+           "shop":{"maxCount":%d,"featuredProductIds":["p2","p1"],"showProducts":false},
+           "hero":{"title":"保留原首页"},"shortcuts":{"columns":3},"modules":[{"id":"SHOP","enabled":false}]}
+          """.formatted(scenario.activities(), scenario.equipment()));
+      db.update("INSERT INTO home_page_settings VALUES (1, ?, ?, TIMESTAMPTZ '2026-11-01 00:00:00+00')",
+          scenario.version(), original.toString());
+      db.execute(migration);
+      var expected = original.deepCopy();
+      if (scenario.changes()) {
+        ((com.fasterxml.jackson.databind.node.ObjectNode) expected.get("activities")).put("maxCount", 10);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) expected.get("shop")).put("maxCount", 12);
+      }
+      assertThat(json.readTree(db.queryForObject("SELECT config_json FROM home_page_settings", String.class)))
+          .isEqualTo(expected);
+      long expectedVersion = scenario.version() + (scenario.changes() ? 1L : 0L);
+      assertThat(db.queryForObject("SELECT version FROM home_page_settings", Long.class)).isEqualTo(expectedVersion);
+      db.execute(migration);
+      assertThat(db.queryForObject("SELECT version FROM home_page_settings", Long.class)).isEqualTo(expectedVersion);
+    }
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
   void websiteShortcutValidatesAndProjectsForOlderClientsWithoutLosingConfiguration() throws Exception {
     String adminLayout = "/api/v1/admin/home/layout";
     String publicLayout = "/api/v1/home/layout";

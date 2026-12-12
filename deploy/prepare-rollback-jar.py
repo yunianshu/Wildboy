@@ -24,6 +24,8 @@ PRODUCT_VARIANTS = MIGRATIONS + "V65__product_priced_variants.sql"
 PRODUCT_ARCHIVE = MIGRATIONS + "V66__product_listing_archive.sql"
 PRODUCT_DEFAULT_VARIANT = MIGRATIONS + "V67__product_default_variant.sql"
 PRODUCT_SALES_LOOKUP = MIGRATIONS + "V68__product_sales_lookup.sql"
+PRODUCT_SIZES_AND_GALLERY = MIGRATIONS + "V69__expand_product_sizes_and_gallery.sql"
+HOME_DISPLAY_COUNTS = MIGRATIONS + "V70__home_featured_display_counts.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -67,12 +69,24 @@ def prepare(previous, candidate, rollback):
         # Old booking code still serializes by account and rejects any existing active
         # order before create. Existing extra orders and receipt rows are retained.
         if SESSION_RENEWAL in old_names:
-            for entry in (ACTIVITY_APPEND, LEADER_PRICING, APPEND_FINGERPRINT, PRODUCT_VARIANTS, PRODUCT_ARCHIVE, PRODUCT_DEFAULT_VARIANT, PRODUCT_SALES_LOOKUP):
+            for entry in (
+                ACTIVITY_APPEND, LEADER_PRICING, APPEND_FINGERPRINT, PRODUCT_VARIANTS,
+                PRODUCT_ARCHIVE, PRODUCT_DEFAULT_VARIANT, PRODUCT_SALES_LOOKUP,
+            ):
                 if entry not in new_names:
                     continue
                 if entry in old_names and old.read(entry) != new.read(entry):
                     raise ValueError(f"Rollback migration differs from deployed migration: {entry}")
                 if entry not in old_names:
+                    additions[entry] = new.read(entry)
+        # V69 widens existing checks and V70 updates compatible JSON. The previous
+        # application can still read its fields, but Flyway needs both exact scripts.
+        if PRODUCT_SALES_LOOKUP in old_names:
+            for entry in (PRODUCT_SIZES_AND_GALLERY, HOME_DISPLAY_COUNTS):
+                if entry in old_names:
+                    if entry not in new_names or old.read(entry) != new.read(entry):
+                        raise ValueError(f"Rollback migration missing or differs from deployed migration: {entry}")
+                elif entry in new_names:
                     additions[entry] = new.read(entry)
         if not additions:
             return False

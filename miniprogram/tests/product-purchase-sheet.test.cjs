@@ -48,6 +48,20 @@ test("one-dimension hat opens on the first tap; invalid choice cannot progress; 
   page.onHide();
 });
 
+test("numeric shoe sizes remain strings and reach checkout only after a valid choice", () => {
+  const { page, choose, options } = launch({ sizes: ["35", "36", "37"] });
+  page.buy();
+  assert.equal(page.data.purchaseSheetOpen, true);
+  choose("size", "34");
+  page.confirmPurchaseOptions();
+  assert.equal(options.length, 0);
+  choose("size", "36");
+  assert.equal(page.data.selectedSize, "36");
+  page.confirmPurchaseOptions();
+  assert.equal(options.length, 1);
+  assert.equal(new URL(options[0].url, "https://local.invalid").searchParams.get("size"), "36");
+});
+
 test("dismissal does not navigate; reopening retains valid choices; out-of-stock prevents checkout", () => {
   const { page, choose, options } = launch({ sizes: ["XL"] });
   page.buy();

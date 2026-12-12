@@ -3,8 +3,10 @@ import { activityView } from "./domain";
 import { Activity, Home } from "./models";
 import { originalPriceText, priceText } from "./product-prices";
 
-export const HOME_ACTIVITY_COUNT = 6;
-export const HOME_EQUIPMENT_COUNT = 4;
+export const HOME_ACTIVITY_COUNT = 10;
+export const HOME_ACTIVITY_LIMIT = 12;
+export const HOME_EQUIPMENT_COUNT = 12;
+export const HOME_EQUIPMENT_LIMIT = 24;
 
 // Homepage shortcuts are independent from business activity categories.
 export { defaultShortcuts as homeEntries } from "./home-shortcuts";

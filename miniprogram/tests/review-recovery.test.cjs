@@ -78,7 +78,7 @@ test('returning home reloads activity capacity and equipment instead of keeping 
   api.request = async url => {
     calls.push(url);
     if (url === '/home/shortcuts') return { version: 0, items: homeEntries };
-    if (url === '/home') return { banners: [], equipment: [] };
+    if (url === '/home?expandedCards=1') return { banners: [], equipment: [] };
     return { items: [], page: 0, hasMore: false };
   };
   const p = page('home');
@@ -86,6 +86,6 @@ test('returning home reloads activity capacity and equipment instead of keeping 
   p.onHide();
   p.onShow();
   await flush();
-  assert.ok(calls.includes('/home'));
-  assert.ok(calls.includes('/activities?page=0&size=6'));
+  assert.ok(calls.includes('/home?expandedCards=1'));
+  assert.ok(calls.includes('/activities?page=0&size=10'));
 });

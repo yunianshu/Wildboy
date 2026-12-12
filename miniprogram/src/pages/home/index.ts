@@ -241,7 +241,7 @@ Page({
   },
   async loadLayout(n: number) {
     try {
-      const payload = await request<unknown>("/home/layout?webLinks=1");
+      const payload = await request<unknown>("/home/layout?webLinks=1&expandedCards=1");
       if (!layoutEpoch.valid(n) || !isPublicHomeLayout(payload)) return;
       const normalized = normalizePublicHomeLayout(payload);
       const featuredActivities = Array.isArray(payload.featuredActivities)
@@ -336,7 +336,7 @@ Page({
     const n = equipmentEpoch.next();
     if (!bannersOnly) this.setData({ equipmentLoading: true, equipmentError: "" });
     try {
-      const home = await request<Home>("/home");
+      const home = await request<Home>(bannersOnly ? "/home" : "/home?expandedCards=1");
       if (!equipmentEpoch.valid(n)) return;
       this.setData({
         ...(bannersOnly

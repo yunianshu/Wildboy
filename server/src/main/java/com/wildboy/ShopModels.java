@@ -44,6 +44,10 @@ public final class ShopModels {
       List<String> sizes, List<String> colors, List<String> galleryUrls, Map<String, String> colorImages, List<ProductVariant> variants, String defaultVariant,
       @JsonInclude(JsonInclude.Include.NON_NULL) Long soldQuantity) {}
 
+  public static final int MIN_SHOE_SIZE = 25;
+  public static final int MAX_SHOE_SIZE = 50;
+  public static final int MAX_PRODUCT_SIZES = 5 + MAX_SHOE_SIZE - MIN_SHOE_SIZE + 1;
+  public static final int MAX_PRODUCT_GALLERY_IMAGES = 12;
   public record ProductInput(
       @NotBlank @Size(max = 120) String name,
       @NotBlank @Size(max = 20000) String description,
@@ -54,9 +58,9 @@ public final class ShopModels {
       @Min(0) @Max(1000000) @JsonDeserialize(using = StrictIntegerDeserializer.class) int stock,
       @NotNull ProductStatus status,
       Long version,
-      @Size(max = 5) List<@NotBlank @Size(max = 3) String> sizes,
+      @Size(max = MAX_PRODUCT_SIZES) List<@NotBlank @Size(max = 3) String> sizes,
       @Size(max = 20) List<@NotBlank @Size(max = 32) String> colors,
-      @Size(max = 8) List<@NotBlank @Size(max = 2048) String> galleryUrls,
+      @Size(max = MAX_PRODUCT_GALLERY_IMAGES) List<@NotBlank @Size(max = 2048) String> galleryUrls,
       @Size(max = 20) Map<@NotBlank @Size(max = 32) String, @NotBlank @Size(max = 2048) String> colorImages,
       @Size(max = 20) List<@NotNull @Valid ProductVariant> variants,
       @Size(max = 40) String defaultVariant) {

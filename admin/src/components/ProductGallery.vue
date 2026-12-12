@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import ImageUpload from "./ImageUpload.vue";
+import { PRODUCT_GALLERY_LIMIT } from "../product-options";
 
 defineProps<{ disabled?: boolean }>();
 const emit = defineEmits<{ busy: [value: boolean] }>();
@@ -10,7 +11,7 @@ const uploading = ref(false);
 const photos = computed(() => [
   ...new Set([cover.value, ...images.value].filter(Boolean)),
 ]);
-const limit = 9;
+const limit = 1 + PRODUCT_GALLERY_LIMIT;
 const remaining = computed(() => Math.max(0, limit - photos.value.length));
 
 function reportBusy(value: boolean) {
@@ -43,7 +44,7 @@ function remove(url: string) {
       >
     </div>
     <small class="muted"
-      >第一张是封面，多张图片会按顺序在小程序商品详情中轮播。</small
+      >第一张是封面，可另加 {{ PRODUCT_GALLERY_LIMIT }} 张图片，按顺序在小程序轮播。</small
     >
     <ImageUpload
       v-if="remaining || uploading"
