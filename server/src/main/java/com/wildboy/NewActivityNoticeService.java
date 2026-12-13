@@ -6,6 +6,7 @@ import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -23,7 +24,7 @@ class NewActivityNoticeService {
   private record Payload(String openid,String title,String location,OffsetDateTime start) {}
 
   Subscription subscription(String user) {
-    String template=java.util.Objects.requireNonNullElse(gateway.templateId(),"");
+    String template=configuredTemplate();
     boolean subscribed=!template.isEmpty() && Boolean.TRUE.equals(db.queryForObject("""
         SELECT EXISTS(SELECT 1 FROM new_activity_notice_subscription WHERE user_id=? AND template_id=?)
             OR EXISTS(SELECT 1 FROM new_activity_notice_delivery WHERE user_id=? AND template_id=? AND status='PENDING')
@@ -61,10 +62,10 @@ class NewActivityNoticeService {
   }
 
   Overview overview(String id) {
-    String template=java.util.Objects.requireNonNullElse(gateway.templateId(),"");
+    String template=configuredTemplate();
     int subscribers=template.isEmpty()?0:db.queryForObject("""
         SELECT COUNT(*) FROM new_activity_notice_subscription s JOIN app_user u ON u.id=s.user_id
-        WHERE s.template_id=? AND u.deleted_at IS NULL AND EXISTS (
+        WHERE s.template_id=? AND u.deleted_at IS NULL AND u.wechat_verified_at IS NOT NULL AND EXISTS (
           SELECT 1 FROM audit_event e WHERE e.entity_id=? AND e.action='ACTIVITY_PUBLISH' AND e.created_at>=s.subscribed_at)
         AND NOT EXISTS (SELECT 1 FROM new_activity_notice_delivery d WHERE d.activity_id=? AND d.user_id=s.user_id)
         """,Integer.class,template,id,id);
@@ -72,6 +73,14 @@ class NewActivityNoticeService {
     if(!id.isEmpty()) db.query("SELECT status,COUNT(*) FROM new_activity_notice_delivery WHERE activity_id=? GROUP BY status",
         r->{ totals.put(r.getString(1),r.getInt(2)); },id);
     return new Overview(!template.isEmpty(),subscribers,totals);
+  }
+
+  // The publisher holds the activity lock and has recorded ACTIVITY_PUBLISH.
+  // Commit the one-time subscriptions and deliveries together with the publication.
+  @Transactional(propagation = Propagation.MANDATORY)
+  void queueOnPublish(String id, String actor) {
+    String template = configuredTemplate();
+    if (!template.isEmpty()) queueEligible(id, actor, template);
   }
 
   @Transactional
@@ -82,6 +91,10 @@ class NewActivityNoticeService {
           AND start_at>CURRENT_TIMESTAMP FOR NO KEY UPDATE
         """,String.class,id).isEmpty())
       throw ApiException.conflict("ACTIVITY_PUSH_NOT_OPEN","仅可发送尚未开始的已发布活动");
+    return queueEligible(id, actor, template);
+  }
+
+  private int queueEligible(String id, String actor, String template) {
     // Lock and remove only rows that were actually queued; repeat submissions cannot
     // send the same activity twice or consume a reservation for the next activity.
     int count=db.update("""
@@ -104,7 +117,7 @@ class NewActivityNoticeService {
 
   @Scheduled(fixedDelayString="${wildboy.activity-push.scan-ms:15000}")
   void scan() {
-    String template=java.util.Objects.requireNonNullElse(gateway.templateId(),"");
+    String template=configuredTemplate();
     if(template.isEmpty()) return;
     db.update("UPDATE new_activity_notice_delivery SET status='UNKNOWN',updated_at=CURRENT_TIMESTAMP WHERE status='SENDING' AND updated_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'");
     // Claim a small batch; a timeout or crash never causes automatic replay.
@@ -138,8 +151,12 @@ class NewActivityNoticeService {
     }
   }
 
+  private String configuredTemplate() {
+    return java.util.Objects.requireNonNullElse(gateway.templateId(), "");
+  }
+
   private String readyTemplate() {
-    String template=java.util.Objects.requireNonNullElse(gateway.templateId(),"");
+    String template=configuredTemplate();
     if(template.isEmpty()) throw new ApiException(503,"ACTIVITY_PUSH_UNCONFIGURED","请先配置微信新活动发布提醒模板");
     return template;
   }

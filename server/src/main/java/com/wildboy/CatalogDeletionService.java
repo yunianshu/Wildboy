@@ -30,6 +30,7 @@ public class CatalogDeletionService {
       throw inUse("文章已关联此活动，请先在文章中解除关联。");
     }
     if (exists("SELECT EXISTS (SELECT 1 FROM notification_outbox WHERE activity_id=?)", id)
+        || exists("SELECT EXISTS (SELECT 1 FROM new_activity_notice_delivery WHERE activity_id=?)", id)
         || exists("SELECT EXISTS (SELECT 1 FROM activity_waitlist WHERE activity_id=?)", id)) {
       throw inUse("活动已有通知或历史候补记录，需保留活动以供查询。");
     }

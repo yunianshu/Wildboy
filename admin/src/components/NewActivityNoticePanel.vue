@@ -67,8 +67,8 @@ async function send() {
   <section class="order-center-card" aria-label="新活动发布提醒">
     <button class="secondary" :disabled="busy" :aria-expanded="open" @click="toggle">新活动发布提醒</button>
     <div v-if="open">
-      <p>只通知主动订阅过的用户。领取一次订阅，只发送一次；同一活动不重复发给同一人。</p>
-      <p v-if="overview && !overview.ready">微信「新活动发布提醒」模板尚未配置，暂不能发送。</p>
+      <p v-if="overview?.ready">活动发布后会自动通知已订阅的用户。每次订阅仅用于一场活动，同一活动每人最多收到一条提醒。</p>
+      <p v-else-if="overview">微信「新活动发布提醒」未启用或模板配置不完整，暂不能发送。</p>
       <label>
         选择已发布活动
         <select v-model="id" :disabled="busy" @change="notice = ''; load()">
@@ -76,7 +76,7 @@ async function send() {
           <option v-for="activity in activities" :key="activity.id" :value="activity.id">{{ activity.title }}</option>
         </select>
       </label>
-      <p v-if="overview?.ready && id">当前预计可发送 {{ overview.subscribers }} 人。</p>
+      <p v-if="overview?.ready && id">可补发 {{ overview.subscribers }} 人。仅限发布前已订阅且没有本场发送记录的用户。</p>
       <p v-if="overview && id && Object.keys(overview.delivery).length" aria-live="polite">
         <span v-for="(count, state) in overview.delivery" :key="state">{{ statuses[state] || state }} {{ count }} 人　</span>
       </p>
@@ -84,9 +84,9 @@ async function send() {
       <p v-if="error" class="error-box" role="alert">{{ error }}</p>
       <button class="secondary" :disabled="busy" @click="load(true)">刷新发送记录</button>
       <button class="primary" :disabled="busy || !id || !overview?.ready || !overview.subscribers"
-        @click="confirm = true">发送提醒</button>
-      <ConfirmDialog v-if="confirm" title="发送新活动提醒？" confirm-label="确认发送"
-        :description="'将为「' + title + '」向已订阅且未收到过本活动提醒的用户发送微信服务通知，当前预计 ' + (overview?.subscribers || 0) + ' 人。'"
+        @click="confirm = true">补发提醒</button>
+      <ConfirmDialog v-if="confirm" title="补发新活动提醒？" confirm-label="确认补发"
+        :description="'将向 ' + (overview?.subscribers || 0) + ' 名已订阅用户补发「' + title + '」的微信提醒。已有发送记录的用户不会重复收到。'"
         :busy="busy" @cancel="confirm = false" @confirm="send" />
     </div>
   </section>

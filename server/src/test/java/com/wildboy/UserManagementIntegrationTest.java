@@ -3,6 +3,7 @@ package com.wildboy;
 import static com.wildboy.Models.*;
 import static com.wildboy.UserModels.*;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -49,6 +50,7 @@ class UserManagementIntegrationTest {
   @org.springframework.test.context.bean.override.mockito.MockitoBean NewActivityNoticeGateway publicationGateway;
   @Autowired UserService users;
   @Autowired ActivityService activities;
+  @Autowired ActivityCopyService copies;
   @Autowired LegalService legal;
   @Autowired ObjectMapper json;
   @Autowired MockMvc mvc;
@@ -81,11 +83,14 @@ class UserManagementIntegrationTest {
         .header("Authorization", bearer(actor)).contentType("application/json")
         .content(json.writeValueAsString(Map.of("role", role, "version", version))));
   }
-  Activity activity(boolean identity) {
+  Activity draft(boolean identity) {
     var start = OffsetDateTime.now().plusDays(2);
-    var a = activities.create(new ActivityInput("Local user fixture", Category.WEEKLY, "/assets/hiking.jpg",
+    return activities.create(new ActivityInput("Local user fixture", Category.WEEKLY, "/assets/hiking.jpg",
         List.of(), "Fixture", "Fixture details", "Local", "Gate", start, start.plusHours(2),
         start.minusHours(1), 5, 0, null, identity), admin.user().id());
+  }
+  Activity activity(boolean identity) {
+    var a = draft(identity);
     return activities.publish(a.id(), a.version(), admin.user().id());
   }
   RegistrationInput input(boolean identity) {
@@ -99,9 +104,8 @@ class UserManagementIntegrationTest {
 
   @Test void publicationNoticesOnlyReachOptedInUsersAndNeverRepeatDelivery() throws Exception {
     String template="synthetic_template";
-    org.mockito.Mockito.when(publicationGateway.templateId()).thenReturn(template);
-    org.mockito.Mockito.when(publicationGateway.send(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),
-        org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any()))
+    when(publicationGateway.templateId()).thenReturn(template);
+    when(publicationGateway.send(anyString(),anyString(),anyString(),anyString(),any()))
         .thenReturn("SENT","UNKNOWN");
     var yes=verified();
     var optOut=verified();
@@ -114,34 +118,122 @@ class UserManagementIntegrationTest {
         .content(json.writeValueAsString(Map.of("templateId","stale","accepted",true))))
         .andExpect(status().isConflict());
     var activity=activity(false);
+    assertThat(publicationNotices.overview(activity.id()).delivery()).containsOnly(entry("PENDING",2));
+    audit(activity.id(),"ACTIVITY_PUSH_QUEUE",1);
+    verify(publicationGateway,never()).send(anyString(),anyString(),anyString(),anyString(),any());
     String sendRoute="/api/v1/admin/new-activity-notices/"+activity.id();
     var late=verified();
     publicationNotices.setSubscription(late.user().id(),template,true);
     mvc.perform(post(sendRoute).header("Authorization",bearer(yes))).andExpect(status().isForbidden());
     mvc.perform(post(sendRoute).header("Authorization",bearer(admin))).andExpect(status().isOk())
-        .andExpect(jsonPath("$.queued").value(2));
+        .andExpect(jsonPath("$.queued").value(0));
     mvc.perform(post(userRoute).header("Authorization",bearer(optOut)).contentType("application/json")
         .content(json.writeValueAsString(Map.of("accepted",false))))
         .andExpect(status().isOk()).andExpect(jsonPath("$.subscribed").value(false));
     mvc.perform(post(sendRoute).header("Authorization",bearer(admin))).andExpect(status().isOk())
         .andExpect(jsonPath("$.queued").value(0));
     publicationNotices.scan(); publicationNotices.scan();
-    org.mockito.Mockito.verify(publicationGateway).send(org.mockito.ArgumentMatchers.eq(auth.wechatOpenid(yes.user().id())),
-        org.mockito.ArgumentMatchers.eq(activity.id()),org.mockito.ArgumentMatchers.anyString(),
-        org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any());
+    verify(publicationGateway).send(eq(auth.wechatOpenid(yes.user().id())),eq(activity.id()),anyString(),anyString(),any());
     assertThat(publicationNotices.overview(activity.id()).delivery()).containsEntry("SENT",1).containsEntry("SKIPPED",1);
     publicationNotices.setSubscription(yes.user().id(),template,true);
     assertThat(publicationNotices.queue(activity.id(),admin.user().id())).isZero();
     assertThat(publicationNotices.subscription(yes.user().id()).subscribed()).isTrue();
     assertThat(publicationNotices.subscription(late.user().id()).subscribed()).isTrue();
     publicationNotices.setSubscription(late.user().id(),null,false);
+    var reopened=activities.reopenToDraft(activity.id(),activity.version(),admin.user().id());
+    activities.publish(reopened.id(),reopened.version(),admin.user().id());
+    audit(activity.id(),"ACTIVITY_PUSH_QUEUE",1);
+    assertThat(publicationNotices.subscription(yes.user().id()).subscribed()).isTrue();
     var next=activity(false);
-    assertThat(publicationNotices.queue(next.id(),admin.user().id())).isEqualTo(1);
+    assertThat(publicationNotices.overview(next.id()).delivery()).containsOnly(entry("PENDING",1));
     publicationNotices.scan(); publicationNotices.scan();
     assertThat(publicationNotices.overview(next.id()).delivery()).containsEntry("UNKNOWN",1);
-    org.mockito.Mockito.verify(publicationGateway,org.mockito.Mockito.times(2)).send(
-        org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),
-        org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any());
+    verify(publicationGateway,times(2)).send(anyString(),anyString(),anyString(),anyString(),any());
+  }
+
+  private String subscribeToNextActivity() {
+    when(publicationGateway.templateId()).thenReturn("synthetic_template");
+    var user = verified().user().id();
+    publicationNotices.setSubscription(user, "synthetic_template", true);
+    return user;
+  }
+
+  @Test void publicationWithoutTemplatePreservesSubscriptionForManualQueue() {
+    var user = subscribeToNextActivity();
+    when(publicationGateway.templateId()).thenReturn("");
+    var published = activity(false);
+    assertThat(published.status()).isEqualTo("PUBLISHED");
+    audit(published.id(), "ACTIVITY_PUSH_QUEUE", 0);
+    assertThatThrownBy(() -> publicationNotices.queue(published.id(), admin.user().id()))
+        .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code).isEqualTo("ACTIVITY_PUSH_UNCONFIGURED"));
+    when(publicationGateway.templateId()).thenReturn("synthetic_template");
+    assertThat(publicationNotices.subscription(user).subscribed()).isTrue();
+    assertThat(publicationNotices.overview(published.id()).delivery()).isEmpty();
+    assertThat(publicationNotices.queue(published.id(), admin.user().id())).isOne();
+    assertThat(publicationNotices.queue(published.id(), admin.user().id())).isZero();
+  }
+
+  @Test void publicationRollbackRestoresSubscriptionAndDropsPendingNotice() {
+    var user = subscribeToNextActivity();
+    var draft = draft(false);
+    assertThat(publicationNotices.overview(draft.id()).delivery()).isEmpty();
+    new TransactionTemplate(manager).executeWithoutResult(tx -> {
+      activities.publish(draft.id(), draft.version(), admin.user().id());
+      assertThat(publicationNotices.overview(draft.id()).delivery()).containsOnly(entry("PENDING", 1));
+      tx.setRollbackOnly();
+    });
+    assertThat(activities.get(draft.id(), true).status()).isEqualTo("DRAFT");
+    assertThat(publicationNotices.subscription(user).subscribed()).isTrue();
+    assertThat(publicationNotices.overview(draft.id()).delivery()).isEmpty();
+    publicationNotices.scan();
+    verify(publicationGateway, never()).send(anyString(), anyString(), anyString(), anyString(), any());
+  }
+
+  @Test void publicationByImmediateCopySendsOnceAcrossRequestRetriesAndConcurrentScans() throws Exception {
+    var source = activity(false);
+    var user = subscribeToNextActivity();
+    when(publicationGateway.send(anyString(), anyString(), anyString(), anyString(), any())).thenReturn("SENT");
+    var request = new ActivityCopyService.Copy(source.startAt().plusDays(7), "copy-once", source.version(), true);
+    var copy = copies.copy(source.id(), request, admin.user().id());
+    assertThat(copies.copy(source.id(), request, admin.user().id()).id()).isEqualTo(copy.id());
+    audit(copy.id(), "ACTIVITY_PUSH_QUEUE", 1);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var first = pool.submit(publicationNotices::scan);
+      var second = pool.submit(publicationNotices::scan);
+      first.get(10, TimeUnit.SECONDS);
+      second.get(10, TimeUnit.SECONDS);
+    }
+    assertThat(publicationNotices.overview(copy.id()).delivery()).containsOnly(entry("SENT", 1));
+    verify(publicationGateway).send(eq(auth.wechatOpenid(user)), eq(copy.id()), anyString(), anyString(), any());
+  }
+
+  @Test void publicationOfTwoActivitiesConcurrentlyConsumesOneSubscriptionOnlyOnce() throws Exception {
+    var user = subscribeToNextActivity();
+    var drafts = List.of(draft(false), draft(false));
+    var start = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var jobs = drafts.stream().map(draft -> pool.submit(() -> {
+        start.await(10, TimeUnit.SECONDS);
+        return activities.publish(draft.id(), draft.version(), admin.user().id());
+      })).toList();
+      for (var job : jobs) assertThat(job.get(10, TimeUnit.SECONDS).status()).isEqualTo("PUBLISHED");
+    }
+    when(publicationGateway.send(anyString(), anyString(), anyString(), anyString(), any())).thenReturn("SENT");
+    publicationNotices.scan();
+    verify(publicationGateway).send(eq(auth.wechatOpenid(user)), anyString(), anyString(), anyString(), any());
+    assertThat(publicationNotices.subscription(user).subscribed()).isFalse();
+  }
+
+  @Test void publicationCancelledBeforeDispatchIsSkippedAndRetainsItsNotificationHistory() throws Exception {
+    subscribeToNextActivity();
+    var published = activity(false);
+    var cancelled = activities.cancel(published.id(), published.version(), admin.user().id());
+    publicationNotices.scan();
+    verify(publicationGateway, never()).send(anyString(), anyString(), anyString(), anyString(), any());
+    assertThat(publicationNotices.overview(cancelled.id()).delivery()).containsOnly(entry("SKIPPED", 1));
+    mvc.perform(delete("/api/v1/admin/activities/" + cancelled.id()).param("version", Long.toString(cancelled.version()))
+        .header("Authorization", bearer(admin))).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("RECORD_IN_USE"));
   }
 
   @Test void deleteRetiresSessionsAndReleasesWechatIdentityWithoutReassigningHistory() throws Exception {

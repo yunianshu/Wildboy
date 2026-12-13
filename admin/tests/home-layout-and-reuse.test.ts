@@ -612,7 +612,9 @@ describe("Anytime activity editing, navigation points and reopen modal", () => {
       .findAll("button")
       .find((b) => b.text() === "换时间重开一期")!
       .trigger("click");
+    expect(w.get(".reopen-modal").text()).not.toContain("自动通知已订阅的用户");
     await w.get(".reopen-modal input[type='checkbox']").setValue(true);
+    expect(w.get(".reopen-modal").text()).toContain("自动通知已订阅的用户");
     await w.get("#reopen-start-at-time").setValue("14:30");
     vi.spyOn(Date, "now").mockReturnValueOnce(Date.now() + 1000);
     document.dispatchEvent(new Event("visibilitychange"));

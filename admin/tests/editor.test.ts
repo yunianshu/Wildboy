@@ -1238,6 +1238,7 @@ describe("editor workflow", () => {
       .findAll("button")
       .find((b) => b.text() === "发布活动")
       ?.trigger("click");
+    expect(wrapper.get("[role=dialog]").text()).toContain("自动通知已订阅的用户");
     await wrapper
       .findAll("button")
       .find((b) => b.text() === "确认发布")
@@ -1247,6 +1248,7 @@ describe("editor workflow", () => {
       "/api/v1/admin/activities/activity-1/publish",
     );
     expect(JSON.parse(fetch.mock.calls[1]?.[1].body)).toEqual({ version: 2 });
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(wrapper.text()).toContain("活动已发布");
     wrapper.unmount();
   });

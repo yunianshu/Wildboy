@@ -96,6 +96,7 @@ const auditLabels: Record<string, string> = {
   ACTIVITY_CREATE: "创建活动",
   ACTIVITY_EDIT: "编辑活动",
   ACTIVITY_PUBLISH: "发布活动",
+  ACTIVITY_PUSH_QUEUE: "新活动提醒加入发送队列",
   ACTIVITY_CANCEL: "取消活动",
   ACTIVITY_COPY: "复制活动",
   TEMPLATE_SAVE: "保存模板",

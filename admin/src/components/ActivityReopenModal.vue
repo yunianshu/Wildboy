@@ -136,6 +136,9 @@ async function submit() {
         />
         立即发布新一期
       </label>
+      <p v-if="publishImmediately" class="muted">
+        若已启用新活动提醒，发布时会自动通知已订阅的用户。
+      </p>
       <div class="dialog-actions">
         <button
           type="button"

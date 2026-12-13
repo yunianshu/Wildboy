@@ -18,14 +18,17 @@ public class ActivityService {
   final ObjectMapper json;
   final LegalService legal;
   final IdentityProtection identity;
+  private final NewActivityNoticeService publicationNotices;
   @org.springframework.beans.factory.annotation.Autowired NotificationService notifications;
   @org.springframework.beans.factory.annotation.Autowired WechatShortLinkService shortLinks;
 
-  public ActivityService(JdbcTemplate db, ObjectMapper json, LegalService legal, IdentityProtection identity) {
+  public ActivityService(JdbcTemplate db, ObjectMapper json, LegalService legal, IdentityProtection identity,
+      NewActivityNoticeService publicationNotices) {
     this.db = db;
     this.json = json;
     this.legal = legal;
     this.identity = identity;
+    this.publicationNotices = publicationNotices;
   }
 
   final RowMapper<Registration> registrationMapper =
@@ -876,6 +879,7 @@ public class ActivityService {
             + " WHERE id=?",
         id);
     audit(actor, id, "ACTIVITY_PUBLISH");
+    publicationNotices.queueOnPublish(id, actor);
     return get(id, true);
   }
 

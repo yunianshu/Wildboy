@@ -4,7 +4,7 @@ import NewActivityNoticePanel from "../src/components/NewActivityNoticePanel.vue
 import { acceptAuth, clearSession } from "../src/api";
 afterEach(()=>{clearSession();vi.unstubAllGlobals();});
 
-it("explicitly confirms the chosen activity and reports the queued count", async()=>{
+it("explains automatic delivery and only queues missing notices after confirmation", async()=>{
   acceptAuth({token:"synthetic",user:{id:"operator",nickname:"管理员",role:"ADMIN"}});
   let queued=false;
   const mock=vi.fn(async (path:string, opts?:RequestInit)=>({
@@ -21,14 +21,16 @@ it("explicitly confirms the chosen activity and reports the queued count", async
   await flushPromises();
   await wrapper.get("select").setValue("act-1");
   await flushPromises();
-  expect(wrapper.text()).toContain("当前预计可发送 2 人");
-  await button("发送提醒").trigger("click");
+  expect(wrapper.text()).toContain("活动发布后会自动通知已订阅的用户");
+  expect(wrapper.text()).toContain("可补发 2 人");
+  await button("补发提醒").trigger("click");
   expect(queued).toBe(false);
   expect(wrapper.text()).toContain("模拟徒步");
-  await button("确认发送").trigger("click");
+  await button("确认补发").trigger("click");
   await flushPromises();
   expect(mock.mock.calls.find(([,o])=>o?.method==="POST")?.[0]).toContain("/new-activity-notices/act-1");
   expect(wrapper.text()).toContain("已将 2 人加入发送队列");
   expect(wrapper.text()).toContain("待发送 2 人");
+  expect(button("补发提醒").attributes("disabled")).toBeDefined();
   wrapper.unmount();
 });
