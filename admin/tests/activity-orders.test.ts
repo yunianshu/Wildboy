@@ -474,7 +474,14 @@ describe("activity order management", () => {
     refund = {};
     await view();
     await open();
-    expect(wrapper.text()).toContain("ACT-001 发起全额退款 ¥160.00");
+    const form = wrapper.get<HTMLFormElement>('[role="dialog"] form');
+    const caption = form.get(".checkbox-field span");
+    expect(caption.text()).toContain("ACT-001 发起全额退款 ¥160.00");
+    expect(form.get('[type="checkbox"]').attributes("aria-describedby")).toBe(caption.attributes("id"));
+    const submit = wrapper.get<HTMLButtonElement>('.form-modal-footer button[type="submit"]');
+    expect(submit.text()).toBe("发起全额退款");
+    expect(submit.attributes("form")).toBe(form.attributes("id"));
+    expect(form.find('button[type="submit"]').exists()).toBe(false);
     await wrapper.get('[role="dialog"] form').trigger("submit");
     expect(wrapper.text()).toContain("请填写退款原因");
     expect(writes()).toHaveLength(0);
@@ -492,6 +499,13 @@ describe("activity order management", () => {
     expect(button("批准全额退款").exists()).toBe(true);
     expect(wrapper.get("table").text()).not.toContain("已退款");
     expect(order.totalCents).toBe(16000);
+  });
+  it("does not leave a blank footer when there are no available order actions", async () => {
+    order.status = "CLOSED";
+    refund = {};
+    await view();
+    await open();
+    expect(wrapper.find(".form-modal-footer").exists()).toBe(false);
   });
   it("accepts a 200-character refund reason and blocks 201 characters", async () => {
     refund = {};

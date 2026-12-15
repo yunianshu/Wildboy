@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { askConfirm } from "../confirm";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
 import { displayDate } from "../forms";
 import { ApiError, currentUser, errorMessage, request } from "../api";
@@ -276,6 +276,19 @@ async function open(o: Order) {
     if (n === epoch) busy.value = false;
   }
 }
+const refundRequestFormId = "activity-refund-request-" + useId();
+const refundConfirmationId = "activity-refund-confirmation-" + useId();
+const canRequestRefund = computed(() =>
+  selected.value?.status === "PAID" &&
+  (!refund.value?.id || ["REJECTED", "CLOSED"].includes(refund.value.status || "")),
+);
+const hasDetailFooter = computed(() =>
+  canRequestRefund.value ||
+  (conflict.value && hasDraft()) ||
+  selected.value?.status === "PENDING_PAYMENT" ||
+  selected.value?.status === "CONFIRMED_FREE" ||
+  ["REQUESTED", "PROCESSING", "UNKNOWN", "ABNORMAL"].includes(refund.value?.status || ""),
+);
 function hasDraft() {
   return Boolean(note.value || reason.value || requestConfirmed.value);
 }
@@ -913,11 +926,8 @@ useForegroundRefresh(() => {
       >
         <h3>退款申请</h3>
         <form
-          v-if="
-            selected.status === 'PAID' &&
-            (!refund?.id ||
-              ['REJECTED', 'CLOSED'].includes(refund.status || ''))
-          "
+          v-if="canRequestRefund"
+          :id="refundRequestFormId"
           @submit.prevent="action('request')"
         >
           <label
@@ -928,19 +938,20 @@ useForegroundRefresh(() => {
               :disabled="busy || conflict"
             />
           </label>
-          <label class="activity-order-check"
-            ><input
+          <label class="activity-order-check checkbox-field">
+            <input
               v-model="requestConfirmed"
               aria-label="确认全额退款申请"
+              :aria-describedby="refundConfirmationId"
               type="checkbox"
               :disabled="busy || conflict"
-            />确认对订单 {{ selected.orderNo }} 发起全额退款
-            {{ money(selected.totalCents) }}
-            的申请。提交后仍需批准，不代表退款成功。</label
-          >
-          <button type="submit" class="secondary" :disabled="busy || conflict">
-            发起全额退款
-          </button>
+            />
+            <span :id="refundConfirmationId">
+              确认对订单 {{ selected.orderNo }} 发起全额退款
+              {{ money(selected.totalCents) }}
+              的申请。提交后仍需批准，不代表退款成功。
+            </span>
+          </label>
         </form>
         <p v-if="!refund?.id">暂无退款申请</p>
         <template v-else
@@ -1015,7 +1026,7 @@ useForegroundRefresh(() => {
           联系资料仅用于活动履约。证件号码继续脱敏。
         </p>
       </section>
-      <template #footer>
+      <template v-if="hasDetailFooter" #footer>
         <div class="footer-actions activity-order-footer">
           <button
             v-if="conflict && hasDraft()"
@@ -1024,6 +1035,15 @@ useForegroundRefresh(() => {
             @click="reload"
           >
             放弃填写并查看当前订单
+          </button>
+          <button
+            v-if="canRequestRefund"
+            type="submit"
+            :form="refundRequestFormId"
+            class="primary"
+            :disabled="busy || conflict"
+          >
+            发起全额退款
           </button>
           <template v-if="selected.status === 'PENDING_PAYMENT'">
             <button
@@ -1221,7 +1241,9 @@ useForegroundRefresh(() => {
   flex: 1;
 }
 .activity-order-people,
-.activity-order-refund,
+.activity-order-refund {
+  margin-top: 14px;
+}
 .activity-order-people p,
 .activity-order-refund p {
   margin-block: 6px;
@@ -1231,12 +1253,14 @@ useForegroundRefresh(() => {
   min-height: 64px;
 }
 .activity-order-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  margin: 0 0 8px;
+  line-height: 1.5;
 }
-.activity-order-check input {
-  flex: 0 0 auto;
+.activity-order-check > span {
+  flex: 1;
+  min-width: 0;
+  color: var(--rf-ink);
+  overflow-wrap: anywhere;
 }
 .activity-order-user {
   overflow-wrap: anywhere;
