@@ -1331,80 +1331,101 @@ useForegroundRefresh(() => {
               class="form-section activity-pricing-section"
               aria-labelledby="activity-pricing-heading"
             >
-              <div class="section-title">
+              <header class="schedule-heading">
                 <div>
                   <h2 id="activity-pricing-heading">报名与优惠</h2>
-                  <p>管理报名名额、费用与优惠。价格规则只影响新订单。</p>
+                  <p>设置报名人数、费用和优惠。价格修改仅影响新订单。</p>
+                </div>
+                <RouterLink
+                  v-if="current && activityUsesOrders(current)"
+                  class="secondary button schedule-reopen"
+                  :to="{
+                    path: '/activity-orders',
+                    query: { activityId: current.id },
+                  }"
+                  ><AppIcon name="document" :size="16" />查看此活动订单</RouterLink
+                >
+                <button
+                  v-else-if="current"
+                  type="button"
+                  class="secondary schedule-reopen"
+                  aria-haspopup="dialog"
+                  :aria-expanded="rosterOpen"
+                  @click="rosterOpen = true"
+                >
+                  <AppIcon name="document" :size="16" />查看报名名单
+                </button>
+              </header>
+              <div class="schedule-band registration-band">
+                <fieldset
+                  class="activity-registration-fields"
+                  :disabled="saving || readonly"
+                >
+                  <label
+                    >人数上限 <span class="required-mark">*</span
+                    ><input
+                      v-model.number="fields.capacity"
+                      type="number"
+                      min="1"
+                      max="10000"
+                      step="1"
+                    /><small class="field-error">{{
+                      errors.capacity
+                    }}</small></label
+                  >
+                  <label class="activity-identity field checkbox-field">
+                    <input
+                      v-model="fields.identityRequired"
+                      type="checkbox"
+                      :disabled="identityLocked"
+                    />
+                    <span>
+                      <strong>核验身份证</strong>
+                      <small>{{
+                        identityLocked
+                          ? "已有名额占用，设置已锁定。"
+                          : "仅在活动确有需要时开启，并在线路介绍中告知用途。"
+                      }}</small>
+                    </span>
+                  </label>
+                </fieldset>
+                <div
+                  v-if="current"
+                  class="activity-quick-facts schedule-summary"
+                  aria-label="活动报名概况"
+                >
+                  <span
+                    ><small>名额占用</small
+                    ><strong
+                      >{{ current.registeredCount }} /
+                      {{ current.capacity }}</strong
+                    ></span
+                  >
+                  <span v-if="activityUsesOrders(current)"
+                    ><small>已确认</small
+                    ><strong>{{
+                      current.confirmedCount ??
+                      current.registeredCount - (current.pendingPaymentCount ?? 0)
+                    }}</strong></span
+                  >
+                  <span
+                    v-if="activityUsesOrders(current) && current.pendingPaymentCount"
+                    ><small>待支付</small
+                    ><strong>{{ current.pendingPaymentCount }}</strong></span
+                  >
+                  <span v-if="current.earlyBird"
+                    ><small>早鸟名额</small
+                    ><strong
+                      >剩余 {{ current.earlyBird.remaining }} /
+                      {{ current.earlyBird.participantLimit }}</strong
+                    ></span
+                  >
                 </div>
               </div>
-              <div
-                v-if="current"
-                class="activity-quick-facts"
-                aria-label="活动报名概况"
-              >
-                <span
-                  ><small>名额占用</small
-                  ><strong
-                    >{{ current.registeredCount }} /
-                    {{ current.capacity }}</strong
-                  ></span
-                >
-                <span v-if="activityUsesOrders(current)"
-                  ><small>已确认</small
-                  ><strong>{{
-                    current.confirmedCount ??
-                    current.registeredCount - (current.pendingPaymentCount ?? 0)
-                  }}</strong></span
-                >
-                <span
-                  v-if="activityUsesOrders(current) && current.pendingPaymentCount"
-                  ><small>待支付</small
-                  ><strong>{{ current.pendingPaymentCount }}</strong></span
-                >
-                <span v-if="current.earlyBird"
-                  ><small>早鸟名额</small
-                  ><strong
-                    >剩余 {{ current.earlyBird.remaining }} /
-                    {{ current.earlyBird.participantLimit }}</strong
-                  ></span
-                >
-              </div>
-              <fieldset
-                class="activity-registration-fields"
-                :disabled="saving || readonly"
-              >
-                <label
-                  >人数上限 <span class="required-mark">*</span
-                  ><input
-                    v-model.number="fields.capacity"
-                    type="number"
-                    min="1"
-                    max="10000"
-                    step="1"
-                  /><small class="field-error">{{
-                    errors.capacity
-                  }}</small></label
-                >
-                <label class="activity-identity field checkbox-field">
-                  <input
-                    v-model="fields.identityRequired"
-                    type="checkbox"
-                    :disabled="identityLocked"
-                  />
-                  <span>
-                    <strong>核验身份证</strong>
-                    <small>{{
-                      identityLocked
-                        ? "已有名额占用，设置已锁定。"
-                        : "仅在活动确有需要时开启，并在线路介绍中告知用途。"
-                    }}</small>
-                  </span>
-                </label>
-              </fieldset>
-              <div class="pricing-base-grid" :class="{ 'pricing-base-grid-options': priceOptions.length }">
-                <div class="pricing-price-field">
+              <div class="pricing-columns">
+                <section class="pricing-price-field" aria-label="报名定价">
                   <div class="pricing-option-toolbar">
-                    <span class="pricing-field-label">{{ priceOptions.length ? '报名档位' : '报名原价' }}</span>
+                    <h3>{{ priceOptions.length ? '报名档位' : '报名原价' }}</h3>
                     <div class="pricing-option-actions">
                       <button type="button" class="secondary" aria-haspopup="dialog" :disabled="saving" @click="pricePresetsOpen = true">历史价格</button>
                       <button type="button" class="secondary" :disabled="!canAddPriceOption" @click="addPriceOption()">新增档位</button>
@@ -1440,117 +1461,113 @@ useForegroundRefresh(() => {
                     : '0 元为免费活动。需要分别定价时，可添加轻装、重装等档位。' }}</small>
                   <small v-if="priceOptions.length === activityPriceOptionLimit" class="field-hint">每个活动最多设置 {{ activityPriceOptionLimit }} 个档位。</small>
                   <small class="field-error">{{ errors.priceOptions || errors.priceCents }}</small>
-                </div>
-                <div class="pricing-policy-note">
-                  <strong>会员优惠</strong>
-                  <p>按参与人所选档位的原价、报名账号的会员等级和多人优惠范围计算。</p>
-                </div>
-              </div>
-              <fieldset
-                class="early-bird-settings"
-                :disabled="saving || conflict || !priceEditable"
-              >
-                <div class="early-bird-heading">
-                  <label class="checkbox-field early-bird-toggle">
-                    <input
-                      v-model="earlyBird.enabled"
-                      type="checkbox"
-                      aria-label="启用前N名早鸟优惠"
-                      :disabled="saving || conflict || !priceEditable"
-                    />
-                    <span>
-                      <strong>开启前 N 名早鸟优惠</strong>
-                      <small
-                        >按成功创建报名订单的顺序，为参与人分配优惠名额。</small
-                      >
-                    </span>
-                  </label>
-                  <span
-                    v-if="earlyBird.enabled && current?.earlyBird"
-                    class="early-bird-remaining"
-                    >剩余 {{ current.earlyBird.remaining }} 名</span
+                </section>
+                <section class="pricing-discounts" aria-labelledby="activity-discounts-heading">
+                  <h3 id="activity-discounts-heading">优惠规则</h3>
+                  <fieldset
+                    class="early-bird-settings"
+                    :disabled="saving || conflict || !priceEditable"
                   >
-                </div>
-                <template v-if="earlyBird.enabled">
-                  <div class="field-row early-bird-fields">
-                    <label>
-                      优惠名额（人）
-                      <input
-                        v-model.number="earlyBird.participantLimit"
-                        aria-label="早鸟优惠名额"
-                        type="number"
-                        min="1"
-                        :max="fields.capacity"
-                        step="1"
-                        required
-                      />
-                    </label>
-                    <label>
-                      优惠方式
-                      <select
-                        v-model="earlyBird.pricingMode"
-                        aria-label="早鸟优惠方式"
-                        @change="
-                          earlyBird.value =
-                            earlyBird.pricingMode === 'DISCOUNT'
-                              ? '8.80'
-                              : '5.00'
-                        "
+                    <div class="early-bird-heading">
+                      <label class="checkbox-field early-bird-toggle">
+                        <input
+                          v-model="earlyBird.enabled"
+                          type="checkbox"
+                          aria-label="启用前N名早鸟优惠"
+                          :disabled="saving || conflict || !priceEditable"
+                        />
+                        <span>
+                          <strong>开启前 N 名早鸟优惠</strong>
+                          <small
+                            >按成功创建报名订单的顺序，为参与人分配优惠名额。</small
+                          >
+                        </span>
+                      </label>
+                      <span
+                        v-if="earlyBird.enabled && current?.earlyBird"
+                        class="early-bird-remaining"
+                        >剩余 {{ current.earlyBird.remaining }} 名</span
                       >
-                        <option value="REDUCTION">每人立减</option>
-                        <option value="DISCOUNT">每人折扣</option>
-                      </select>
-                    </label>
-                    <label>
-                      {{
-                        earlyBird.pricingMode === "DISCOUNT"
-                          ? "折扣（折）"
-                          : "立减（元 / 人）"
-                      }}
-                      <input
-                        v-model="earlyBird.value"
-                        aria-label="早鸟优惠数值"
-                        type="number"
-                        :min="
-                          earlyBird.pricingMode === 'DISCOUNT' ? 0.001 : 0.01
-                        "
-                        :max="
-                          earlyBird.pricingMode === 'DISCOUNT' ? 9.999 : 1000000
-                        "
-                        :step="
-                          earlyBird.pricingMode === 'DISCOUNT' ? 0.001 : 0.01
-                        "
-                        required
-                      />
-                    </label>
-                  </div>
-                  <label class="checkbox-field early-bird-stack">
-                    <input
-                      v-model="earlyBird.stackMember"
-                      type="checkbox"
-                      aria-label="早鸟与会员优惠叠加"
-                    />
-                    <span>
-                      <strong>与会员优惠叠加</strong>
-                      <small>{{
-                        earlyBird.stackMember
-                          ? "先计算会员价，再计算早鸟立减或折扣。"
-                          : "关闭叠加后，自动采用会员价与早鸟价中的较低价格。"
-                      }}</small>
-                    </span>
-                  </label>
-                  <ul class="early-bird-note">
-                    <li>多人报名可部分享受优惠，不要求整单都占早鸟名额。</li>
-                    <li>
-                      待付款保留优惠；取消、超时关闭或退款完成后释放，已有订单金额不变。
-                    </li>
-                  </ul>
-                </template>
-                <p v-else class="early-bird-disabled-note">
-                  不开启时，所有报名仅按原价和会员规则计价。
-                </p>
-                <small class="field-error">{{ errors.earlyBird }}</small>
-              </fieldset>
+                    </div>
+                    <template v-if="earlyBird.enabled">
+                      <div class="field-row early-bird-fields">
+                        <label>
+                          优惠名额（人）
+                          <input
+                            v-model.number="earlyBird.participantLimit"
+                            aria-label="早鸟优惠名额"
+                            type="number"
+                            min="1"
+                            :max="fields.capacity"
+                            step="1"
+                            required
+                          />
+                        </label>
+                        <label>
+                          优惠方式
+                          <select
+                            v-model="earlyBird.pricingMode"
+                            aria-label="早鸟优惠方式"
+                            @change="
+                              earlyBird.value =
+                                earlyBird.pricingMode === 'DISCOUNT'
+                                  ? '8.80'
+                                  : '5.00'
+                            "
+                          >
+                            <option value="REDUCTION">每人立减</option>
+                            <option value="DISCOUNT">每人折扣</option>
+                          </select>
+                        </label>
+                        <label>
+                          {{
+                            earlyBird.pricingMode === "DISCOUNT"
+                              ? "折扣（折）"
+                              : "立减（元 / 人）"
+                          }}
+                          <input
+                            v-model="earlyBird.value"
+                            aria-label="早鸟优惠数值"
+                            type="number"
+                            :min="
+                              earlyBird.pricingMode === 'DISCOUNT' ? 0.001 : 0.01
+                            "
+                            :max="
+                              earlyBird.pricingMode === 'DISCOUNT' ? 9.999 : 1000000
+                            "
+                            :step="
+                              earlyBird.pricingMode === 'DISCOUNT' ? 0.001 : 0.01
+                            "
+                            required
+                          />
+                        </label>
+                      </div>
+                      <label class="checkbox-field early-bird-stack">
+                        <input
+                          v-model="earlyBird.stackMember"
+                          type="checkbox"
+                          aria-label="早鸟与会员优惠叠加"
+                        />
+                        <span>
+                          <strong>与会员优惠叠加</strong>
+                          <small>{{
+                            earlyBird.stackMember
+                              ? "先计算会员价，再计算早鸟立减或折扣。"
+                              : "关闭叠加后，自动采用会员价与早鸟价中的较低价格。"
+                          }}</small>
+                        </span>
+                      </label>
+                      <ul class="early-bird-note">
+                        <li>多人报名可部分享受优惠，不要求整单都占早鸟名额。</li>
+                        <li>
+                          待付款保留优惠；取消、超时关闭或退款完成后释放，已有订单金额不变。
+                        </li>
+                      </ul>
+                    </template>
+                    <small class="field-error">{{ errors.earlyBird }}</small>
+                  </fieldset>
+                </section>
+              </div>
               <ActivityMemberPricing
                 v-if="current"
                 :key="current.id"
@@ -1561,25 +1578,6 @@ useForegroundRefresh(() => {
               />
               <div class="pricing-actions">
                 <div class="pricing-records">
-                  <RouterLink
-                    v-if="current && activityUsesOrders(current)"
-                    class="secondary button"
-                    :to="{
-                      path: '/activity-orders',
-                      query: { activityId: current.id },
-                    }"
-                    >查看此活动订单</RouterLink
-                  >
-                  <button
-                    v-else-if="current"
-                    type="button"
-                    class="secondary"
-                    aria-haspopup="dialog"
-                    :aria-expanded="rosterOpen"
-                    @click="rosterOpen = true"
-                  >
-                    查看报名名单
-                  </button>
                   <small v-if="metadataDirty"
                     >其他板块有修改，请用底部“保存修改”一并保存。</small
                   >
@@ -2422,24 +2420,89 @@ useForegroundRefresh(() => {
     border-inline-start: 1px solid var(--rf-line);
   }
 }
-.pricing-base-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: 16px;
+.activity-workbench .activity-pricing-section {
+  container: activity-pricing / inline-size;
+  padding: clamp(16px, 2.1vw, 32px);
 }
-.pricing-base-grid-options {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+.registration-band .activity-registration-fields {
+  grid-template-columns: minmax(160px, .65fr) minmax(0, 1fr);
+  align-items: center;
+  padding: 14px clamp(14px, 1.8cqw, 27px);
+  margin: 0;
+}
+.registration-band .activity-identity {
+  border: 0;
+  border-inline-start: 1px solid #cbdacb;
+  border-radius: 0;
+  padding: 4px 0 4px clamp(14px, 1.8cqw, 24px);
+  background: transparent;
+}
+.registration-band .activity-quick-facts {
+  margin: 0;
+  border-bottom: 0;
+  padding: 10px clamp(14px, 1.8cqw, 27px);
+}
+.pricing-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.07fr) minmax(0, 1fr);
+  gap: clamp(18px, 2.2cqw, 30px);
+  margin-top: clamp(18px, 2.3cqw, 28px);
+}
+.pricing-columns h3 {
+  margin: 0;
+  color: var(--rf-ink);
+  font-size: 18px;
+  line-height: 1.4;
+}
+.pricing-price-field,
+.pricing-discounts {
+  min-width: 0;
 }
 .pricing-price-field {
-  min-width: 0;
-  margin: 0;
-  padding: 16px;
-  border: 1px solid var(--rf-line);
-  border-radius: 12px;
-  background: var(--rf-surface-subtle);
+  border-inline-end: 1px solid var(--rf-line);
+  padding-inline-end: clamp(16px, 2.2cqw, 28px);
 }
-.pricing-field-label {
-  font-weight: 600;
+.pricing-discounts > h3 {
+  margin-bottom: 12px;
+}
+.activity-pricing-section :deep(.member-pricing) {
+  margin: 18px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--rf-line);
+}
+@container activity-pricing (max-width: 745px) {
+  .pricing-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pricing-price-field {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--rf-line);
+    padding: 0 0 16px;
+  }
+}
+@container activity-pricing (max-width: 480px) {
+  .registration-band .activity-registration-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .registration-band .activity-identity {
+    border-inline-start: 0;
+    border-top: 1px solid #cbdacb;
+    padding: 12px 0 0;
+  }
+  .registration-band .activity-quick-facts > span + span {
+    border: 0;
+    padding: 0;
+  }
+  .pricing-columns .pricing-option-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pricing-columns .pricing-option-row button {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .pricing-discounts .early-bird-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .pricing-option-toolbar,
 .pricing-option-actions {
@@ -2506,29 +2569,13 @@ useForegroundRefresh(() => {
   font-size: 12px;
   white-space: nowrap;
 }
-.pricing-policy-note {
-  padding: 18px;
-  border-radius: 12px;
-  background: var(--rf-soft);
-  color: var(--rf-primary-text);
-}
-.pricing-policy-note strong {
-  font-size: 14px;
-}
-.pricing-policy-note p {
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 1.7;
-}
 .early-bird-settings {
   display: grid;
   gap: 16px;
   min-width: 0;
-  margin: 18px 0 0;
-  padding: 18px;
-  border: 1px solid var(--rf-line);
-  border-radius: 12px;
-  background: var(--rf-surface-subtle);
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 .early-bird-heading {
   display: flex;
@@ -2551,8 +2598,7 @@ useForegroundRefresh(() => {
 }
 .early-bird-toggle small,
 .early-bird-stack small,
-.early-bird-note,
-.early-bird-disabled-note {
+.early-bird-note {
   margin-top: 4px;
   color: var(--rf-muted);
   font-size: 12px;
@@ -2581,9 +2627,6 @@ useForegroundRefresh(() => {
 .early-bird-note {
   margin: 0;
   padding-left: 20px;
-}
-.early-bird-disabled-note {
-  margin: 0;
 }
 .pricing-actions {
   display: flex;
@@ -2641,9 +2684,6 @@ useForegroundRefresh(() => {
   margin-right: auto;
 }
 @media (max-width: 960px) {
-  .pricing-base-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .early-bird-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

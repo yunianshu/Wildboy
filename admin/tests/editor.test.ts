@@ -580,7 +580,7 @@ describe("editor workflow", () => {
       },
       {
         title: "报名与优惠",
-        groups: [],
+        groups: ["报名原价", "优惠规则"],
         controls: [
           "input|number||",
           "input|checkbox||",
@@ -821,7 +821,17 @@ describe("editor workflow", () => {
     );
     const { wrapper } = await render("/activities/activity-1/edit");
     await sectionButton(wrapper, "报名与优惠").trigger("click");
-    const facts = wrapper.get(".activity-quick-facts").text();
+    const setup = wrapper.get("#activity-section-pricing");
+    expect(setup.get(".schedule-heading a").attributes("href")).toContain(
+      "activityId=activity-1",
+    );
+    expect(setup.get(".registration-band .activity-registration-fields").text()).toContain("人数上限");
+    expect(setup.get(".pricing-price-field input").attributes("aria-label")).toBe(
+      "活动报名原价",
+    );
+    expect(setup.get(".pricing-discounts").text()).toContain("早鸟优惠");
+    expect(setup.get(".member-pricing").text()).toContain("本活动会员优惠");
+    const facts = setup.get(".activity-quick-facts").text();
     expect(facts).toContain("名额占用4 / 20");
     expect(facts).toContain("已确认1");
     expect(facts).toContain("待支付3");
