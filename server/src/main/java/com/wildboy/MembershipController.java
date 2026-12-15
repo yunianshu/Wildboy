@@ -11,7 +11,17 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 public class MembershipController {
   private final MembershipService memberships;
-  public MembershipController(MembershipService memberships) { this.memberships=memberships; }
+  private final ActivityMemberPricingService activityPricing;
+  public MembershipController(MembershipService memberships, ActivityMemberPricingService activityPricing) {
+    this.memberships=memberships; this.activityPricing=activityPricing;
+  }
+  @GetMapping("/admin/activities/{id}/member-pricing")
+  ActivityMemberPricingService.Settings activityPricing(@PathVariable String id) { return activityPricing.get(id); }
+  @PutMapping("/admin/activities/{id}/member-pricing")
+  ActivityMemberPricingService.Settings saveActivityPricing(@PathVariable String id,
+      @Valid @RequestBody ActivityMemberPricingService.Settings input,@AuthenticationPrincipal Models.User user) {
+    return activityPricing.save(id,input,user.id());
+  }
   @GetMapping("/me/membership") MembershipUser me(@AuthenticationPrincipal Models.User user) { return memberships.me(user.id()); }
   @GetMapping("/admin/membership/leader-activity-pricing")
   LeaderActivityPricing leaderActivityPricing() { return memberships.leaderActivityPricing(); }

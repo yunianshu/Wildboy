@@ -238,6 +238,8 @@ describe("activity order management", () => {
   it("approves only after confirmation, passes refund version and keeps processing distinct from success", async () => {
     await view();
     await open();
+    expect(wrapper.get(".form-modal-footer").text()).toContain("批准全额退款");
+    expect(wrapper.get(".form-modal-body").text()).not.toContain("批准全额退款");
     vi.mocked(confirmation.askConfirm).mockResolvedValue(false);
     await button("批准全额退款").trigger("click");
     expect(writes()).toHaveLength(0);

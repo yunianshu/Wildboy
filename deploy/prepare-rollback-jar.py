@@ -26,6 +26,7 @@ PRODUCT_DEFAULT_VARIANT = MIGRATIONS + "V67__product_default_variant.sql"
 PRODUCT_SALES_LOOKUP = MIGRATIONS + "V68__product_sales_lookup.sql"
 PRODUCT_SIZES_AND_GALLERY = MIGRATIONS + "V69__expand_product_sizes_and_gallery.sql"
 HOME_DISPLAY_COUNTS = MIGRATIONS + "V70__home_featured_display_counts.sql"
+ACTIVITY_MEMBER_PRICE = MIGRATIONS + "V71__activity_member_pricing.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -88,6 +89,14 @@ def prepare(previous, candidate, rollback):
                         raise ValueError(f"Rollback migration missing or differs from deployed migration: {entry}")
                 elif entry in new_names:
                     additions[entry] = new.read(entry)
+        # V71 adds only per-activity settings. Older order snapshots remain readable,
+        # but rollback must retain the exact migration to validate an upgraded database.
+        if HOME_DISPLAY_COUNTS in old_names:
+            if ACTIVITY_MEMBER_PRICE in old_names:
+                if ACTIVITY_MEMBER_PRICE not in new_names or old.read(ACTIVITY_MEMBER_PRICE) != new.read(ACTIVITY_MEMBER_PRICE):
+                    raise ValueError(f"Rollback migration missing or differs from deployed migration: {ACTIVITY_MEMBER_PRICE}")
+            elif ACTIVITY_MEMBER_PRICE in new_names:
+                additions[ACTIVITY_MEMBER_PRICE] = new.read(ACTIVITY_MEMBER_PRICE)
         if not additions:
             return False
 

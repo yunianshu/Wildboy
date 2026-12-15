@@ -21,6 +21,7 @@ public class ActivityOrderService {
   private final JdbcTemplate db;
   private final ActivityService activities;
   private final ActivityPricePresetService pricePresets;
+  private final ActivityMemberPricingService memberPricing;
   private final WechatPayService pay;
   private final MembershipService memberships;
   private final LegalService legal;
@@ -31,9 +32,9 @@ public class ActivityOrderService {
   private final ShippingReportService shippingReports;
   public ActivityOrderService(JdbcTemplate db, ActivityService activities, WechatPayService pay,
       ObjectMapper json, PlatformTransactionManager tm, MembershipService memberships, LegalService legal, IdentityProtection identity, WechatShippingService shipping, ShippingReportService shippingReports,
-      ActivityPricePresetService pricePresets) {
+      ActivityPricePresetService pricePresets, ActivityMemberPricingService memberPricing) {
     this.legal=legal;this.identity=identity;this.memberships=memberships;this.db=db;this.activities=activities;this.pay=pay;this.json=json;this.tx=new TransactionTemplate(tm);this.shipping=shipping;this.shippingReports=shippingReports;
-    this.pricePresets=pricePresets;
+    this.pricePresets=pricePresets; this.memberPricing=memberPricing;
   }
   public Order get(String id,String user) {
     return db.query("SELECT o.*, (SELECT f.status FROM activity_order_refund f WHERE f.order_id=o.id AND f.is_current) AS refund_status"
@@ -143,9 +144,17 @@ public class ActivityOrderService {
     var selected=selectedPrices(initial, count, priceOptionIds);
     var price=memberships.price(user,MembershipModels.Scope.ACTIVITY,initial.priceCents());
     String mode=memberships.activityParticipantPricing(user);
+    var memberIdentity=memberships.me(user);
     var a=activities.lock(activityId);activities.enrollmentOpen(a);
     if (a.priceCents()!=initial.priceCents() || !a.priceOptions().equals(initial.priceOptions()))
       throw ApiException.conflict("ACTIVITY_PRICE_CHANGED","活动价格已更新，请重新报价");
+    if ("MEMBER".equals(memberIdentity.customerType()) && memberIdentity.tierEnabled()) {
+      var override=memberPricing.forTier(activityId,memberIdentity.tierId());
+      if (override!=null) {
+        price=memberships.activityOverridePrice(memberIdentity.tierId(),initial.priceCents(),override);
+        mode=override.participantPricing();
+      }
+    }
     if(mode!=null&&!Set.of("ACCOUNT_ALL","ONE_BENEFIT").contains(mode))throw ApiException.conflict("INVALID_PRICING_POLICY","活动优惠范围尚未配置");
     int payingParticipants = (int) selected.stream().filter(option -> option.priceCents() > 0).count();
     int memberRemaining = mode == null ? 0 : "ACCOUNT_ALL".equals(mode) ? count : 1;

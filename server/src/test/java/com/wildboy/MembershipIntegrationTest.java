@@ -71,6 +71,65 @@ class MembershipIntegrationTest {
     assertThat(memberships.users(admin.id(),null,0,20).total()).isZero();
     assertThatThrownBy(()->memberships.assign(admin.id(),new Assignment(CustomerType.LEADER,null,0L),admin.id())).isInstanceOf(ApiException.class);
   }
+  private String pricedActivity(String name) throws Exception {
+    var start=java.time.OffsetDateTime.now().plusDays(8);
+    var draft=mvc.perform(post("/api/v1/admin/activities").header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(Map.ofEntries(
+            Map.entry("title",name),Map.entry("category","WEEKLY"),
+            Map.entry("coverUrl","/assets/category-weekly.jpg"),Map.entry("galleryUrls",List.of()),
+            Map.entry("summary","Local fixture"),Map.entry("description","Synthetic hike"),
+            Map.entry("location","测试地点"),Map.entry("meetingPoint","测试集合点"),
+            Map.entry("startAt",start.toString()),Map.entry("endAt",start.plusHours(4).toString()),
+            Map.entry("registrationDeadline",start.minusDays(1).toString()),Map.entry("capacity",8),
+            Map.entry("priceCents",0),Map.entry("identityRequired",false)))))
+        .andExpect(status().isCreated()).andReturn();
+    var result=json.readTree(draft.getResponse().getContentAsByteArray());
+    String id=result.path("id").asText(), api="/api/v1/admin/activities/"+id;
+    var priced=mvc.perform(post(api+"/price").header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(Map.of("priceCents",2000,"version",result.path("version").asLong()))))
+        .andExpect(status().isOk()).andReturn();
+    mvc.perform(post(api+"/publish").header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(Map.of("version",json.readTree(priced.getResponse().getContentAsByteArray()).path("version").asLong()))))
+        .andExpect(status().isOk());
+    return id;
+  }
+
+  @Test void activityMemberPricingIsIndependentAndRequiresAdmin() throws Exception {
+    var tier=memberships.create(new TierInput("Local activity member "+UUID.randomUUID().toString().substring(0,8),0,true,
+        List.of(new PricingRule(Scope.ACTIVITY,true,PricingMode.DISCOUNT,8000,"ACCOUNT_ALL"),
+            new PricingRule(Scope.SHOP,true,PricingMode.FIXED,750)),null),admin.id());
+    assign(tier);
+    String first=pricedActivity("Member deal A"), second=pricedActivity("Member deal B");
+    String adminApi="/api/v1/admin/activities/"+first+"/member-pricing";
+    String firstQuote="/api/v1/activities/"+first+"/quote", secondQuote="/api/v1/activities/"+second+"/quote";
+    var rule=new ActivityMemberPricingService.Rule(tier.id(),PricingMode.FIXED,1250,"ONE_BENEFIT");
+    String body=json.writeValueAsString(new ActivityMemberPricingService.Settings(0L,List.of(rule)));
+    mvc.perform(get(adminApi).header("Authorization",token)).andExpect(status().isForbidden());
+    mvc.perform(put(adminApi).header("Authorization",token).contentType("application/json").content(body))
+        .andExpect(status().isForbidden());
+    mvc.perform(put(adminApi).header("Authorization",adminToken).contentType("application/json").content(body.replace("1250","1250.5")))
+        .andExpect(status().isBadRequest());
+    mvc.perform(put(adminApi).header("Authorization",adminToken).contentType("application/json").content(body))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+    mvc.perform(put(adminApi).header("Authorization",adminToken).contentType("application/json").content(body))
+        .andExpect(status().isConflict());
+    mvc.perform(get(firstQuote).header("Authorization",token).param("participants","2"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(3250))
+        .andExpect(jsonPath("$.participantPricing").value("ONE_BENEFIT"));
+    mvc.perform(get(secondQuote).header("Authorization",token).param("participants","2"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(3200));
+    assertThat(memberships.price(user.id(),Scope.SHOP,1000).priceCents()).isEqualTo(750);
+    var guest=auth.user("wechat:guest-"+UUID.randomUUID(),"Guest QA","USER");
+    String guestToken="Bearer "+auth.login(guest).token();
+    mvc.perform(get(firstQuote).header("Authorization",guestToken).param("participants","2"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(4000));
+    mvc.perform(put(adminApi).header("Authorization",adminToken).contentType("application/json")
+        .content(json.writeValueAsString(new ActivityMemberPricingService.Settings(1L,List.of()))))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+    mvc.perform(get(firstQuote).header("Authorization",token).param("participants","2"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.totalCents").value(3200));
+  }
+
   @Test void fixedPriceMustBeExplicitAndZeroIsValid() throws Exception {
     var draft=json.valueToTree(new TierInput("Explicit amount",0,true,rules(PricingMode.FIXED,0),null));
     var shopRule=(com.fasterxml.jackson.databind.node.ObjectNode)draft.path("rules").get(1);

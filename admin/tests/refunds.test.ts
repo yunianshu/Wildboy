@@ -34,9 +34,10 @@ it("requires explicit confirmation before refund and labels processing accuratel
   const w = mount(RefundsView);
   await flushPromises();
   await button(w, "批准退款").trigger("click");
+  expect(w.get("table tbody tr").findAll("td")[3].text()).toContain("批准退款");
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(w.get('[role="dialog"]').text()).toContain("不可撤回");
-  await button(w, "确认退款").trigger("click");
+  await button(w.get(".form-modal-footer"), "确认退款").trigger("click");
   await flushPromises();
   expect(w.text()).toContain("退款中");
   expect(w.get("table").text()).not.toContain("已退款");
@@ -74,7 +75,7 @@ it("keeps the refund dialog and its error visible through a pending or failed re
   const w = mount(RefundsView, { attachTo: document.body });
   await flushPromises();
   await button(w, "批准退款").trigger("click");
-  await button(w, "确认退款").trigger("click");
+  await button(w.get(".form-modal-footer"), "确认退款").trigger("click");
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   await flushPromises();
   expect(w.find('[role="dialog"]').exists()).toBe(true);

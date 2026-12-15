@@ -900,41 +900,6 @@ useForegroundRefresh(() => {
           >用户 ID：{{ selected.userId }}</span
         >
       </div>
-      <section
-        v-if="peopleLoaded"
-        class="activity-order-summary activity-order-people"
-      >
-        <div class="activity-order-line">
-          <h3>参加者</h3>
-          <button
-            class="text-button"
-            :disabled="busy"
-            @click="togglePrivate('participants')"
-          >
-            {{ showPeople ? "隐藏姓名电话" : "查看姓名电话" }}
-          </button>
-        </div>
-        <p
-          v-for="person in showPeople ? revealedParticipants : participants"
-          :key="person.id"
-        >
-          {{
-            showPeople
-              ? person.participantName
-              : (Array.from(person.participantName)[0] ?? "") + "••"
-          }}
-          ·
-          {{ showPeople ? person.phone : maskPhone(person.phone) }}
-          <span v-if="person.boardingPoint"> · {{ person.boardingPoint }}</span>
-          <span v-if="person.priceOptionName"> · {{ person.priceOptionName }}</span>
-          · {{ person.idNumber || "无需证件" }}
-          <button v-if="['PAID', 'CONFIRMED_FREE'].includes(selected.status)" class="text-button"
-            :disabled="busy || conflict" @click="editParticipant(person.id)">更正参与人</button>
-        </p>
-        <p class="activity-order-hint">
-          联系资料仅用于活动履约。证件号码继续脱敏。
-        </p>
-      </section>
       <p v-if="error" role="alert" class="error-box">{{ error }}</p>
       <p
         v-if="selected.status === 'PENDING_PAYMENT'"
@@ -1015,74 +980,111 @@ useForegroundRefresh(() => {
           </p>
         </template>
       </section>
-      <div class="footer-actions activity-order-footer">
-        <button
-          v-if="conflict && hasDraft()"
-          class="secondary"
-          :disabled="busy"
-          @click="reload"
-        >
-          放弃填写并查看当前订单
-        </button>
-        <template v-if="selected.status === 'PENDING_PAYMENT'">
+      <section
+        v-if="peopleLoaded"
+        class="activity-order-summary activity-order-people"
+      >
+        <div class="activity-order-line">
+          <h3>参加者</h3>
           <button
+            class="text-button"
+            :disabled="busy"
+            @click="togglePrivate('participants')"
+          >
+            {{ showPeople ? "隐藏姓名电话" : "查看姓名电话" }}
+          </button>
+        </div>
+        <p
+          v-for="person in showPeople ? revealedParticipants : participants"
+          :key="person.id"
+        >
+          {{
+            showPeople
+              ? person.participantName
+              : (Array.from(person.participantName)[0] ?? "") + "••"
+          }}
+          ·
+          {{ showPeople ? person.phone : maskPhone(person.phone) }}
+          <span v-if="person.boardingPoint"> · {{ person.boardingPoint }}</span>
+          <span v-if="person.priceOptionName"> · {{ person.priceOptionName }}</span>
+          · {{ person.idNumber || "无需证件" }}
+          <button v-if="['PAID', 'CONFIRMED_FREE'].includes(selected.status)" class="text-button"
+            :disabled="busy || conflict" @click="editParticipant(person.id)">更正参与人</button>
+        </p>
+        <p class="activity-order-hint">
+          联系资料仅用于活动履约。证件号码继续脱敏。
+        </p>
+      </section>
+      <template #footer>
+        <div class="footer-actions activity-order-footer">
+          <button
+            v-if="conflict && hasDraft()"
+            class="secondary"
+            :disabled="busy"
+            @click="reload"
+          >
+            放弃填写并查看当前订单
+          </button>
+          <template v-if="selected.status === 'PENDING_PAYMENT'">
+            <button
+              class="danger-outline"
+              :disabled="busy || conflict"
+              @click="action('cancel')"
+            >
+              关闭未付订单
+            </button>
+            <button
+              class="primary"
+              :disabled="busy || conflict"
+              @click="action('verify')"
+            >
+              核对支付状态
+            </button>
+          </template>
+          <button
+            v-if="selected.status === 'CONFIRMED_FREE'"
             class="danger-outline"
             :disabled="busy || conflict"
             @click="action('cancel')"
           >
-            关闭未付订单
+            取消免费报名
+          </button>
+          <template v-if="refund?.status === 'REQUESTED'">
+            <button
+              class="danger-outline"
+              :disabled="busy || conflict"
+              @click="action('reject')"
+            >
+              拒绝退款
+            </button>
+            <button
+              class="primary"
+              :disabled="busy || conflict"
+              @click="action('approve')"
+            >
+              批准全额退款
+            </button>
+          </template>
+          <button
+            v-if="['PROCESSING', 'UNKNOWN'].includes(refund?.status || '')"
+            class="secondary"
+            :disabled="busy || conflict"
+            @click="action('retry')"
+          >
+            重试原退款
           </button>
           <button
+            v-if="
+              ['PROCESSING', 'UNKNOWN', 'ABNORMAL'].includes(refund?.status || '')
+            "
             class="primary"
             :disabled="busy || conflict"
-            @click="action('verify')"
+            @click="action('refundVerify')"
           >
-            核对支付状态
+            核对退款结果
           </button>
-        </template>
-        <button
-          v-if="selected.status === 'CONFIRMED_FREE'"
-          class="danger-outline"
-          :disabled="busy || conflict"
-          @click="action('cancel')"
-        >
-          取消免费报名
-        </button>
-        <template v-if="refund?.status === 'REQUESTED'">
-          <button
-            class="danger-outline"
-            :disabled="busy || conflict"
-            @click="action('reject')"
-          >
-            拒绝退款
-          </button>
-          <button
-            class="primary"
-            :disabled="busy || conflict"
-            @click="action('approve')"
-          >
-            批准全额退款
-          </button>
-        </template>
-        <button
-          v-if="['PROCESSING', 'UNKNOWN'].includes(refund?.status || '')"
-          class="secondary"
-          :disabled="busy || conflict"
-          @click="action('retry')"
-        >
-          重试原退款
-        </button>
-        <button
-          v-if="
-            ['PROCESSING', 'UNKNOWN', 'ABNORMAL'].includes(refund?.status || '')
-          "
-          class="primary"
-          :disabled="busy || conflict"
-          @click="action('refundVerify')"
-        >
-          核对退款结果
-        </button>
-      </div>
+        </div>
+      </template>
     </FormModal>
     <RosterCorrectionForm v-if="correction" :activity="correction.activity" :person="correction.person"
       :path="`/admin/activity-orders/${encodeURIComponent(correction.order.id)}`" :version="correction.order.version"
@@ -1220,9 +1222,6 @@ useForegroundRefresh(() => {
 }
 .activity-order-people,
 .activity-order-refund,
-.activity-order-footer {
-  margin-top: 14px;
-}
 .activity-order-people p,
 .activity-order-refund p {
   margin-block: 6px;

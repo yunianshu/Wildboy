@@ -48,6 +48,8 @@ import {
 } from "../earlyBird";
 import ActivityReopenModal from "../components/ActivityReopenModal.vue";
 import ActivityPricePresets from "../components/ActivityPricePresets.vue";
+import ActivityMemberPricing from "../components/ActivityMemberPricing.vue";
+const localMemberPricing = ref<InstanceType<typeof ActivityMemberPricing> | null>(null);
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import ImageUpload from "../components/ImageUpload.vue";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
@@ -887,8 +889,9 @@ useSaveShortcut(saveFromShortcut);
 async function canLeaveEditor() {
   if (saving.value || galleryUploading.value || gearUploading.value) return false;
   const editor = contentEditor.value;
-  if (editor) return editor.canLeave(dirty.value);
-  return !dirty.value || (await askConfirm("修改尚未保存，确定离开吗？"));
+  const unsaved = dirty.value || !!localMemberPricing.value?.hasUnsaved();
+  if (editor) return editor.canLeave(unsaved);
+  return !unsaved || (await askConfirm("修改尚未保存，确定离开吗？"));
 }
 onBeforeRouteLeave((to) => to.path === "/login" || canLeaveEditor());
 onBeforeRouteUpdate(
@@ -1548,6 +1551,14 @@ useForegroundRefresh(() => {
                 </p>
                 <small class="field-error">{{ errors.earlyBird }}</small>
               </fieldset>
+              <ActivityMemberPricing
+                v-if="current"
+                :key="current.id"
+                ref="localMemberPricing"
+                :activity-id="current.id"
+                :paid="(current.priceCents ?? 0) > 0 || !!current.priceOptions?.some(option => option.priceCents > 0)"
+                :readonly="readonly || saving"
+              />
               <div class="pricing-actions">
                 <div class="pricing-records">
                   <RouterLink

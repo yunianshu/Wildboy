@@ -205,7 +205,8 @@ class MembershipMergeMigrationTest {
       var originalItems = db.queryForList("SELECT id, order_id, product_id, quantity FROM shop_order_item ORDER BY id");
       var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
-          .containsExactlyInAnyOrder("68", "69", "70");
+          .containsExactlyInAnyOrder("68", "69", "70", "71");
+      assertThat(db.queryForObject("SELECT COUNT(*) FROM activity_member_pricing",Integer.class)).isZero();
       assertThat(db.queryForObject("SELECT to_regclass('shop_order_item_product_sales_idx') IS NOT NULL", Boolean.class)).isTrue();
       assertThat(db.queryForList("SELECT id, stock, version FROM product ORDER BY id")).isEqualTo(originalProducts);
       assertThat(db.queryForList("SELECT id, order_id, product_id, quantity FROM shop_order_item ORDER BY id")).isEqualTo(originalItems);

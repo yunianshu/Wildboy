@@ -567,20 +567,22 @@ useForegroundRefresh(() => {
     </FormModal>
     <FormModal v-if="adjustment" :title="adjustment.action === 'refund' ? '申请装备退款' : '取消装备订单'"
       :busy="busy" size="sm" @close="!busy && (adjustment = null, load())">
-      <form class="modal-form" @submit.prevent="submitAdjustment">
+      <form id="shop-order-adjustment" class="modal-form" @submit.prevent="submitAdjustment">
         <p>订单号 {{ adjustment.order.orderNo }} · {{ money(adjustment.order.totalCents) }}</p>
         <label v-if="adjustment.action === 'refund'">退款原因
           <textarea v-model="refundReason" required maxlength="200" :disabled="busy" />
         </label>
         <p v-else>确认关单后将释放这笔订单占用的库存。</p>
         <p v-if="adjustmentError" class="error-box" role="alert">{{ adjustmentError }}</p>
+      </form>
+      <template #footer>
         <div class="dialog-actions">
           <button type="button" :disabled="busy" @click="adjustment = null; load()">返回订单</button>
-          <button class="primary" :disabled="busy || (adjustment.action === 'refund' && !refundReason.trim())">
+          <button type="submit" form="shop-order-adjustment" class="primary" :disabled="busy || (adjustment.action === 'refund' && !refundReason.trim())">
             {{ adjustment.action === "refund" ? "提交退款申请" : "确认取消订单" }}
           </button>
         </div>
-      </form>
+      </template>
     </FormModal>
   </main>
 </template>

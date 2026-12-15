@@ -172,6 +172,13 @@ public class MembershipService {
           rule.pricingMode().name(), rule.pricingValue());
   }
 
+    Pricing activityOverridePrice(String tierId, int basePriceCents, ActivityMemberPricingService.Rule override) {
+      // The booking flow took the tier share lock before taking the activity lock.
+      var tier=tier(tierId,false);
+      return priceWithRule(basePriceCents,tier.id(),tier.name(),tier.version(),
+          override.pricingMode().name(),override.pricingValue());
+    }
+
     static Pricing priceForBase(Pricing resolved, int basePriceCents) {
       if (resolved.originalPriceCents() == basePriceCents) return resolved;
       return priceWithRule(basePriceCents, resolved.tierId(), resolved.tierName(), resolved.tierVersion(),

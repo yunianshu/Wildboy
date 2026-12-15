@@ -216,9 +216,9 @@ useForegroundRefresh(() => {
           <tr role="row">
             <th role="columnheader">订单</th>
             <th role="columnheader">金额</th>
-            <th role="columnheader">原因</th>
             <th role="columnheader">状态</th>
             <th role="columnheader">处理</th>
+            <th role="columnheader">原因</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
@@ -235,12 +235,6 @@ useForegroundRefresh(() => {
             </td>
             <td role="cell" data-label="金额" class="nowrap">
               ¥{{ (row.amountCents / 100).toFixed(2) }}
-            </td>
-            <td role="cell" data-cell="wide" class="refund-details">
-              {{ row.reason }}
-              <p v-if="row.decisionNote || row.lastError" class="muted">
-                {{ row.decisionNote || row.lastError }}
-              </p>
             </td>
             <td role="cell" data-label="退款状态" class="nowrap">
               <span
@@ -292,6 +286,12 @@ useForegroundRefresh(() => {
                 </button>
               </div>
             </td>
+            <td role="cell" data-cell="wide" class="refund-details">
+              {{ row.reason }}
+              <p v-if="row.decisionNote || row.lastError" class="muted">
+                {{ row.decisionNote || row.lastError }}
+              </p>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -305,7 +305,7 @@ useForegroundRefresh(() => {
       label="退款分页"
       @change="load"
     />
-    <FormModal :busy="busy" v-if="selected" @close="close"
+    <FormModal :busy="busy" v-if="selected" size="sm" @close="close"
       ><template #title
         ><h2 class="modal-heading">
           {{
