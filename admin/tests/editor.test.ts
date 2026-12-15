@@ -600,7 +600,14 @@ describe("editor workflow", () => {
     ]);
     created.wrapper.unmount();
     const edited = await render("/activities/activity-1/edit");
-    expect(workbenchSnapshot(edited.wrapper)).toEqual(draft);
+    expect(workbenchSnapshot(edited.wrapper)).toEqual({
+      ...draft,
+      sections: draft.sections.map((section) =>
+        section.title === "报名与优惠"
+          ? { ...section, groups: [...section.groups, "本活动会员优惠"] }
+          : section,
+      ),
+    });
     edited.wrapper.unmount();
   });
 

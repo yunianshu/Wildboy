@@ -18,10 +18,15 @@ it("opens the activity-specific editor, preserves inherited rows, and saves expl
   await flushPromises();
   const row = w.findAll(".member-rule")[0];
   expect(w.findAll(".member-rule")).toHaveLength(2);
-  expect(w.get("section > button").attributes("disabled")).toBeDefined();
+  expect(w.findAll(".member-columns span")).toHaveLength(4);
+  expect(row.find("input").exists()).toBe(false);
+  expect(row.findAll(".member-empty")).toHaveLength(2);
+  expect(row.get("select").attributes("aria-label")).toBe("普通会员的优惠方式");
+
+  expect(w.get(".member-pricing-footer > button").attributes("disabled")).toBeDefined();
   await row.get("select").setValue("FIXED");
   await row.get("input").setValue("0");
-  await w.get("section > button").trigger("click");
+  await w.get(".member-pricing-footer > button").trigger("click");
   await flushPromises();
   const [url, options] = fetcher.mock.calls.find(([, options]) => options.method === "PUT")!;
   expect(url).toBe(path);
