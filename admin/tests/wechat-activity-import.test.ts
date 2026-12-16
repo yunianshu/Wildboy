@@ -23,10 +23,13 @@ function mountDialog() {
 afterEach(() => vi.unstubAllGlobals());
 describe("article link import", () => {
   it("requires rights and preview confirmation, then emits only a draft result", async () => {
-    const fetch = vi.fn(async () => ({
+    const fetch = vi.fn(async (path: string) => ({
       ok: true,
       status: 200,
-      json: async () => data,
+      json: async () =>
+        path.includes("wechat-import-ai")
+          ? { configured: true, revision: 4 }
+          : data,
     }));
     vi.stubGlobal("fetch", fetch);
     const wrapper = mountDialog();
@@ -38,13 +41,17 @@ describe("article link import", () => {
       await wrapper.get('input[type="url"]').setValue(url);
       expect(button().attributes("disabled")).toBeDefined();
       await wrapper.findAll('input[type="checkbox"]')[0].setValue(true);
+      await flushPromises();
       await wrapper.findAll('input[type="checkbox"]')[1].setValue(true);
       await button().trigger("click");
       await flushPromises();
-      expect(fetch).toHaveBeenCalledOnce();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch.mock.calls[0]?.[0]).toContain("wechat-import-ai");
       expect(fetch).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ body: expect.stringContaining(url) }),
+        expect.objectContaining({
+          body: expect.stringContaining('"aiRevision":4'),
+        }),
       );
       expect(wrapper.text()).toContain("120元");
       expect(wrapper.get(".wechat-import-preview").html()).not.toContain(
@@ -68,6 +75,11 @@ describe("article link import", () => {
   it("blocks incomplete images and allows retry", async () => {
     const fetch = vi
       .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ configured: false }),
+      })
       .mockResolvedValueOnce({
         ok: true,
         status: 200,

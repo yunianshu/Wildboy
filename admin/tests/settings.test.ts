@@ -64,9 +64,17 @@ it("shows wechat order center status and configures the detail path", async () =
   const w = await view();
 
   expect(w.get("h1").text()).toBe("基础配置");
-  expect(w.findAll(".task-tabs button").map((button) => button.text())).toEqual(
-    ["微信订单路径", "微信订单对账", "同行伙伴头像", "商城自提"],
-  );
+  expect(
+    w
+      .findAll(".settings-navigation button strong")
+      .map((label) => label.text()),
+  ).toEqual([
+    "微信订单路径",
+    "微信订单对账",
+    "同行伙伴头像",
+    "商城自提",
+    "AI 服务",
+  ]);
   expect(w.find('a[href*="/home-layout"]').exists()).toBe(false);
   expect(calls.map(([url]) => url)).toEqual([
     "/api/v1/admin/wechat-order-center/status",
@@ -281,26 +289,33 @@ it("queries wechat order list with filters and pagination", async () => {
   w.unmount();
 });
 
-
 it("applies both Beijing payment times together without querying until submitted", async () => {
   const fetchWechat = vi.fn(async (_url: string) => ({
     ok: true,
     status: 200,
-    json: async () => ({ attempted: true, errcode: 0, lastIndex: "", orders: [] }),
+    json: async () => ({
+      attempted: true,
+      errcode: 0,
+      lastIndex: "",
+      orders: [],
+    }),
   }));
   vi.stubGlobal("fetch", fetchWechat);
   const w = await view();
-  const ordersCalls = () => fetchWechat.mock.calls
-    .map(([url]) => url)
-    .filter((url) => url.includes("/wechat-orders?"));
-  await w.findAll(".task-tabs button")[1]!.trigger("click");
+  const ordersCalls = () =>
+    fetchWechat.mock.calls
+      .map(([url]) => url)
+      .filter((url) => url.includes("/wechat-orders?"));
+  await w.findAll(".settings-navigation button")[1]!.trigger("click");
   const trigger = w.get("#wx-payment-range");
   await trigger.trigger("click");
   expect(w.findAll('[role="dialog"]')).toHaveLength(1);
   await w.get("#wxBegin").setValue("2026-11-27T10:15");
   await w.get("#wxEnd").setValue("2026-11-27T09:10");
   expect(w.get(".form-modal [role=alert]").text()).toContain("不能晚于");
-  expect(w.get('.form-modal button[type="submit"]').attributes("disabled")).toBeDefined();
+  expect(
+    w.get('.form-modal button[type="submit"]').attributes("disabled"),
+  ).toBeDefined();
   await w.get("#wx-payment-range-form").trigger("submit");
   expect(w.find("#wx-payment-range-form").exists()).toBe(true);
   await w.get("#wxEnd").setValue("2026-11-28T11:40");
@@ -311,24 +326,39 @@ it("applies both Beijing payment times together without querying until submitted
 
   await trigger.trigger("click");
   await w.get("#wxBegin").setValue("2026-11-26T00:00");
-  expect((w.get("#wxEnd").element as HTMLInputElement).value).toBe("2026-11-28T11:40");
-  await w.findAll(".form-modal button").find((button) => button.text() === "取消")!.trigger("click");
+  expect((w.get("#wxEnd").element as HTMLInputElement).value).toBe(
+    "2026-11-28T11:40",
+  );
+  await w
+    .findAll(".form-modal button")
+    .find((button) => button.text() === "取消")!
+    .trigger("click");
   expect(trigger.text()).toContain("2026-11-27 10:15");
   expect(trigger.text()).not.toContain("2026-11-26");
 
   await w.get(".wechat-orders-filters").trigger("submit");
   await flushPromises();
-  const params = new URL(ordersCalls()[0]!, "https://example.test").searchParams;
-  expect(params.get("begin")).toBe(String(Date.parse("2026-11-27T02:15:00Z") / 1000));
-  expect(params.get("end")).toBe(String(Date.parse("2026-11-28T03:40:00Z") / 1000));
+  const params = new URL(ordersCalls()[0]!, "https://example.test")
+    .searchParams;
+  expect(params.get("begin")).toBe(
+    String(Date.parse("2026-11-27T02:15:00Z") / 1000),
+  );
+  expect(params.get("end")).toBe(
+    String(Date.parse("2026-11-28T03:40:00Z") / 1000),
+  );
 
   await trigger.trigger("click");
   await w.get("#wxEnd").setValue("");
   await w.get("#wx-payment-range-form").trigger("submit");
   await w.get(".wechat-orders-filters").trigger("submit");
   await flushPromises();
-  expect(new URL(ordersCalls()[1]!, "https://example.test").searchParams.has("end")).toBe(false);
-  await w.findAll(".wechat-orders-actions button").find((button) => button.text() === "重置")!.trigger("click");
+  expect(
+    new URL(ordersCalls()[1]!, "https://example.test").searchParams.has("end"),
+  ).toBe(false);
+  await w
+    .findAll(".wechat-orders-actions button")
+    .find((button) => button.text() === "重置")!
+    .trigger("click");
   expect(trigger.text()).toContain("选择支付时间范围");
   w.unmount();
 });
@@ -379,7 +409,7 @@ it("configures attendee avatars per row with a live preview", async () => {
   // 进入页面时只读微信订单状态，切到页签才读取同行伙伴头像设置
   expect(card.attributes("style")).toContain("display: none");
   expect(attendeeCalls()).toEqual([]);
-  await w.findAll(".task-tabs button")[2]!.trigger("click");
+  await w.findAll(".settings-navigation button")[2]!.trigger("click");
   await flushPromises();
   expect(card.attributes("style")).not.toContain("display: none");
   expect(card.get("h2").text()).toBe("同行伙伴头像");
@@ -432,7 +462,11 @@ it("configures attendee avatars per row with a live preview", async () => {
     ["/api/v1/admin/attendee-display-settings", undefined],
     ["/api/v1/admin/attendee-display-settings", "PUT"],
   ]);
-  expect(JSON.parse(attendeeCalls()[1]![1].body)).toEqual({ avatarsPerRow: 10, previewRows: 2, avatarSize: 44 });
+  expect(JSON.parse(attendeeCalls()[1]![1].body)).toEqual({
+    avatarsPerRow: 10,
+    previewRows: 2,
+    avatarSize: 44,
+  });
   expect(card.get(".success-box").text()).toContain("同行伙伴头像排布已保存");
   expect(save().attributes("disabled")).toBeDefined();
   w.unmount();
@@ -480,7 +514,7 @@ it("keeps the draft when the attendee layout fails to load or save", async () =>
   });
   vi.stubGlobal("fetch", fetchAttendee);
   const w = await view();
-  await w.findAll(".task-tabs button")[2]!.trigger("click");
+  await w.findAll(".settings-navigation button")[2]!.trigger("click");
   await flushPromises();
   const card = w.get(".attendee-display-card");
 
@@ -517,13 +551,18 @@ it("keeps the draft when the attendee layout fails to load or save", async () =>
 it("keeps pickup opt-in and requires instructions before saving", async () => {
   const fetchMock = vi.fn(async (url: string, opts: RequestInit = {}) => {
     const body = url.endsWith("/pickup-settings")
-      ? opts.method === "PUT" ? JSON.parse(String(opts.body)) : { enabled: false, instructions: "" }
+      ? opts.method === "PUT"
+        ? JSON.parse(String(opts.body))
+        : { enabled: false, instructions: "" }
       : { enabled: false };
     return { ok: true, status: 200, json: async () => body };
   });
   vi.stubGlobal("fetch", fetchMock);
   const w = await view();
-  await w.findAll(".task-tabs button").find(b => b.text() === "商城自提")!.trigger("click");
+  await w
+    .findAll(".settings-navigation button")
+    .find((b) => b.get("strong").text() === "商城自提")!
+    .trigger("click");
   await flushPromises();
   const check = w.get<HTMLInputElement>('input[type="checkbox"]');
   expect(check.element.checked).toBe(false);
@@ -531,12 +570,81 @@ it("keeps pickup opt-in and requires instructions before saving", async () => {
   const form = w.get('section[aria-labelledby="pickup-heading"] form');
   await form.trigger("submit");
   expect(w.text()).toContain("请先填写现场领取说明");
-  expect(fetchMock.mock.calls.some(([,opts]) => opts?.method === "PUT")).toBe(false);
+  expect(fetchMock.mock.calls.some(([, opts]) => opts?.method === "PUT")).toBe(
+    false,
+  );
   await w.get("textarea").setValue("活动集合时凭订单号领取");
   await form.trigger("submit");
   await flushPromises();
-  expect(fetchMock.mock.calls.find(([url,opts])=>url.endsWith("/pickup-settings") && opts?.method === "PUT")?.[1]?.body)
-    .toBe(JSON.stringify({enabled:true,instructions:"活动集合时凭订单号领取"}));
+  expect(
+    fetchMock.mock.calls.find(
+      ([url, opts]) =>
+        url.endsWith("/pickup-settings") && opts?.method === "PUT",
+    )?.[1]?.body,
+  ).toBe(
+    JSON.stringify({ enabled: true, instructions: "活动集合时凭订单号领取" }),
+  );
   expect(w.text()).toContain("自提设置已保存");
+  w.unmount();
+});
+
+it("configures the AI service from settings and never prefills the API Key", async () => {
+  let revision = 0;
+  let enabled = false;
+  const sent: Array<Record<string, unknown>> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.includes("wechat-import-ai"))
+        return { ok: true, status: 200, json: async () => ({}) };
+      if (init?.method === "PUT") {
+        const body = JSON.parse(String(init.body));
+        revision++;
+        enabled = body.enabled;
+        sent.push(body);
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          enabled,
+          configured: enabled,
+          keySaved: revision > 0,
+          storageReady: true,
+          source: revision ? "admin" : "none",
+          revision,
+          endpoint: revision ? "https://api.deepseek.com/chat/completions" : "",
+          model: revision ? "fixture-model" : "",
+        }),
+      };
+    }),
+  );
+  const w = await view();
+  await w.findAll(".settings-navigation button")[4].trigger("click");
+  await flushPromises();
+  const form = w.get(".ai-config form");
+  await form.get('input[type="checkbox"]').setValue(true);
+  await form.trigger("submit");
+  expect(sent).toHaveLength(0);
+  await form
+    .get('[name="aiEndpoint"]')
+    .setValue("https://api.deepseek.com/chat/completions");
+  await form.get('[name="aiModel"]').setValue("fixture-model");
+  const key = form.get<HTMLInputElement>('[name="aiKey"]');
+  await key.setValue("synthetic-fixture-only");
+  await form.trigger("submit");
+  await flushPromises();
+  expect(sent[0]).toMatchObject({
+    enabled: true,
+    apiKey: "synthetic-fixture-only",
+    revision: 0,
+  });
+  expect(key.element.value).toBe("");
+  expect(w.text()).toContain("已保存，下一次图文导入可选用 AI");
+  await form.get("input[type=checkbox]").setValue(false);
+  await form.trigger("submit");
+  await flushPromises();
+  expect(sent[1]).toMatchObject({ enabled: false, revision: 1 });
+  expect(sent[1]).not.toHaveProperty("apiKey");
   w.unmount();
 });

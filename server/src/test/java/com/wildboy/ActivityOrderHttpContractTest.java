@@ -1,6 +1,7 @@
 package com.wildboy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -66,6 +67,8 @@ class ActivityOrderHttpContractTest {
   @LocalServerPort int port;
   @Autowired JdbcTemplate db;
   @Autowired AuthService auth;
+  @Autowired WechatImportAiSettings wechatImportAiSettings;
+  @Autowired IdentityProtection identityProtection;
   @Autowired LegalService legal;
   @Autowired ObjectMapper json;
   @MockitoBean WechatPayService pay;
@@ -657,6 +660,46 @@ class ActivityOrderHttpContractTest {
 
   private void callback(String path, SignedEvent event, int status) throws Exception {
     raw("POST", path, null, event.body(), event.headers(), status);
+  }
+
+
+  @Test
+  void aiSettingsRequireAdminAndNeverReturnTheSavedKey() throws Exception {
+    String path = "/admin/settings/wechat-import-ai";
+    String fixtureKey = "synthetic-ai-key-not-from-a-provider";
+    String endpoint = "https://api.deepseek.com/chat/completions";
+    var input = Map.of("enabled", true, "endpoint", endpoint, "model", "fixture-model",
+        "apiKey", fixtureKey, "revision", 0);
+    request("GET", path, null, null, 401);
+    request("GET", path, ownerToken, null, 403);
+    request("PUT", path, ownerToken, input, 403);
+    assertThat(request("GET", path, adminToken, null, 200).path("revision").asLong()).isZero();
+
+    var saved = request("PUT", path, adminToken, input, 200);
+    assertThat(saved.path("configured").asBoolean()).isTrue();
+    assertThat(saved.path("keySaved").asBoolean()).isTrue();
+    assertThat(saved.toString()).doesNotContain(fixtureKey, "encryptedKey", "apiKey");
+    var row = db.queryForObject("SELECT encrypted_key FROM wechat_import_ai_settings WHERE id=1", String.class);
+    assertThat(row).startsWith("enc:v1:").doesNotContain(fixtureKey);
+    assertThat(wechatImportAiSettings.active(1L).key()).isEqualTo(fixtureKey);
+    assertThatThrownBy(() -> wechatImportAiSettings.active(0L)).isInstanceOf(ApiException.class);
+    assertThatThrownBy(() -> wechatImportAiSettings.active(null)).isInstanceOf(ApiException.class);
+    assertThatThrownBy(() -> identityProtection.revealWechatImportKey(row, "https://api.moonshot.cn/v1/chat/completions"))
+        .isInstanceOf(ApiException.class);
+    assertThat(request("GET", path, adminToken, null, 200)).isEqualTo(saved);
+    request("PUT", path, adminToken, input, 409);
+
+    request("PUT", path, adminToken, Map.of("enabled", true, "endpoint", "https://internal.example/chat/completions",
+        "model", "fixture-model", "revision", 1), 400);
+    request("PUT", path, adminToken, Map.of("enabled", true, "endpoint", "https://api.moonshot.cn/v1/chat/completions",
+        "model", "fixture-model", "revision", 1), 400);
+    assertThat(request("PUT", path, adminToken, Map.of("enabled", true, "endpoint", endpoint,
+        "model", "fixture-next", "revision", 1), 200).path("configured").asBoolean()).isTrue();
+    assertThat(db.queryForObject("SELECT encrypted_key FROM wechat_import_ai_settings WHERE id=1", String.class))
+        .isEqualTo(row);
+    request("PUT", path, adminToken, Map.of("enabled", false, "endpoint", endpoint,
+        "model", "fixture-next", "revision", 2), 200);
+    assertThat(request("GET", path, adminToken, null, 200).path("configured").asBoolean()).isFalse();
   }
 
   private JsonNode request(String method, String path, String token, Object body, int status) throws Exception {

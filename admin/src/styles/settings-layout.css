@@ -1,0 +1,133 @@
+.settings-workspace .settings-layout {
+  display: grid;
+  grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.settings-workspace .settings-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.settings-workspace .settings-nav-button {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--admin-body);
+  display: grid;
+  gap: 3px;
+  min-height: 52px;
+  justify-content: start;
+  text-align: left;
+  width: 100%;
+  padding: 10px 12px;
+}
+.settings-workspace .settings-nav-button:hover,
+.settings-workspace .settings-nav-button[aria-pressed="true"] {
+  background: var(--admin-surface);
+}
+.settings-workspace .settings-nav-button[aria-pressed="true"] strong {
+  color: var(--admin-primary, #14684d);
+}
+.settings-workspace .settings-nav-button small,
+.settings-workspace .settings-toggle small,
+.settings-workspace .settings-field small {
+  color: var(--admin-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+.settings-workspace .settings-content {
+  min-width: 0;
+}
+.settings-workspace .settings-form {
+  display: grid;
+  gap: 16px;
+  max-width: 680px;
+}
+.settings-workspace .settings-form > :is(label, p) {
+  margin: 0;
+}
+.settings-workspace .settings-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.settings-workspace .settings-field :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.settings-workspace .settings-toggle {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--admin-line);
+  cursor: pointer;
+}
+.settings-workspace .settings-toggle small {
+  display: block;
+  margin-top: 3px;
+}
+.settings-workspace .settings-toggle input[type="checkbox"] {
+  appearance: auto;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0 2px;
+  flex: 0 0 18px;
+  padding: 0;
+  accent-color: var(--admin-primary, #14684d);
+}
+.settings-workspace .settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--admin-line);
+}
+.settings-workspace .settings-attendee-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(12px, 2vw, 26px);
+  align-items: start;
+  container-type: inline-size;
+}
+.settings-workspace .settings-attendee-grid .display-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-workspace .settings-attendee-grid .display-form > button {
+  justify-self: end;
+}
+.settings-workspace .settings-attendee-grid .attendee-preview {
+  margin-top: 0;
+  min-width: 0;
+}
+@media (max-width: 1050px) {
+  .settings-workspace .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .settings-workspace .settings-navigation {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .settings-workspace .settings-nav-button {
+    width: auto;
+    min-height: 42px;
+  }
+  .settings-workspace .settings-nav-button {
+    justify-content: center;
+  }
+  .settings-workspace .settings-nav-button small {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .settings-workspace .settings-attendee-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

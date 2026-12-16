@@ -138,7 +138,7 @@ class WechatActivityImportTest {
 
   @Test void requiresExplicitAuthorizationBeforeNetworkAccess() {
     var c = new WechatActivityImportController(mock(WechatImportController.class), mock(WechatActivitySuggestions.class));
-    var error = assertThrows(ApiException.class, () -> c.preview(new WechatActivityImportController.Input("https://mp.weixin.qq.com/s/test", false, false)));
+    var error = assertThrows(ApiException.class, () -> c.preview(new WechatActivityImportController.Input("https://mp.weixin.qq.com/s/test", false, false, null)));
     assertEquals("WECHAT_IMPORT_PERMISSION_REQUIRED", error.code);
   }
 }

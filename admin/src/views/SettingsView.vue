@@ -1,18 +1,31 @@
 <script setup lang="ts">
 import { useForegroundRefresh } from "../foregroundRefresh";
 import { computed, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import WechatImportAiSettings from "../components/WechatImportAiSettings.vue";
+import "../styles/settings-layout.css";
 import { currentUser, errorMessage, request } from "../api";
 import FormModal from "../components/FormModal.vue";
 import PaginationBar from "../components/PaginationBar.vue";
 import AppIcon from "../components/AppIcon.vue";
 import UiState from "../components/UiState.vue";
 import type { AttendeeDisplaySettings } from "../types";
-const settingsTab = ref<"paths" | "reconcile" | "attendees" | "pickup">("paths");
+const route = useRoute();
+const settingsTab = ref<"paths" | "reconcile" | "attendees" | "pickup" | "ai">(
+  route?.query.section === "ai" ? "ai" : "paths",
+);
+watch(
+  () => route?.query.section,
+  (section) => {
+    if (section === "ai") settingsTab.value = "ai";
+  },
+);
 const settingsTabs = [
-  { key: "paths", label: "微信订单路径" },
-  { key: "reconcile", label: "微信订单对账" },
-  { key: "attendees", label: "同行伙伴头像" },
-  { key: "pickup", label: "商城自提" },
+  { key: "paths", label: "微信订单路径", detail: "订单详情与消息跳转" },
+  { key: "reconcile", label: "微信订单对账", detail: "查询支付单与同步状态" },
+  { key: "attendees", label: "同行伙伴头像", detail: "活动详情的头像展示" },
+  { key: "pickup", label: "商城自提", detail: "现场领取开关与说明" },
+  { key: "ai", label: "AI 服务", detail: "图文导入的模型配置" },
 ] as const;
 watch(settingsTab, (tab) => {
   if (tab === "pickup" && !pickupLoaded.value) void loadPickup();
@@ -24,8 +37,10 @@ watch(settingsTab, (tab) => {
 type PickupSettings = { enabled: boolean; instructions: string };
 const pickupPath = "/admin/shop/pickup-settings";
 const pickup = ref<PickupSettings>({ enabled: false, instructions: "" });
-const pickupLoaded = ref(false), pickupBusy = ref(false);
-const pickupError = ref(""), pickupNotice = ref("");
+const pickupLoaded = ref(false),
+  pickupBusy = ref(false);
+const pickupError = ref(""),
+  pickupNotice = ref("");
 async function loadPickup() {
   if (pickupBusy.value) return;
   pickupBusy.value = true;
@@ -33,8 +48,11 @@ async function loadPickup() {
   try {
     pickup.value = await request<PickupSettings>(pickupPath);
     pickupLoaded.value = true;
-  } catch (e) { pickupError.value = errorMessage(e); }
-  finally { pickupBusy.value = false; }
+  } catch (e) {
+    pickupError.value = errorMessage(e);
+  } finally {
+    pickupBusy.value = false;
+  }
 }
 async function savePickup() {
   if (!pickupLoaded.value || pickupBusy.value) return;
@@ -46,11 +64,15 @@ async function savePickup() {
   pickupBusy.value = true;
   try {
     pickup.value = await request<PickupSettings>(pickupPath, {
-      method: "PUT", body: JSON.stringify(pickup.value),
+      method: "PUT",
+      body: JSON.stringify(pickup.value),
     });
     pickupNotice.value = "自提设置已保存，仅影响新的订单。";
-  } catch (e) { pickupError.value = errorMessage(e); }
-  finally { pickupBusy.value = false; }
+  } catch (e) {
+    pickupError.value = errorMessage(e);
+  } finally {
+    pickupBusy.value = false;
+  }
 }
 
 // 微信电商订单（订单中心）：订单数据由微信支付交易自动同步，此处管理订单详情跳转路径。
@@ -322,10 +344,19 @@ const avatarSize = ref(32);
 const savedRows = ref(1);
 const savedAvatarSize = ref(32);
 const avatarSizeChoices = Array.from({ length: 25 }, (_, index) => 24 + index);
-const attendeeDirty = computed(() => perRow.value !== savedPerRow.value ||
-  previewRows.value !== savedRows.value || avatarSize.value !== savedAvatarSize.value);
+const attendeeDirty = computed(
+  () =>
+    perRow.value !== savedPerRow.value ||
+    previewRows.value !== savedRows.value ||
+    avatarSize.value !== savedAvatarSize.value,
+);
 const attendeePreviewStyle = computed(() => ({
-  gridTemplateColumns: "repeat(" + (perRow.value - 1) + ", minmax(0, 1fr)) " + avatarSize.value + "px",
+  gridTemplateColumns:
+    "repeat(" +
+    (perRow.value - 1) +
+    ", minmax(0, 1fr)) " +
+    avatarSize.value +
+    "px",
   maxWidth: perRow.value * avatarSize.value + (perRow.value - 1) * 6 + "px",
   "--attendee-preview-size": avatarSize.value + "px",
 }));
@@ -370,7 +401,8 @@ async function loadAttendeeDisplay() {
   attendeeLoading.value = true;
   attendeeLoadError.value = "";
   try {
-    const settings = await request<AttendeeDisplaySettings>(attendeeDisplayPath);
+    const settings =
+      await request<AttendeeDisplaySettings>(attendeeDisplayPath);
     syncAttendeeSettings(settings);
   } catch (e) {
     attendeeLoadError.value = errorMessage(e);
@@ -385,20 +417,37 @@ async function saveAttendeeDisplay() {
     attendeeError.value = `每行头像数需在 ${PER_ROW_MIN}–${PER_ROW_MAX} 个之间。`;
     return;
   }
-  if (!Number.isInteger(previewRows.value) || previewRows.value < 1 || previewRows.value > 5 ||
-      !Number.isInteger(avatarSize.value) || avatarSize.value < 24 || avatarSize.value > 48) {
+  if (
+    !Number.isInteger(previewRows.value) ||
+    previewRows.value < 1 ||
+    previewRows.value > 5 ||
+    !Number.isInteger(avatarSize.value) ||
+    avatarSize.value < 24 ||
+    avatarSize.value > 48
+  ) {
     attendeeError.value = "展示行数需为 1–5 行，头像尺寸需为 24–48 px。";
     return;
   }
-  if (attendeeSaving.value || !savedPerRow.value || !attendeeDirty.value) return;
+  if (attendeeSaving.value || !savedPerRow.value || !attendeeDirty.value)
+    return;
   attendeeSaving.value = true;
   attendeeError.value = attendeeNotice.value = "";
   try {
-    const settings = await request<AttendeeDisplaySettings>(attendeeDisplayPath, {
-      method: "PUT",
-      body: JSON.stringify({ avatarsPerRow: value, previewRows: previewRows.value, avatarSize: avatarSize.value }),
-    });
-    if ((settings.previewRows ?? 1) !== previewRows.value || (settings.avatarSize ?? 32) !== avatarSize.value)
+    const settings = await request<AttendeeDisplaySettings>(
+      attendeeDisplayPath,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          avatarsPerRow: value,
+          previewRows: previewRows.value,
+          avatarSize: avatarSize.value,
+        }),
+      },
+    );
+    if (
+      (settings.previewRows ?? 1) !== previewRows.value ||
+      (settings.avatarSize ?? 32) !== avatarSize.value
+    )
       throw new Error("服务端尚未确认新的行数或头像尺寸，请刷新后重试。");
     syncAttendeeSettings(settings);
     attendeeNotice.value = "同行伙伴头像排布已保存。";
@@ -432,451 +481,577 @@ useForegroundRefresh(() => {
     <div class="page-heading">
       <h1>基础配置</h1>
     </div>
-    <nav class="task-tabs" aria-label="配置类型">
-      <button
-        v-for="tab in settingsTabs"
-        :key="tab.key"
-        type="button"
-        :class="settingsTab === tab.key ? 'primary' : 'secondary'"
-        :aria-pressed="settingsTab === tab.key"
-        @click="settingsTab = tab.key"
-      >
-        {{ tab.label }}
-      </button>
-    </nav>
-    <section
-      v-show="settingsTab === 'paths'"
-      class="order-center-card"
-      aria-labelledby="order-center-heading"
-    >
-      <h2 id="order-center-heading">微信电商订单</h2>
-      <p class="order-center-note">
-        订单数据由微信支付交易自动同步；配置订单详情路径后，用户可在微信「小程序购物订单」中跳回小程序订单详情页。需先在小程序后台签署订单中心授权协议。
-      </p>
-      <UiState v-if="ocLoading && !orderCenter" kind="loading" compact
-        >正在读取微信订单状态…</UiState
-      >
-      <UiState v-else-if="ocError" kind="error" compact
-        >{{ ocError }}
-        <button class="text-button" @click="loadOrderCenter">
-          重试
-        </button></UiState
-      >
-      <ul v-else-if="orderCenter" class="order-center-status">
-        <li
-          :class="orderCenter.orderDetailPathConfigured ? 'is-ok' : 'is-todo'"
-        >
-          订单详情路径 ·
-          {{ orderCenter.orderDetailPathConfigured ? "已配置" : "未配置" }}
-        </li>
-        <li :class="orderCenter.confirmationCompleted ? 'is-ok' : 'is-todo'">
-          交易结算管理确认 ·
-          {{ orderCenter.confirmationCompleted ? "已完成" : "待确认" }}
-        </li>
-        <li v-if="orderCenter.orderDetailPath" class="is-path">
-          {{ orderCenter.orderDetailPath }}
-        </li>
-      </ul>
-      <p class="muted">
-        消息跳转路径（后台最近保存）：{{
-          orderCenter?.savedMsgJumpPath || "暂无记录"
-        }}
-      </p>
-      <p v-if="jumpNotice" class="success-box" role="status">
-        {{ jumpNotice }}
-      </p>
-      <p v-if="pathSuccess" class="success-box" role="status">
-        {{ pathSuccess }}
-      </p>
-      <div class="footer-actions">
-        <button class="primary" type="button" @click="openPathDialog">
-          配置订单路径
-        </button>
-        <button class="secondary" type="button" @click="openJumpDialog">
-          设置消息跳转路径
-        </button>
-      </div>
-    </section>
-    <FormModal v-if="pathDialog" :busy="pathSaving" @close="pathDialog = false"
-      ><template #title><h2>配置订单详情路径</h2></template>
-      <form
-        id="order-path-form"
-        class="modal-form"
-        @submit.prevent="saveOrderPath"
-      >
-        <p v-if="pathError" class="error-box" role="alert">{{ pathError }}</p>
-        <label
-          >跳转路径（需包含 ${商品订单号} 占位符）
-          <input
-            v-model="pathValue"
-            name="orderPath"
-            maxlength="256"
-            placeholder="pages/order-detail/index?no=${商品订单号}"
-            required
-        /></label>
-        <p class="order-center-note">
-          提交前请先在小程序后台签署订单中心授权协议，否则微信返回 10060034。
-        </p>
-      </form>
-      <template #footer>
-        <div class="dialog-actions">
-          <button
-            class="secondary"
-            type="button"
-            :disabled="pathSaving"
-            @click="pathDialog = false"
-          >
-            取消
-          </button>
-          <button
-            class="primary"
-            type="submit"
-            form="order-path-form"
-            :disabled="pathSaving"
-          >
-            {{ pathSaving ? "保存中…" : "保存" }}
-          </button>
-        </div>
-      </template>
-    </FormModal>
-    <FormModal v-if="jumpDialog" :busy="jumpSaving" @close="jumpDialog = false"
-      ><template #title><h2>设置消息跳转路径</h2></template>
-      <form
-        id="msg-jump-form"
-        class="modal-form"
-        @submit.prevent="saveJumpPath"
-      >
-        <p v-if="jumpError" class="error-box" role="alert">{{ jumpError }}</p>
-        <label
-          >小程序页面路径
-          <input
-            v-model="jumpValue"
-            name="msgJumpPath"
-            maxlength="256"
-            placeholder="pages/order-detail/index"
-            required
-        /></label>
-        <p class="order-center-note">
-          用户点击微信发货消息/确认收货消息时直达该页面；微信会自动在路径后追加
-          transaction_id、merchant_trade_no
-          等参数。路径为空或不存在时仍跳平台默认页。
-        </p>
-      </form>
-      <template #footer>
-        <div class="dialog-actions">
-          <button
-            class="secondary"
-            type="button"
-            :disabled="jumpSaving"
-            @click="jumpDialog = false"
-          >
-            取消
-          </button>
-          <button
-            class="primary"
-            type="submit"
-            form="msg-jump-form"
-            :disabled="jumpSaving"
-          >
-            {{ jumpSaving ? "保存中…" : "保存" }}
-          </button>
-        </div>
-      </template>
-    </FormModal>
-    <section
-      v-show="settingsTab === 'reconcile'"
-      class="order-center-card wechat-orders-card"
-      aria-labelledby="wechat-orders-heading"
-    >
-      <h2 id="wechat-orders-heading">微信订单对账</h2>
-      <p class="order-center-note">
-        按微信侧发货管理维度查询支付单（get_order_list），用于核对发货/确认收货/结算状态；数据来自微信，仅作对账用途。
-      </p>
-      <form class="wechat-orders-filters" @submit.prevent="queryWechatOrders()">
-        <div class="payment-range-filter">
-          <label for="wx-payment-range">支付时间（北京时间）</label>
-          <button
-            id="wx-payment-range"
-            type="button"
-            class="secondary payment-range-trigger"
-            aria-haspopup="dialog"
-            :disabled="wxLoading"
-            @click="openPaymentRange"
-          >
-            <AppIcon name="calendar" :size="16" />
-            <span v-if="wxBegin || wxEnd" class="payment-range-summary">
-              <span>{{ wxBegin ? wxBegin.replace("T", " ") : "不限开始" }}</span>
-              <span>至</span>
-              <span>{{ wxEnd ? wxEnd.replace("T", " ") : "不限结束" }}</span>
-            </span>
-            <span v-else>选择支付时间范围</span>
-          </button>
-        </div>
-        <label
-          >状态
-          <select v-model="wxState" name="wxState">
-            <option value="">全部</option>
-            <option
-              v-for="(label, i) in ORDER_STATE_LABELS"
-              :key="label"
-              :value="i + 1"
-            >
-              {{ label }}
-            </option>
-          </select></label
-        >
-        <label
-          >支付者 openid
-          <input
-            v-model="wxOpenid"
-            name="wxOpenid"
-            maxlength="64"
-            placeholder="选填"
-        /></label>
-        <div class="wechat-orders-actions">
-          <button class="primary" type="submit" :disabled="wxLoading">
-            {{ wxLoading ? "查询中…" : "查询" }}
-          </button>
-          <button
-            type="button"
-            class="secondary"
-            :disabled="wxLoading"
-            @click="
-              wxBegin = '';
-              wxEnd = '';
-              wxState = '';
-              wxOpenid = '';
-            "
-          >
-            重置
-          </button>
-        </div>
-      </form>
-      <FormModal v-if="rangeDialog" @close="rangeDialog = false">
-        <template #title><h2>支付时间范围</h2></template>
-        <form id="wx-payment-range-form" @submit.prevent="applyPaymentRange">
-          <p class="muted payment-range-note">北京时间。任一端留空表示不限。</p>
-          <div class="payment-range-fields">
-            <label for="wxBegin">
-              支付开始
-              <input id="wxBegin" v-model="rangeDraft.begin" type="datetime-local" step="60" />
-            </label>
-            <label for="wxEnd">
-              支付结束
-              <input id="wxEnd" v-model="rangeDraft.end" type="datetime-local" step="60" />
-            </label>
-          </div>
-          <p
-            v-if="paymentRangeError(rangeDraft.begin, rangeDraft.end)"
-            class="error-box"
-            role="alert"
-          >{{ paymentRangeError(rangeDraft.begin, rangeDraft.end) }}</p>
-        </form>
-        <template #footer>
-          <div class="dialog-actions">
-            <button type="button" class="secondary" @click="rangeDialog = false">取消</button>
-            <button
-              type="submit"
-              form="wx-payment-range-form"
-              class="primary"
-              :disabled="!!paymentRangeError(rangeDraft.begin, rangeDraft.end)"
-            >确定</button>
-          </div>
-        </template>
-      </FormModal>
-      <p v-if="wxError" class="error-box" role="alert">{{ wxError }}</p>
-      <UiState v-if="wxLoading && !wxOrders.length" kind="loading" compact
-        >正在查询微信支付单…</UiState
-      >
-      <div v-else-if="wxOrders.length" class="table-scroll">
-        <table class="wechat-orders-table">
-          <thead>
-            <tr>
-              <th>微信交易单号</th>
-              <th>商户单号</th>
-              <th>状态</th>
-              <th>支付时间</th>
-              <th>金额</th>
-              <th>纠纷</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(row, i) in wxOrders" :key="row.transaction_id || i">
-              <td>{{ row.transaction_id || "—" }}</td>
-              <td>
-                <RouterLink
-                  v-if="row.merchant_trade_no"
-                  :to="{
-                    path: '/shop/orders',
-                    query: { orderQuery: row.merchant_trade_no },
-                  }"
-                  >{{ row.merchant_trade_no }}</RouterLink
-                >
-                <span v-else>—</span>
-              </td>
-              <td>{{ wechatOrderStateLabel(row.order_state) }}</td>
-              <td>
-                {{
-                  row.pay_time
-                    ? new Date(row.pay_time * 1000).toLocaleString("zh-CN", {
-                        timeZone: "Asia/Shanghai",
-                      })
-                    : "—"
-                }}
-              </td>
-              <td>
-                {{
-                  typeof row.paid_amount === "number"
-                    ? `¥${(row.paid_amount / 100).toFixed(2)}`
-                    : "—"
-                }}
-              </td>
-              <td>{{ row.in_complaint ? "纠纷中" : "—" }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <UiState v-else-if="wxQueried && !wxLoading" kind="empty" compact
-        >没有符合条件的微信支付单</UiState
-      >
-      <PaginationBar
-        v-if="wxQueried"
-        :page="wxPage"
-        :page-size="20"
-        :has-more="wxHasMore"
-        :busy="wxLoading"
-        label="微信订单对账分页"
-        @change="changeWechatPage"
-      />
-    </section>
-    <section v-if="settingsTab === 'pickup'" class="order-center-card" aria-labelledby="pickup-heading">
-      <h2 id="pickup-heading">商城自提</h2>
-      <p class="muted">适合你把商品带到活动现场。开启后买家可选择自提，快递照常使用。</p>
-      <UiState v-if="pickupBusy && !pickupLoaded" kind="loading" compact>正在读取自提设置…</UiState>
-      <button v-else-if="!pickupLoaded" class="secondary" @click="loadPickup">重试读取</button>
-      <form v-else class="attendee-display-form" @submit.prevent="savePickup">
-        <label><input v-model="pickup.enabled" type="checkbox" :disabled="pickupBusy" /> 开启现场自提</label>
-        <label>领取说明<textarea v-model="pickup.instructions" rows="4" maxlength="240" :disabled="pickupBusy"
-          placeholder="例如：请先通过客服约好活动，集合时向领队出示订单领取。" /></label>
-        <p class="muted">下单前会显示说明，已下单的领取说明不会被改动。不必录入快递运单。</p>
-        <button class="primary" type="submit" :disabled="pickupBusy">{{ pickupBusy ? "正在保存…" : "保存" }}</button>
-      </form>
-      <p v-if="pickupError" class="error-box" role="alert">{{ pickupError }}</p>
-      <p v-if="pickupNotice" class="success-box" role="status">{{ pickupNotice }}</p>
-    </section>
-    <section
-      v-show="settingsTab === 'attendees'"
-      class="order-center-card attendee-display-card"
-      aria-labelledby="attendee-display-heading"
-    >
-      <h2 id="attendee-display-heading">同行伙伴头像</h2>
-      <p class="order-center-note">
-        设置活动详情预览的行数、每行人数和头像尺寸。位置不够时头像轻叠；超出预览的人可点「查看全部」。
-      </p>
-      <UiState v-if="attendeeLoading && !savedPerRow" kind="loading" compact
-        >正在读取显示设置…</UiState
-      >
-      <UiState v-else-if="attendeeLoadError && !savedPerRow" kind="error" compact
-        >{{ attendeeLoadError }}
-        <button class="text-button" @click="loadAttendeeDisplay">
-          重试
-        </button></UiState
-      >
-      <form
-        v-else-if="savedPerRow"
-        id="attendee-display-form"
-        class="display-form"
-        @submit.prevent="saveAttendeeDisplay"
-      >
-        <label>
-          每行头像数
-          <select
-            v-model.number="perRow"
-            name="attendeePerRow"
-            :disabled="attendeeSaving"
-            @change="attendeeError = attendeeNotice = ''"
-          >
-            <option v-for="n in PER_ROW_CHOICES" :key="n" :value="n">
-              {{ n }} 个{{ n === PER_ROW_DEFAULT ? "（默认）" : "" }}
-            </option>
-          </select>
-          <small class="field-hint">
-            可设 {{ PER_ROW_MIN }}–{{ PER_ROW_MAX }} 个，默认 {{ PER_ROW_DEFAULT }} 个。
-          </small>
-        </label>
-        <label>
-          默认显示行数
-          <select v-model.number="previewRows" name="attendeePreviewRows" :disabled="attendeeSaving"
-            @change="attendeeError = attendeeNotice = ''">
-            <option v-for="n in 5" :key="n" :value="n">{{ n }} 行{{ n === 1 ? "（默认）" : "" }}</option>
-          </select>
-          <small class="field-hint">超出时用底部弹窗查看。</small>
-        </label>
-        <label>
-          头像大小
-          <select v-model.number="avatarSize" name="attendeeAvatarSize" :disabled="attendeeSaving"
-            @change="attendeeError = attendeeNotice = ''">
-            <option v-for="n in avatarSizeChoices" :key="n" :value="n">{{ n }} px{{ n === 32 ? "（默认）" : "" }}</option>
-          </select>
-          <small class="field-hint">窄屏会叠放，不强制缩小。</small>
-        </label>
+    <div class="settings-layout">
+      <nav class="settings-navigation" aria-label="配置类型">
         <button
-          type="submit"
-          class="secondary"
-          :disabled="attendeeSaving || !attendeeDirty"
+          v-for="tab in settingsTabs"
+          :key="tab.key"
+          type="button"
+          class="settings-nav-button"
+          :aria-pressed="settingsTab === tab.key"
+          @click="settingsTab = tab.key"
         >
-          {{ attendeeSaving ? "正在保存…" : "保存" }}
+          <strong>{{ tab.label }}</strong>
+          <small>{{ tab.detail }}</small>
         </button>
-      </form>
-      <div v-if="savedPerRow" class="attendee-preview">
-        <p class="attendee-preview-caption" aria-live="polite">
-          预览 · {{ previewRows }} 行 / 每行 {{ perRow }} 个 / {{ avatarSize }} px
-        </p>
-        <div class="attendee-preview-screen" aria-hidden="true">
-          <div class="attendee-preview-card">
-            <div class="attendee-preview-bar">
-              已报名同行伙伴（{{ perRow * (previewRows + 1) }} 人）
-            </div>
-            <div
-              class="attendee-preview-grid"
-              :style="attendeePreviewStyle"
+      </nav>
+      <div class="settings-content">
+        <section
+          v-if="settingsTab === 'ai'"
+          class="order-center-card"
+          aria-labelledby="ai-settings-heading"
+        >
+          <h2 id="ai-settings-heading">AI 服务</h2>
+          <p class="order-center-note">
+            用于从公众号或秀米的图文中提取时间、地点等活动字段。
+          </p>
+          <WechatImportAiSettings />
+        </section>
+        <section
+          v-show="settingsTab === 'paths'"
+          class="order-center-card"
+          aria-labelledby="order-center-heading"
+        >
+          <h2 id="order-center-heading">微信电商订单</h2>
+          <p class="order-center-note">
+            订单数据由微信支付交易自动同步；配置订单详情路径后，用户可在微信「小程序购物订单」中跳回小程序订单详情页。需先在小程序后台签署订单中心授权协议。
+          </p>
+          <UiState v-if="ocLoading && !orderCenter" kind="loading" compact
+            >正在读取微信订单状态…</UiState
+          >
+          <UiState v-else-if="ocError" kind="error" compact
+            >{{ ocError }}
+            <button class="text-button" @click="loadOrderCenter">
+              重试
+            </button></UiState
+          >
+          <ul v-else-if="orderCenter" class="order-center-status">
+            <li
+              :class="
+                orderCenter.orderDetailPathConfigured ? 'is-ok' : 'is-todo'
+              "
             >
-              <span
-                v-for="sample in previewAttendees"
-                :key="sample.key"
-                class="attendee-preview-item"
-              >
-                <span class="attendee-preview-avatar"
-                  >{{ sample.initial }}<i
-                    v-if="sample.partySize > 1"
-                    class="attendee-preview-badge"
-                    >×{{ sample.partySize }}</i
-                  ></span
-                >
-                <span class="attendee-preview-nick">{{ sample.nickname }}</span>
-              </span>
-            </div>
-            <span class="attendee-preview-more">查看全部</span>
+              订单详情路径 ·
+              {{ orderCenter.orderDetailPathConfigured ? "已配置" : "未配置" }}
+            </li>
+            <li
+              :class="orderCenter.confirmationCompleted ? 'is-ok' : 'is-todo'"
+            >
+              交易结算管理确认 ·
+              {{ orderCenter.confirmationCompleted ? "已完成" : "待确认" }}
+            </li>
+            <li v-if="orderCenter.orderDetailPath" class="is-path">
+              {{ orderCenter.orderDetailPath }}
+            </li>
+          </ul>
+          <p class="muted">
+            消息跳转路径（后台最近保存）：{{
+              orderCenter?.savedMsgJumpPath || "暂无记录"
+            }}
+          </p>
+          <p v-if="jumpNotice" class="success-box" role="status">
+            {{ jumpNotice }}
+          </p>
+          <p v-if="pathSuccess" class="success-box" role="status">
+            {{ pathSuccess }}
+          </p>
+          <div class="footer-actions">
+            <button class="primary" type="button" @click="openPathDialog">
+              配置订单路径
+            </button>
+            <button class="secondary" type="button" @click="openJumpDialog">
+              设置消息跳转路径
+            </button>
           </div>
-        </div>
+        </section>
+        <FormModal
+          v-if="pathDialog"
+          :busy="pathSaving"
+          @close="pathDialog = false"
+          ><template #title><h2>配置订单详情路径</h2></template>
+          <form
+            id="order-path-form"
+            class="modal-form"
+            @submit.prevent="saveOrderPath"
+          >
+            <p v-if="pathError" class="error-box" role="alert">
+              {{ pathError }}
+            </p>
+            <label
+              >跳转路径（需包含 ${商品订单号} 占位符）
+              <input
+                v-model="pathValue"
+                name="orderPath"
+                maxlength="256"
+                placeholder="pages/order-detail/index?no=${商品订单号}"
+                required
+            /></label>
+            <p class="order-center-note">
+              提交前请先在小程序后台签署订单中心授权协议，否则微信返回
+              10060034。
+            </p>
+          </form>
+          <template #footer>
+            <div class="dialog-actions">
+              <button
+                class="secondary"
+                type="button"
+                :disabled="pathSaving"
+                @click="pathDialog = false"
+              >
+                取消
+              </button>
+              <button
+                class="primary"
+                type="submit"
+                form="order-path-form"
+                :disabled="pathSaving"
+              >
+                {{ pathSaving ? "保存中…" : "保存" }}
+              </button>
+            </div>
+          </template>
+        </FormModal>
+        <FormModal
+          v-if="jumpDialog"
+          :busy="jumpSaving"
+          @close="jumpDialog = false"
+          ><template #title><h2>设置消息跳转路径</h2></template>
+          <form
+            id="msg-jump-form"
+            class="modal-form"
+            @submit.prevent="saveJumpPath"
+          >
+            <p v-if="jumpError" class="error-box" role="alert">
+              {{ jumpError }}
+            </p>
+            <label
+              >小程序页面路径
+              <input
+                v-model="jumpValue"
+                name="msgJumpPath"
+                maxlength="256"
+                placeholder="pages/order-detail/index"
+                required
+            /></label>
+            <p class="order-center-note">
+              用户点击微信发货消息/确认收货消息时直达该页面；微信会自动在路径后追加
+              transaction_id、merchant_trade_no
+              等参数。路径为空或不存在时仍跳平台默认页。
+            </p>
+          </form>
+          <template #footer>
+            <div class="dialog-actions">
+              <button
+                class="secondary"
+                type="button"
+                :disabled="jumpSaving"
+                @click="jumpDialog = false"
+              >
+                取消
+              </button>
+              <button
+                class="primary"
+                type="submit"
+                form="msg-jump-form"
+                :disabled="jumpSaving"
+              >
+                {{ jumpSaving ? "保存中…" : "保存" }}
+              </button>
+            </div>
+          </template>
+        </FormModal>
+        <section
+          v-show="settingsTab === 'reconcile'"
+          class="order-center-card wechat-orders-card"
+          aria-labelledby="wechat-orders-heading"
+        >
+          <h2 id="wechat-orders-heading">微信订单对账</h2>
+          <p class="order-center-note">
+            按微信侧发货管理维度查询支付单（get_order_list），用于核对发货/确认收货/结算状态；数据来自微信，仅作对账用途。
+          </p>
+          <form
+            class="wechat-orders-filters"
+            @submit.prevent="queryWechatOrders()"
+          >
+            <div class="payment-range-filter">
+              <label for="wx-payment-range">支付时间（北京时间）</label>
+              <button
+                id="wx-payment-range"
+                type="button"
+                class="secondary payment-range-trigger"
+                aria-haspopup="dialog"
+                :disabled="wxLoading"
+                @click="openPaymentRange"
+              >
+                <AppIcon name="calendar" :size="16" />
+                <span v-if="wxBegin || wxEnd" class="payment-range-summary">
+                  <span>{{
+                    wxBegin ? wxBegin.replace("T", " ") : "不限开始"
+                  }}</span>
+                  <span>至</span>
+                  <span>{{
+                    wxEnd ? wxEnd.replace("T", " ") : "不限结束"
+                  }}</span>
+                </span>
+                <span v-else>选择支付时间范围</span>
+              </button>
+            </div>
+            <label
+              >状态
+              <select v-model="wxState" name="wxState">
+                <option value="">全部</option>
+                <option
+                  v-for="(label, i) in ORDER_STATE_LABELS"
+                  :key="label"
+                  :value="i + 1"
+                >
+                  {{ label }}
+                </option>
+              </select></label
+            >
+            <label
+              >支付者 openid
+              <input
+                v-model="wxOpenid"
+                name="wxOpenid"
+                maxlength="64"
+                placeholder="选填"
+            /></label>
+            <div class="wechat-orders-actions">
+              <button class="primary" type="submit" :disabled="wxLoading">
+                {{ wxLoading ? "查询中…" : "查询" }}
+              </button>
+              <button
+                type="button"
+                class="secondary"
+                :disabled="wxLoading"
+                @click="
+                  wxBegin = '';
+                  wxEnd = '';
+                  wxState = '';
+                  wxOpenid = '';
+                "
+              >
+                重置
+              </button>
+            </div>
+          </form>
+          <FormModal v-if="rangeDialog" @close="rangeDialog = false">
+            <template #title><h2>支付时间范围</h2></template>
+            <form
+              id="wx-payment-range-form"
+              @submit.prevent="applyPaymentRange"
+            >
+              <p class="muted payment-range-note">
+                北京时间。任一端留空表示不限。
+              </p>
+              <div class="payment-range-fields">
+                <label for="wxBegin">
+                  支付开始
+                  <input
+                    id="wxBegin"
+                    v-model="rangeDraft.begin"
+                    type="datetime-local"
+                    step="60"
+                  />
+                </label>
+                <label for="wxEnd">
+                  支付结束
+                  <input
+                    id="wxEnd"
+                    v-model="rangeDraft.end"
+                    type="datetime-local"
+                    step="60"
+                  />
+                </label>
+              </div>
+              <p
+                v-if="paymentRangeError(rangeDraft.begin, rangeDraft.end)"
+                class="error-box"
+                role="alert"
+              >
+                {{ paymentRangeError(rangeDraft.begin, rangeDraft.end) }}
+              </p>
+            </form>
+            <template #footer>
+              <div class="dialog-actions">
+                <button
+                  type="button"
+                  class="secondary"
+                  @click="rangeDialog = false"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  form="wx-payment-range-form"
+                  class="primary"
+                  :disabled="
+                    !!paymentRangeError(rangeDraft.begin, rangeDraft.end)
+                  "
+                >
+                  确定
+                </button>
+              </div>
+            </template>
+          </FormModal>
+          <p v-if="wxError" class="error-box" role="alert">{{ wxError }}</p>
+          <UiState v-if="wxLoading && !wxOrders.length" kind="loading" compact
+            >正在查询微信支付单…</UiState
+          >
+          <div v-else-if="wxOrders.length" class="table-scroll">
+            <table class="wechat-orders-table">
+              <thead>
+                <tr>
+                  <th>微信交易单号</th>
+                  <th>商户单号</th>
+                  <th>状态</th>
+                  <th>支付时间</th>
+                  <th>金额</th>
+                  <th>纠纷</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, i) in wxOrders" :key="row.transaction_id || i">
+                  <td>{{ row.transaction_id || "—" }}</td>
+                  <td>
+                    <RouterLink
+                      v-if="row.merchant_trade_no"
+                      :to="{
+                        path: '/shop/orders',
+                        query: { orderQuery: row.merchant_trade_no },
+                      }"
+                      >{{ row.merchant_trade_no }}</RouterLink
+                    >
+                    <span v-else>—</span>
+                  </td>
+                  <td>{{ wechatOrderStateLabel(row.order_state) }}</td>
+                  <td>
+                    {{
+                      row.pay_time
+                        ? new Date(row.pay_time * 1000).toLocaleString(
+                            "zh-CN",
+                            {
+                              timeZone: "Asia/Shanghai",
+                            },
+                          )
+                        : "—"
+                    }}
+                  </td>
+                  <td>
+                    {{
+                      typeof row.paid_amount === "number"
+                        ? `¥${(row.paid_amount / 100).toFixed(2)}`
+                        : "—"
+                    }}
+                  </td>
+                  <td>{{ row.in_complaint ? "纠纷中" : "—" }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <UiState v-else-if="wxQueried && !wxLoading" kind="empty" compact
+            >没有符合条件的微信支付单</UiState
+          >
+          <PaginationBar
+            v-if="wxQueried"
+            :page="wxPage"
+            :page-size="20"
+            :has-more="wxHasMore"
+            :busy="wxLoading"
+            label="微信订单对账分页"
+            @change="changeWechatPage"
+          />
+        </section>
+        <section
+          v-if="settingsTab === 'pickup'"
+          class="order-center-card"
+          aria-labelledby="pickup-heading"
+        >
+          <h2 id="pickup-heading">商城自提</h2>
+          <p class="muted">将商品带到活动现场时，可在这里设置领取方式。</p>
+          <UiState v-if="pickupBusy && !pickupLoaded" kind="loading" compact
+            >正在读取自提设置…</UiState
+          >
+          <button
+            v-else-if="!pickupLoaded"
+            class="secondary"
+            @click="loadPickup"
+          >
+            重试读取
+          </button>
+          <form v-else class="settings-form" @submit.prevent="savePickup">
+            <label class="settings-toggle">
+              <span
+                ><strong>开启现场自提</strong
+                ><small>买家可以选择现场领取，快递照常使用。</small></span
+              >
+              <input
+                v-model="pickup.enabled"
+                type="checkbox"
+                :disabled="pickupBusy"
+              />
+            </label>
+            <label class="settings-field">
+              领取说明
+              <textarea
+                v-model="pickup.instructions"
+                rows="4"
+                maxlength="240"
+                :disabled="pickupBusy"
+                placeholder="例如：请先通过客服约好活动，集合时向领队出示订单领取。"
+              />
+              <small
+                >下单前会显示说明，已下单的领取说明不变。自提无需填写运单。</small
+              >
+            </label>
+            <div class="settings-actions">
+              <button class="primary" type="submit" :disabled="pickupBusy">
+                {{ pickupBusy ? "正在保存…" : "保存" }}
+              </button>
+            </div>
+          </form>
+          <p v-if="pickupError" class="error-box" role="alert">
+            {{ pickupError }}
+          </p>
+          <p v-if="pickupNotice" class="success-box" role="status">
+            {{ pickupNotice }}
+          </p>
+        </section>
+        <section
+          v-show="settingsTab === 'attendees'"
+          class="order-center-card attendee-display-card"
+          aria-labelledby="attendee-display-heading"
+        >
+          <h2 id="attendee-display-heading">同行伙伴头像</h2>
+          <p class="order-center-note">
+            设置活动详情预览的行数、每行人数和头像尺寸。位置不够时头像轻叠；超出预览的人可点「查看全部」。
+          </p>
+          <UiState v-if="attendeeLoading && !savedPerRow" kind="loading" compact
+            >正在读取显示设置…</UiState
+          >
+          <UiState
+            v-else-if="attendeeLoadError && !savedPerRow"
+            kind="error"
+            compact
+            >{{ attendeeLoadError }}
+            <button class="text-button" @click="loadAttendeeDisplay">
+              重试
+            </button></UiState
+          >
+          <div v-else-if="savedPerRow" class="settings-attendee-grid">
+            <form
+              id="attendee-display-form"
+              class="display-form"
+              @submit.prevent="saveAttendeeDisplay"
+            >
+              <label>
+                每行头像数
+                <select
+                  v-model.number="perRow"
+                  name="attendeePerRow"
+                  :disabled="attendeeSaving"
+                  @change="attendeeError = attendeeNotice = ''"
+                >
+                  <option v-for="n in PER_ROW_CHOICES" :key="n" :value="n">
+                    {{ n }} 个{{ n === PER_ROW_DEFAULT ? "（默认）" : "" }}
+                  </option>
+                </select>
+                <small class="field-hint">
+                  可设 {{ PER_ROW_MIN }}–{{ PER_ROW_MAX }} 个，默认
+                  {{ PER_ROW_DEFAULT }} 个。
+                </small>
+              </label>
+              <label>
+                默认显示行数
+                <select
+                  v-model.number="previewRows"
+                  name="attendeePreviewRows"
+                  :disabled="attendeeSaving"
+                  @change="attendeeError = attendeeNotice = ''"
+                >
+                  <option v-for="n in 5" :key="n" :value="n">
+                    {{ n }} 行{{ n === 1 ? "（默认）" : "" }}
+                  </option>
+                </select>
+                <small class="field-hint">超出时用底部弹窗查看。</small>
+              </label>
+              <label>
+                头像大小
+                <select
+                  v-model.number="avatarSize"
+                  name="attendeeAvatarSize"
+                  :disabled="attendeeSaving"
+                  @change="attendeeError = attendeeNotice = ''"
+                >
+                  <option v-for="n in avatarSizeChoices" :key="n" :value="n">
+                    {{ n }} px{{ n === 32 ? "（默认）" : "" }}
+                  </option>
+                </select>
+                <small class="field-hint">窄屏会叠放，不强制缩小。</small>
+              </label>
+              <button
+                type="submit"
+                class="secondary"
+                :disabled="attendeeSaving || !attendeeDirty"
+              >
+                {{ attendeeSaving ? "正在保存…" : "保存" }}
+              </button>
+            </form>
+            <div v-if="savedPerRow" class="attendee-preview">
+              <p class="attendee-preview-caption" aria-live="polite">
+                预览 · {{ previewRows }} 行 / 每行 {{ perRow }} 个 /
+                {{ avatarSize }} px
+              </p>
+              <div class="attendee-preview-screen" aria-hidden="true">
+                <div class="attendee-preview-card">
+                  <div class="attendee-preview-bar">
+                    已报名同行伙伴（{{ perRow * (previewRows + 1) }} 人）
+                  </div>
+                  <div
+                    class="attendee-preview-grid"
+                    :style="attendeePreviewStyle"
+                  >
+                    <span
+                      v-for="sample in previewAttendees"
+                      :key="sample.key"
+                      class="attendee-preview-item"
+                    >
+                      <span class="attendee-preview-avatar"
+                        >{{ sample.initial
+                        }}<i
+                          v-if="sample.partySize > 1"
+                          class="attendee-preview-badge"
+                          >×{{ sample.partySize }}</i
+                        ></span
+                      >
+                      <span class="attendee-preview-nick">{{
+                        sample.nickname
+                      }}</span>
+                    </span>
+                  </div>
+                  <span class="attendee-preview-more">查看全部</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p v-if="attendeeError" role="alert" class="error-box">
+            {{ attendeeError }}
+          </p>
+          <p v-if="attendeeNotice" role="status" class="success-box">
+            {{ attendeeNotice }}
+          </p>
+        </section>
       </div>
-      <p v-if="attendeeError" role="alert" class="error-box">
-        {{ attendeeError }}
-      </p>
-      <p v-if="attendeeNotice" role="status" class="success-box">
-        {{ attendeeNotice }}
-      </p>
-    </section>
+    </div>
   </main>
 </template>
 <style scoped>
 .order-center-card {
-  margin-top: 20px;
-  padding: 20px 24px;
-  border: 1px solid var(--admin-line);
+  padding: clamp(16px, 2vw, 26px);
   border-radius: 12px;
   background: var(--admin-surface);
-  box-shadow: var(--rf-shadow-sm);
 }
 .order-center-card h2 {
   margin: 0 0 8px;
@@ -1091,7 +1266,13 @@ useForegroundRefresh(() => {
   display: grid;
   row-gap: 12px;
 }
-.attendee-preview-more { display: block; margin-top: 12px; text-align: center; color: var(--rf-primary-text); font-size: 13px; }
+.attendee-preview-more {
+  display: block;
+  margin-top: 12px;
+  text-align: center;
+  color: var(--rf-primary-text);
+  font-size: 13px;
+}
 .attendee-preview-item {
   display: flex;
   flex-direction: column;

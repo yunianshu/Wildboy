@@ -20,7 +20,7 @@ JSON: {"url":"https://mp.weixin.qq.com/s/…","authorized":true,"useAi":false}
 - GIF、视频、SVG、背景图和公众号交互卡片不保证还原；后台显示兼容警告，发布前应预览。
 
 ## 可选 AI 配置
-在服务端环境变量中设置以下配置（不配置不影响链接导入）：
+管理员在「基础配置 → AI 服务」填写完整 HTTPS 接口、模型 ID 和 API Key，打开开关并保存。不配置不影响链接导入。接口必须使用受信任服务商域名及 /chat/completions 路径；自定义服务商的可信公网域名由部署人员通过 WECHAT_IMPORT_AI_ALLOWED_HOSTS 加入，逗号分隔。更换接口必须重新输入密钥；原地址下留空保留已保存密钥。密钥借助服务器已有 IDENTITY_ENCRYPTION_KEY 加密，与身份数据使用不同用途标识，页面及 API 不回传密钥。数据库中的后台配置优先，包括手动关闭；尚无后台配置时沿用下列服务端环境变量：
 - WECHAT_IMPORT_AI_URL：可信 HTTPS OpenAI-compatible chat completions 完整 URL
 - WECHAT_IMPORT_AI_KEY：服务端密钥，不提交仓库
 - WECHAT_IMPORT_AI_MODEL：模型 ID
@@ -33,4 +33,4 @@ AI 只返回指定字段的原文连续摘录；拒绝无原文证据、未知�
 - 未授权账户禁止导入；AI 未配置或失败仍可解析。
 - 费用、人数、时间不明确时需人工确认，正常保存、预览、发布流程不变。
 - 复核报名、支付、退款、现有图文、历史活动、素材管理和用户端列表。
-- 回滚仅需撤回该功能代码；无数据库迁移，已保存内容仍可由旧版渲染；有效素材仍保存在素材库。
+- AI 设置由 Flyway 新增独立设置表；不修改活动、支付或报名表。已有图文仍可由旧版渲染。发布前要验证迁移及回滚兼容性，不能只回退 JAR 而忽略 Flyway 校验。

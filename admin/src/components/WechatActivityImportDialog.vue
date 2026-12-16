@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { currentUser, errorMessage, request } from "../api";
 import { cleanWechatPreview } from "../wechatPaste";
 import FormModal from "./FormModal.vue";
@@ -25,6 +25,18 @@ const emit = defineEmits<{
 const url = ref("");
 const authorized = ref(false);
 const useAi = ref(false);
+const aiStatus = ref<{ configured: boolean; revision: number }>();
+const aiStatusFailed = ref(false);
+onMounted(async () => {
+  try {
+    const state = await request<{ configured: boolean; revision: number }>(
+      "/admin/settings/wechat-import-ai",
+    );
+    if (alive && currentUser.value === actor) aiStatus.value = state;
+  } catch {
+    if (alive) aiStatusFailed.value = true;
+  }
+});
 const busy = ref(false);
 const reviewed = ref(false);
 const result = ref<WechatActivityImport>();
@@ -70,7 +82,8 @@ async function parse() {
         body: JSON.stringify({
           url: url.value.trim(),
           authorized: authorized.value,
-          useAi: useAi.value,
+          useAi: useAi.value && aiStatus.value?.configured === true,
+          ...(useAi.value ? { aiRevision: aiStatus.value?.revision } : {}),
         }),
         signal: controller.signal,
       },
@@ -101,12 +114,7 @@ function apply() {
 </script>
 
 <template>
-  <FormModal
-    title="图文链接导入"
-    size="lg"
-    :busy="busy"
-    @close="emit('close')"
-  >
+  <FormModal title="图文链接导入" size="lg" :busy="busy" @close="emit('close')">
     <div class="wechat-import-fields">
       <label
         >微信公众号或秀米图文链接
@@ -132,11 +140,27 @@ function apply() {
         ><input
           v-model="useAi"
           type="checkbox"
-          :disabled="busy"
+          :disabled="busy || !aiStatus?.configured"
           @change="invalidate"
         />
-        使用 AI 提取活动字段（正文文字将发送至后台配置的 AI 服务）
+        使用 AI 提取活动字段（仅发送正文文字）
       </label>
+      <p v-if="!aiStatus?.configured" class="muted" role="status">
+        {{
+          aiStatusFailed
+            ? "无法读取 AI 状态，仍可按原文规则解析。"
+            : aiStatus
+              ? "AI 未配置或未启用，仍可按原文规则解析。"
+              : "正在读取 AI 状态…"
+        }}
+        <a
+          v-if="aiStatus"
+          href="#/settings?section=ai"
+          target="_blank"
+          rel="noopener"
+          >前往 AI 服务设置</a
+        >
+      </p>
       <button
         type="button"
         class="primary"

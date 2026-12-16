@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/admin/content")
 class WechatActivityImportController {
-  record Input(@NotBlank @Size(max = 2048) String url, boolean authorized, boolean useAi) {}
+  record Input(@NotBlank @Size(max = 2048) String url, boolean authorized, boolean useAi, Long aiRevision) {}
   record Result(String title, String coverUrl, String summary, String html, int imageTotal,
                 int imageFailed, List<String> warnings, Map<String,String> suggestions, boolean aiUsed) {}
   record Article(String title, String summary, String html, String text, String cover, int missingImages) {}
@@ -93,11 +93,15 @@ class WechatActivityImportController {
       Article article = XiumiArticle.matches(uri)
           ? XiumiArticle.parse(fetch(XiumiArticle.dataUri(page), "application/json"))
           : parse(page);
-      return previewArticle(article, input.useAi());
+      return previewArticle(article, input.useAi(), input.aiRevision());
     } finally { slots.release(); }
   }
 
   Result previewArticle(Article article, boolean useAi) {
+    return previewArticle(article, useAi, null);
+  }
+
+  private Result previewArticle(Article article, boolean useAi, Long aiRevision) {
     // Use the same existing clipboard normalization and storage, including its image bounds.
     // Cover is an independent optional resource, not inserted into the article's visual flow.
     var originalImages = WechatFragment.fromClipboard(article.html()).images();
@@ -131,7 +135,7 @@ class WechatActivityImportController {
     // The existing Markdown fence stores UTF-8 base64 plus its wrapper.
     if (4L * ((content.getBytes(StandardCharsets.UTF_8).length + 2L) / 3L) + 40 > ArticleMarkdown.MAX_LENGTH)
       throw WechatFragment.invalid("文章排版超过图文保存上限，请分段复制正文");
-    var extraction = suggestions.extract(article.text(), useAi);
+    var extraction = suggestions.extract(article.text(), useAi, aiRevision);
     warnings.addAll(extraction.warnings());
     return new Result(article.title(), cover, article.summary(), content, count, failed, warnings, extraction.fields(), extraction.aiUsed());
   }
