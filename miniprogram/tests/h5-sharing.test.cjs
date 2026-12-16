@@ -22,3 +22,15 @@ for(const page of ["detail","product"])test(page+" keeps the existing native act
   assert.match(m,/bindtap="copyShareLink"/);
   assert.match(m,/wx:elif="{{posterBusy}}"[\s\S]*?poster-skeleton[\s\S]*?bindtap="closeShareSheet">取消生成/);
 });
+
+test("both share sheets use the same centered, 44px minimum poster back control",()=>{
+  for(const page of ["detail","product"]){
+    assert.match(fs.readFileSync("dist/pages/"+page+"/index.wxml","utf8"),
+      /class="text-button activity-poster-back" bindtap="closePosterPreview"/);
+    assert.match(fs.readFileSync("dist/pages/"+page+"/index.wxss","utf8"),/detail-share-sheet\.wxss/);
+  }
+  const css=fs.readFileSync("dist/styles/detail-share-sheet.wxss","utf8");
+  const rule=css.match(/\.share-sheet button\.activity-poster-back\s*\{([^}]+)\}/)?.[1] ?? "";
+  for(const value of [/display:\s*flex/,/align-items:\s*center/,/justify-content:\s*center/,/min-height:\s*44px/,/padding:\s*8px 12px/])
+    assert.match(rule,value);
+});

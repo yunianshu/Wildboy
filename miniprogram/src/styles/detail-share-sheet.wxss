@@ -51,7 +51,18 @@
 .activity-poster-preview {
   width: min(100%, 366px); height: min(45vh, 450px); margin: 0 auto;
 }
-.activity-poster-back { min-height: 44px; }
+.share-sheet button.activity-poster-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  line-height: 1.5;
+  text-align: center;
+}
 .poster-generating {
   min-height: 198px; display: flex; flex-direction: column;
   justify-content: center; align-items: center; gap: 14px;
