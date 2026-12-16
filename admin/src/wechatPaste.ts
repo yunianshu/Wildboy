@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { request } from "./api";
+import { decodeWechatFence } from "./components/wechatFence";
 
 // Some clients remove the public-account wrapper when copying a selection.
 // In that case the formatted paragraphs or lazy image attributes are the evidence.
@@ -39,6 +40,7 @@ export function cleanWechatPreview(html: string): string {
       "alt",
       "colspan",
       "rowspan",
+      "span",
       "start",
       "href",
     ],
@@ -69,7 +71,7 @@ export function cleanWechatPreview(html: string): string {
         !/^\/assets\/[\w/-]+\.(?:png|jpe?g|webp)$/i.test(src)
       )
         el.removeAttribute("src");
-      el.style.maxWidth = "100%";
+      if (!el.style.maxWidth) el.style.maxWidth = "100%";
       el.style.height = "auto";
     }
     if (
@@ -81,4 +83,28 @@ export function cleanWechatPreview(html: string): string {
   const template = document.createElement("template");
   template.content.append(fragment);
   return template.innerHTML;
+}
+
+// Vditor passes either one editable code panel or the entire read-only preview.
+export function renderWechatFragments(panel: HTMLElement) {
+  const make = (code: Element) => {
+    const preview = document.createElement("div");
+    preview.className = "wechat-fragment-preview wechat-prose";
+    preview.innerHTML = cleanWechatPreview(decodeWechatFence(code.textContent ?? ""));
+    preview.inert = true;
+    return preview;
+  };
+  const selector = "code.language-wildboy-wechat";
+  const direct = panel.firstElementChild;
+  if (direct?.matches(selector)) {
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "wechat-fragment-edit";
+    edit.textContent = "编辑公众号片段";
+    panel.replaceChildren(make(direct), edit);
+    return;
+  }
+  for (const code of panel.querySelectorAll("pre > " + selector)) {
+    code.parentElement?.replaceWith(make(code));
+  }
 }

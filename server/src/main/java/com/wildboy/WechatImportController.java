@@ -36,7 +36,7 @@ class WechatImportController {
       }
       img.attr("src", imported.get(src));
     }
-    if (remote > 0) fragment.warnings().add(remote + " 张微信图片仍使用原链接，可在预览中核对或替换");
+    if (remote > 0) fragment.warnings().add(remote + "  张公众号图片未能保存到素材库，小程序可能无法显示；请重新导入或替换");
     return new Result(fragment.html(), fragment.warnings());
   }
 }

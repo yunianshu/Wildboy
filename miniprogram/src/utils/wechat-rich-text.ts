@@ -76,7 +76,7 @@ export function prepareWechatNodes(nodes: WechatRichTextNode[], activityLayout =
 type PreviewNode =
   | { kind: "rich"; key: number; nodes: WechatRichTextNode[] }
   | { kind: "table"; key: number; children: PreviewNode[] }
-  | { kind: "image"; key: number; url: string; alt: string; style: string }
+  | { kind: "image"; key: number; url: string; alt: string; style: string; fitIntrinsic?: boolean; status?: "ready" | "unavailable" }
   | { kind: "layout"; key: number; tag: string; style: string; children: PreviewNode[] };
 
 const tableStructure = new Set(["caption", "thead", "tbody", "tr", "td", "th"]);
@@ -102,6 +102,31 @@ function limitPhotoDepth(nodes: PreviewNode[], depth = 1): PreviewNode[] {
   return result.map((node, key) => ({ ...node, key }));
 }
 
+export function updateWechatPhoto(
+  nodes: PreviewNode[], url: string, width: number | null,
+): PreviewNode[] {
+  let changed = false;
+  const result = nodes.map(node => {
+    if ("children" in node) {
+      const children = updateWechatPhoto(node.children, url, width);
+      if (children !== node.children) {
+        changed = true;
+        return { ...node, children };
+      }
+    }
+    if (node.kind !== "image" || node.url !== url || node.status) return node;
+    if (width === null) {
+      changed = true;
+      return { ...node, status: "unavailable" as const };
+    }
+    if (!node.fitIntrinsic || !Number.isFinite(width) || width < 1) return node;
+    changed = true;
+    // Explicit source widths stay as written; unconstrained icons never upscale.
+    return { ...node, status: "ready" as const, style: node.style + ";width:" + Math.floor(width) + "px" };
+  });
+  return changed ? result : nodes;
+}
+
 export function wechatPhotoPreview(nodes: WechatRichTextNode[]) {
   const urls = new Set<string>();
   function build(input: WechatRichTextNode[], inTable = false): PreviewNode[] {
@@ -111,7 +136,8 @@ export function wechatPhotoPreview(nodes: WechatRichTextNode[]) {
         const style = node.attrs?.style || "";
         if (node.name === "img" && node.attrs?.src) {
           urls.add(node.attrs.src);
-          result.push({ kind: "image", key, url: node.attrs.src, alt: node.attrs.alt || "查看图文大图", style: "width:100%;" + photoLayoutStyle(style) });
+          result.push({ kind: "image", key, url: node.attrs.src, alt: node.attrs.alt || "查看图文大图", style: "width:100%;" + photoLayoutStyle(style),
+            fitIntrinsic: !/(?:^|;)\s*width\s*:\s*[\d.]/i.test(style) });
           continue;
         }
         if (node.name === "table") {

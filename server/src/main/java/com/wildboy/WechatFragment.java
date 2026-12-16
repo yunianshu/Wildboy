@@ -58,7 +58,7 @@ final class WechatFragment {
     int missing = 0;
     for (Element img : input.select("img")) {
       String source = "";
-      for (String attr : List.of("data-src", "data-original", "data-actualsrc", "src")) {
+      for (String attr : List.of("data-src", "data-original", "data-actualsrc", "data-lazy-src", "data-backsrc", "src")) {
         String url = img.attr(attr).strip();
         if (url.startsWith("//")) url = "https:" + url;
         if (url.startsWith("http://")) url = "https://" + url.substring(7);
@@ -72,7 +72,8 @@ final class WechatFragment {
         // Images without an inline width should stay within the phone viewport.
         String width = img.attr("width");
         String fallback = width.matches("[1-9][0-9]{0,3}%?") ? "width:" + width + (width.endsWith("%") ? ";" : "px;") : "";
-        img.attr("style", fallback + img.attr("style") + ";max-width:100%;height:auto");
+        img.attr("style", fallback + img.attr("style") + ";height:auto" +
+            (Pattern.compile("(?i)(?:^|;)\\s*max-width\\s*:").matcher(img.attr("style")).find() ? "" : ";max-width:100%"));
       }
     }
     if (missing > 0) warnings.add(missing + " 张图片缺少可读取的地址，请补充原图");

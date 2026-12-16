@@ -1,4 +1,4 @@
-import { prepareWechatNodes, wechatPhotoPreview, WechatRichTextNode } from "../../utils/wechat-rich-text";
+import { prepareWechatNodes, updateWechatPhoto, wechatPhotoPreview, WechatRichTextNode } from "../../utils/wechat-rich-text";
 
 Component({
   properties: {
@@ -22,6 +22,19 @@ Component({
     previewUrls: [] as string[],
   },
   methods: {
+    photoLoaded(event: WechatMiniprogram.CustomEvent<{ width: number }>) {
+      const before = this.data.previewItems;
+      const after = updateWechatPhoto(before, event.currentTarget.dataset.url, event.detail.width);
+      if (after !== before) this.setData({ previewItems: after });
+    },
+    photoUnavailable(event: WechatMiniprogram.CustomEvent) {
+      const url = event.currentTarget.dataset.url;
+      const before = this.data.previewItems;
+      const after = updateWechatPhoto(before, url, null);
+      if (after !== before) {
+        this.setData({ previewItems: after, previewUrls: this.data.previewUrls.filter(item => item !== url) });
+      }
+    },
     openPhoto(event: WechatMiniprogram.TouchEvent) {
       const current = event.currentTarget.dataset.url;
       const urls = this.data.previewUrls;

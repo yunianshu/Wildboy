@@ -444,3 +444,42 @@ it("recognizes an image-only paste from the WeChat article photo CDN", () => {
   } as ClipboardEvent;
   expect(readWechatClipboard(event)).toBe(html);
 });
+
+it("keeps imported table spans and narrow images within the article layout", async () => {
+  const { cleanWechatPreview } = await import("../src/wechatPaste");
+  const preview = document.createElement("div");
+  preview.innerHTML = cleanWechatPreview(
+    '<h2 style="text-align:center">集合安排</h2><p>文字<img src="/assets/uploads/icon.png" style="width:24px;max-width:36px" onerror="alert(1)">尾注</p><table><colgroup><col span="2"></colgroup><tr><td colspan="2">入口</td></tr></table>',
+  );
+  expect(preview.querySelector("h2")?.style.textAlign).toBe("center");
+  const img = preview.querySelector("img")!;
+  expect(img.style.width).toBe("24px");
+  expect(img.style.maxWidth).toBe("36px");
+  expect(img.hasAttribute("onerror")).toBe(false);
+  expect(preview.querySelector("col")?.getAttribute("span")).toBe("2");
+  expect(preview.querySelector("td")?.colSpan).toBe(2);
+  expect(preview.querySelector("p")?.textContent).toBe("文字尾注");
+});
+
+it("Vditor renders every pasted fragment without replacing surrounding article content", async () => {
+  const { encodeWechatFence } = await import("../src/components/wechatFence");
+  const { renderWechatFragments } = await import("../src/wechatPaste");
+  const preview = document.createElement("div");
+  preview.innerHTML = '<p>开头</p><pre><code class="language-wildboy-wechat"></code></pre><p>段落之间</p><pre><code class="language-wildboy-wechat"></code></pre><p>结尾</p>';
+  const [first, second] = preview.querySelectorAll("code");
+  first.textContent = encodeWechatFence('<h2>第一段</h2><img src="/assets/uploads/a.png" />');
+  second.textContent = encodeWechatFence('<h2>第二段</h2><img src="/assets/uploads/b.png" />');
+  renderWechatFragments(preview);
+  const result = preview.innerHTML;
+  renderWechatFragments(preview);
+  expect(preview.innerHTML).toBe(result);
+  expect(preview.textContent).toBe("开头第一段段落之间第二段结尾");
+  expect(Array.from(preview.querySelectorAll("img"), image => image.getAttribute("src"))).toEqual([
+    "/assets/uploads/a.png", "/assets/uploads/b.png",
+  ]);
+  const editorPanel = document.createElement("div");
+  editorPanel.append(first);
+  renderWechatFragments(editorPanel);
+  expect(editorPanel.querySelector("button")?.textContent).toBe("编辑公众号片段");
+  expect(editorPanel.querySelector("img")?.getAttribute("src")).toBe("/assets/uploads/a.png");
+});

@@ -67,4 +67,23 @@ class WechatImageImporterTest {
       }
     } finally { server.stop(0); }
   }
+
+  @Test void storesWebpAndLargePhotosWithoutUpscalingDecorations() throws Exception {
+    var webp = java.util.Base64.getDecoder().decode(
+        "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA==");
+    var small = ImageIO.read(new ByteArrayInputStream(WechatImageImporter.normalize(webp)));
+    assertThat(small.getWidth()).isEqualTo(1);
+    assertThat(small.getHeight()).isEqualTo(1);
+    var original = new BufferedImage(3000, 1500, BufferedImage.TYPE_INT_RGB);
+    var random = new java.util.Random(42);
+    for (int y = 0; y < 1500; y++) for (int x = 0; x < 3000; x++)
+      original.setRGB(x, y, random.nextInt());
+    var jpeg = new ByteArrayOutputStream();
+    ImageIO.write(original, "jpeg", jpeg);
+    var normalized = WechatImageImporter.normalize(jpeg.toByteArray());
+    assertThat(normalized.length).isLessThanOrEqualTo(MediaService.MAX_BYTES);
+    var stored = ImageIO.read(new ByteArrayInputStream(normalized));
+    assertThat(stored.getWidth()).isLessThan(3000);
+    assertThat(Math.abs(stored.getWidth() - 2 * stored.getHeight())).isLessThanOrEqualTo(2);
+  }
 }

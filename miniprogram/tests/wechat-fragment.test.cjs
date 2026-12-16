@@ -130,3 +130,23 @@ test("a table with one tappable photo keeps text-only siblings in their rows and
   assert.equal(rows[0].children[1].children[0].kind, "image");
   assert.deepEqual(rows[1].children[0].children[0].nodes, [text]);
 });
+
+test("intrinsic widths cap unstyled small images, keep explicit widths, and replace failures visibly", () => {
+  const { wechatPhotoPreview, updateWechatPhoto } = require("../dist/utils/wechat-rich-text.js");
+  const url = "https://mmbiz.qpic.cn/route/icon";
+  const items = wechatPhotoPreview(prepareWechatNodes([
+    { name: "img", attrs: { src: url } },
+    { name: "img", attrs: { src: url, style: "width:45%" } },
+    { name: "img", attrs: { src: url + "other" } },
+  ], true)).items;
+  const ready = updateWechatPhoto(items, url, 24);
+  assert.match(ready[0].style, /width:24px$/);
+  assert.equal(ready[1], items[1]);
+  assert.equal(ready[2], items[2]);
+  assert.equal(updateWechatPhoto(ready, url, 24), ready);
+  const failed = updateWechatPhoto(ready, url + "other", null);
+  assert.equal(failed[2].status, "unavailable");
+  assert.notEqual(failed[0].status, "unavailable");
+  assert.match(fs.readFileSync("dist/components/wechat-fragment/index.wxml","utf8"),
+    /entry.status === 'unavailable'.*图片暂不可查看/);
+});

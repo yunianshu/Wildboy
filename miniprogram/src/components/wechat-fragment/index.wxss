@@ -16,6 +16,7 @@
 }
 
 .fragment-photo { max-width: 100%; }
+.fragment-photo-unavailable { display: block; margin: 8px 0; font-size: 13px; color: #626d64; }
 .fragment-run { display: inline; }
 .fragment-tag-span, .fragment-tag-a, .fragment-tag-b, .fragment-tag-strong,
 .fragment-tag-em, .fragment-tag-i, .fragment-tag-small, .fragment-tag-u,

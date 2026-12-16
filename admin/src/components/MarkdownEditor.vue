@@ -16,6 +16,7 @@ import {
   cleanWechatPreview,
   importWechatHtml,
   readWechatClipboard,
+  renderWechatFragments,
 } from "../wechatPaste";
 import { decodeWechatFence, encodeWechatFence } from "./wechatFence";
 import { serializeBlockOrder } from "./markdownBlockOrder";
@@ -298,19 +299,6 @@ function applyWechat(html: string) {
   fragmentValidation.value = "";
   pasteNotice.value = "";
 }
-function renderWechat(panel: HTMLElement) {
-  const preview = document.createElement("div");
-  preview.className = "wechat-fragment-preview wechat-prose";
-  preview.innerHTML = cleanWechatPreview(
-    decodeWechatFence(panel.firstElementChild?.textContent ?? ""),
-  );
-  preview.inert = true;
-  const edit = document.createElement("button");
-  edit.type = "button";
-  edit.className = "wechat-fragment-edit";
-  edit.textContent = "编辑公众号片段";
-  panel.replaceChildren(preview, edit);
-}
 function editWechat(event: MouseEvent) {
   const target =
     event.target instanceof Element
@@ -557,7 +545,7 @@ function maybeInit() {
       cdn: "/vditor",
       lang: "zh_CN",
       mode: "wysiwyg",
-      customRenders: [{ language: "wildboy-wechat", render: renderWechat }],
+      customRenders: [{ language: "wildboy-wechat", render: renderWechatFragments }],
       value: markdown,
       height: props.height ?? 520,
       placeholder:
@@ -1119,8 +1107,6 @@ onUnmounted(() => {
   display: none !important;
 }
 .md-editor :deep(.wechat-fragment-preview) {
-  max-height: 340px;
-  overflow: hidden;
   overflow-wrap: anywhere;
   white-space: normal;
   font-family: var(--rf-font, system-ui, sans-serif);

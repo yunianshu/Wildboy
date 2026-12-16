@@ -1,7 +1,8 @@
 <!-- WXML stops re-entry into a named template. Use distinct scopes; the
      data builder flattens deeper wrappers at photo-fragment-6. -->
 <template name="photo-leaf">
-  <image wx:if="{{entry.kind === 'image'}}" class="fragment-photo" src="{{entry.url}}" mode="widthFix" lazy-load style="{{entry.style}}" data-url="{{entry.url}}" catchtap="openPhoto" aria-label="{{entry.alt}}" />
+  <text wx:if="{{entry.kind === 'image' && entry.status === 'unavailable'}}" class="fragment-photo-unavailable">图片暂不可查看</text>
+  <image wx:elif="{{entry.kind === 'image'}}" class="fragment-photo" src="{{entry.url}}" mode="widthFix" lazy-load style="{{entry.style}}" data-url="{{entry.url}}" bindload="photoLoaded" binderror="photoUnavailable" catchtap="openPhoto" aria-label="{{entry.alt}}" />
   <rich-text wx:else class="fragment-run" nodes="{{entry.nodes}}" user-select />
 </template>
 

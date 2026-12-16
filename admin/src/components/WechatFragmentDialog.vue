@@ -19,6 +19,11 @@ const hasContent = ref(false);
 const error = ref("");
 const warnings = ref<string[]>([]);
 const images = shallowRef<HTMLImageElement[]>([]);
+function hasExternalImages() {
+  return images.value.some(image =>
+    /^https:\/\/(?:mmbiz\.qpic\.cn|mmbiz\.qlogo\.cn|mmecoa\.qpic\.cn)(?::443)?\//i.test(image.getAttribute("src") ?? ""),
+  );
+}
 const imageIndex = ref(0);
 const replacement = ref<InstanceType<typeof ImageUpload>>();
 const replacing = ref(false);
@@ -54,7 +59,7 @@ function replaceImage(url: string) {
   image.setAttribute("src", url);
   changed.value = true;
 }
-async function ingest(html: string) {
+async function ingest(html: string, refresh = false) {
   if (uploading.value || !field.value) return;
   uploading.value = true;
   error.value = "";
@@ -68,19 +73,16 @@ async function ingest(html: string) {
     // Insert at the selection while editing. The initial paste fills a new fragment.
     const content = document.createElement("template");
     content.innerHTML = cleanWechatPreview(result.html);
-    const selection = window.getSelection();
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    if (range && field.value.contains(range.commonAncestorContainer)) {
-      range.deleteContents();
-      const last = content.content.lastChild;
-      range.insertNode(content.content);
-      if (last) {
-        range.setStartAfter(last);
-        range.collapse(true);
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-      }
-    } else field.value.append(content.content);
+    if (refresh) {
+      field.value.replaceChildren(content.content);
+    } else {
+      // A whole article contains block elements. Never put them inside an
+      // existing paragraph: browsers reparent those blocks when reopened.
+      const selection = window.getSelection();
+      const anchor = selection?.anchorNode;
+      const block = anchor && Array.from(field.value.childNodes).find(node => node.contains(anchor));
+      field.value.insertBefore(content.content, block?.nextSibling ?? null);
+    }
     warnings.value = result.warnings;
     changed.value = true;
     updateState();
@@ -124,7 +126,7 @@ onMounted(async () => {
     :busy="uploading || replacing"
     @close="close"
   >
-    <p class="fragment-hint">在下方粘贴公众号正文，可直接修改文字。</p>
+    <p class="fragment-hint">从公众号文章中复制正文，在下方粘贴。标题、段落、表格和图片会按原顺序导入，可在这里直接修改。</p>
     <div
       ref="field"
       class="fragment-field wechat-prose"
@@ -141,6 +143,9 @@ onMounted(async () => {
       "
     ></div>
     <div v-if="images.length" class="fragment-images">
+      <button v-if="hasExternalImages()" class="secondary" type="button"
+        :disabled="uploading || replacing"
+        @click="ingest(field?.innerHTML ?? '', true)">重新导入公众号图片</button>
       <label
         >片段图片
         <select
