@@ -1,4 +1,4 @@
-import { readWechatClipboard } from "../src/wechatPaste";
+import { readWechatClipboard, selectedWholeContent } from "../src/wechatPaste";
 import * as confirmation from "../src/confirm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -443,6 +443,56 @@ it("recognizes an image-only paste from the WeChat article photo CDN", () => {
     },
   } as ClipboardEvent;
   expect(readWechatClipboard(event)).toBe(html);
+});
+
+it("leaves clipboard file uploads to Vditor", () => {
+  const event = {
+    clipboardData: {
+      files: [new File([""], "screen.png")],
+      getData: () => '<img src="blob:local" style="width:200px">',
+    },
+  } as unknown as ClipboardEvent;
+  expect(readWechatClipboard(event)).toBeNull();
+});
+
+it("recognizes Select All starting at an inert preview's edit button without removing earlier content", () => {
+  const field = document.createElement("div");
+  const block = '<div class="vditor-wysiwyg__block"><pre hidden><code class="language-wildboy-wechat">source</code></pre><pre>' +
+    '<div inert><img src="/assets/first.jpg"></div><button class="wechat-fragment-edit">编辑公众号片段</button></pre></div>';
+  field.innerHTML = block + block;
+  document.body.append(field);
+  try {
+    const [first, last] = field.querySelectorAll("button");
+    const selection = window.getSelection()!;
+    selection.setBaseAndExtent(first.firstChild!, 0, last.firstChild!, last.textContent!.length);
+    expect(selectedWholeContent(field)).toBe(true);
+    selection.setBaseAndExtent(last.firstChild!, 0, last.firstChild!, last.textContent!.length);
+    expect(selectedWholeContent(field)).toBe(false);
+    selection.selectAllChildren(field.querySelector("code")!);
+    expect(selectedWholeContent(field)).toBe(false);
+    field.lastElementChild!.remove();
+    expect(selectedWholeContent(field)).toBe(true);
+  } finally {
+    field.remove();
+  }
+});
+
+it("preserves responsive styles on re-edit without allowing arbitrary CSS functions or external backgrounds", async () => {
+  const { cleanWechatPreview } = await import("../src/wechatPaste");
+  const clean = cleanWechatPreview(
+    '<section style="box-sizing:border-box;display:flex;column-gap:8px">' +
+    '<p style="color:rgb(14, 66, 248) !important;line-height:1.8;letter-spacing:1px;width:calc(100% - 12px);' +
+    'background:linear-gradient(90deg, #eef, rgba(6, 7, 8, .2));box-shadow:0 1px 2px #abc">集合</p>' +
+    '<span style="position:fixed;background-image:image-set(\'https://bad\' 1x);color:var(--bad);width:calc(var(--bad) + 1px)">说明</span>' +
+    '<div style="background:linear-gradient(#fff,url(https://bad))">路线</div>' +
+    '<img src="/assets/a.jpg" style="vertical-align:middle;max-width:49%;height:347px"></section>',
+  );
+  for (const rule of ["box-sizing:border-box", "display:flex", "column-gap:8px", "color:rgb(14, 66, 248)",
+    "line-height:1.8", "letter-spacing:1px", "width:calc(100% - 12px)", "background-image:linear-gradient",
+    "box-shadow:0 1px 2px #abc", "vertical-align:middle", "max-width:49%", "height:auto"])
+    expect(clean).toContain(rule);
+  expect(clean).not.toMatch(/fixed|bad|important|347px/);
+  expect(cleanWechatPreview(clean)).toBe(clean);
 });
 
 it("keeps imported table spans and narrow images within the article layout", async () => {

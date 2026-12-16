@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { decodeWechatFence } from "./components/wechatFence";
+import { decodeWechatFence, WECHAT_FENCE } from "./components/wechatFence";
 import { cleanWechatPreview } from "./wechatPaste";
 
 function escapeHtml(text: string): string {
@@ -277,28 +277,33 @@ const markdownAllowedTags = [
   "td",
 ];
 
+function cleanMarkdownBlocks(markdown: string): string {
+  return DOMPurify.sanitize(renderMarkdownBlocks(markdown), {
+    ALLOWED_TAGS: markdownAllowedTags,
+    ALLOWED_ATTR: ["class", "src", "alt", "href", "target", "rel", "referrerpolicy"],
+    ALLOW_DATA_ATTR: false,
+  });
+}
+
 export function renderPreviewMarkdown(markdown: string): string {
   const normalized = markdown.replace(/\r\n?/g, "\n").trim();
   if (!normalized) return "";
 
-  const wechatBlocks: string[] = [];
-  const fenceRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+  // Keep ordinary Markdown and imported HTML on their own sanitization paths.
+  const fenceRegex = /^ {0,3}(`{3,}|~{3,})[ \t]*([\w-]*)[ \t]*\n([\s\S]*?)^ {0,3}\1[ \t]*$/gm;
   const parts: string[] = [];
   let lastIndex = 0;
 
   for (const match of normalized.matchAll(fenceRegex)) {
     const start = match.index ?? 0;
     if (start > lastIndex) {
-      parts.push(renderMarkdownBlocks(normalized.slice(lastIndex, start)));
+      parts.push(cleanMarkdownBlocks(normalized.slice(lastIndex, start)));
     }
-    const lang = (match[1] || "").trim().toLowerCase();
-    const code = match[2] || "";
-    if (lang === "wechat") {
-      const decoded = decodeWechatFence(code);
-      const cleaned = cleanWechatPreview(decoded);
-      const token = `WECHAT_PLACEHOLDER_${wechatBlocks.length}_END`;
-      wechatBlocks.push(`<div class="wechat-prose">${cleaned}</div>`);
-      parts.push(`<div data-wechat-token="${token}">${token}</div>`);
+    const lang = match[2].toLowerCase();
+    const code = match[3];
+    if (lang === WECHAT_FENCE || lang === "wechat") {
+      const cleaned = cleanWechatPreview(decodeWechatFence(code));
+      parts.push(`<div class="wechat-prose">${cleaned}</div>`);
     } else {
       parts.push(`<pre><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`);
     }
@@ -306,19 +311,8 @@ export function renderPreviewMarkdown(markdown: string): string {
   }
 
   if (lastIndex < normalized.length) {
-    parts.push(renderMarkdownBlocks(normalized.slice(lastIndex)));
+    parts.push(cleanMarkdownBlocks(normalized.slice(lastIndex)));
   }
 
-  let sanitized = DOMPurify.sanitize(parts.join("\n"), {
-    ALLOWED_TAGS: markdownAllowedTags,
-    ALLOWED_ATTR: ["class", "src", "alt", "href", "target", "rel", "referrerpolicy"],
-    ALLOW_DATA_ATTR: false,
-  });
-
-  wechatBlocks.forEach((html, idx) => {
-    const token = `WECHAT_PLACEHOLDER_${idx}_END`;
-    sanitized = sanitized.replace(`<div>${token}</div>`, html);
-  });
-
-  return sanitized;
+  return parts.join("\n");
 }

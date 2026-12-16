@@ -4,6 +4,67 @@ const fs = require("node:fs");
 const { config } = require("../dist/config.js");
 const { prepareWechatNodes } = require("../dist/utils/wechat-rich-text.js");
 
+test("activity Markdown styles stop at pasted article boundaries, including older styled containers", () => {
+  const text = { type: "text", text: "甲\n乙" };
+  const p = { name: "p", children: [text] };
+  const image = { name: "img", attrs: { src: "/assets/photo.jpg", style: "width:24px" } };
+  const body = { name: "div", attrs: { class: "wechat-prose" }, children: [p, image] };
+  const legacy = { ...body, attrs: { style: "text-align:center;font-size:17px" } };
+  const [before, pasted, old, after] = prepareWechatNodes([p, body, legacy, image], true);
+  assert.equal(before.children[1].name, "br");
+  assert.match(before.attrs.style, /margin:0 0 10px/);
+  assert.match(after.attrs.style, /display:block/);
+  assert.match(old.attrs.style, /text-align:center;font-size:17px/);
+  for (const fragment of [pasted, old]) {
+    assert.match(fragment.attrs.style, /letter-spacing:0\.034em/);
+    assert.deepEqual(fragment.children[0].children, [text]);
+    assert.doesNotMatch(fragment.children[0].attrs.style, /margin:0 0 10px/);
+    const style = fragment.children[1].attrs.style;
+    assert.match(style, /width:24px/);
+    assert.doesNotMatch(style, /display:block|margin:8px|border-radius:8px/);
+  }
+});
+
+test("photo strips retain nested columns, an empty spacer and original image order", () => {
+  const { wechatPhotoPreview } = require("../dist/utils/wechat-rich-text.js");
+  const photo = (name) => ({ name: "img", attrs: { src: "/assets/" + name + ".jpg", style: "width:236px" } });
+  const column = (width, children) => ({ name: "div", attrs: {
+    style: "display:inline-block;vertical-align:top;max-width:" + width + "%",
+  }, children });
+  const row = { name: "div", attrs: { style: "text-align:center;line-height:0" },
+    children: [column(49, [photo("left")]), column(2, []), column(49, [photo("right")])] };
+  const deep = Array.from({ length: 12 }).reduce((child, _, i) => ({
+    name: "div", attrs: { style: "padding-left:" + i + "px" }, children: [child],
+  }), row);
+  const { items, urls } = wechatPhotoPreview(prepareWechatNodes([deep], true));
+  let current = items[0];
+  for (let i = 11; i >= 0; i--) {
+    assert.equal(current.kind, "layout");
+    assert.ok(current.style.includes("padding-left:" + i + "px"));
+    current = current.children[0];
+  }
+  const [left, spacer, right] = current.children;
+  assert.equal(spacer.kind, "layout");
+  assert.match(spacer.style, /max-width:2%/);
+  assert.deepEqual(spacer.children, []);
+  assert.match(left.style, /max-width:49%/);
+  assert.deepEqual([left.children[0].url, right.children[0].url], urls);
+  assert.equal(urls.length, 2);
+});
+
+test("an inline heading does not turn an entire article into a photo strip", () => {
+  const { wechatPhotoPreview } = require("../dist/utils/wechat-rich-text.js");
+  const heading = { name: "span", attrs: { style: "display:inline-block" }, children: [{ type: "text", text: "集合" }] };
+  const photo = { name: "img", attrs: { src: "/assets/walk.jpg" } };
+  const wrapper = { name: "div", attrs: { class: "wechat-prose" },
+    children: [heading, { name: "br" }, { name: "hr" }, photo] };
+  const { items } = wechatPhotoPreview(prepareWechatNodes([wrapper], true));
+  const [intro, picture] = items[0].children;
+  assert.equal(intro.kind, "rich");
+  assert.deepEqual(intro.nodes.map(node => node.name), ["span", "br", "hr"]);
+  assert.equal(picture.kind, "image");
+});
+
 test("WeChat fragments retain styled nested text and table geometry while resolving every image", () => {
   const text = { type: "text", text: "山风  与海盐" };
   const table = {

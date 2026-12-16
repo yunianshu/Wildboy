@@ -30,7 +30,12 @@ public final class ArticleMarkdown {
       .nodeRendererFactory(context -> new CoreHtmlNodeRenderer(context) {
         @Override public void visit(FencedCodeBlock code) {
           if (WechatFragment.FENCE.equals(code.getInfo())) {
-            context.getWriter().raw(WechatFragment.fromFence(code.getLiteral()).html());
+            // The activity API combines Markdown and pasted HTML into one block.
+            // Keep the boundary so the reader can skip Markdown-only defaults.
+            var writer = context.getWriter();
+            writer.raw("<div class=\"wechat-prose\">");
+            writer.raw(WechatFragment.fromFence(code.getLiteral()).html());
+            writer.raw("</div>");
           } else {
             super.visit(code);
           }

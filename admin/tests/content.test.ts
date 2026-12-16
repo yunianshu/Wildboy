@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import MarkdownEditor from "../src/components/MarkdownEditor.vue";
+import WechatFragmentDialog from "../src/components/WechatFragmentDialog.vue";
 import RichContentEditor from "../src/components/RichContentEditor.vue";
 import {
   decodeWechatFence,
@@ -59,7 +60,7 @@ beforeEach(() => {
 });
 
 async function mountEditor(
-  props: { path?: string; active?: boolean; disabled?: boolean } = {},
+  props: { path?: string; active?: boolean; disabled?: boolean; autoImportWechat?: boolean } = {},
 ) {
   const merged = {
     path: "/admin/articles/a1/content",
@@ -80,6 +81,87 @@ async function mountEditor(
 }
 
 describe("markdown article content editor", () => {
+  it("explains missing formatting when only plain text reaches the fragment dialog", async () => {
+    const w = mount(WechatFragmentDialog, { attachTo: document.body });
+    const insert = vi.fn();
+    Object.defineProperty(document, "execCommand", { configurable: true, value: insert });
+    try {
+      await flushPromises();
+      await w.get('[aria-label="公众号片段内容"]').trigger("paste", {
+        clipboardData: { getData: (type: string) => type === "text/plain" ? "行程" : "" },
+      });
+      expect(insert).toHaveBeenCalledWith("insertText", false, "行程");
+      expect(w.text()).toContain("剪贴板里只有文字");
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+      w.unmount();
+    }
+  });
+
+  it("replaces a fully selected fragment but preserves photos outside a partial selection", async () => {
+    const fetch = vi.fn(async () => Response.json({ html: "<p>新内容</p>", warnings: [] }));
+    vi.stubGlobal("fetch", fetch);
+    const w = mount(WechatFragmentDialog, {
+      attachTo: document.body,
+      props: { initial: '<p>开头</p><p><img src="/assets/hero.jpg"></p>' },
+    });
+    await flushPromises();
+    const field = w.get('[aria-label="公众号片段内容"]');
+    async function paste(selected: Node) {
+      const selection = window.getSelection()!;
+      selection.selectAllChildren(selected);
+      await field.trigger("paste", {
+        clipboardData: { getData: () => "<p>新内容</p>" },
+      });
+      await flushPromises();
+    }
+    await paste(field.get("p").element);
+    expect(field.findAll("img")).toHaveLength(1);
+    await paste(field.element);
+    expect(field.text()).toBe("新内容");
+    expect(field.findAll("p")).toHaveLength(1);
+    expect(field.findAll("img")).toHaveLength(0);
+    w.unmount();
+  });
+
+  it("imports rich clipboard content in the activity editor without the article toolbar", async () => {
+    const html = '<section style="text-align:center">出发地点</section>';
+    const imported = '<div style="text-align:center">出发地点</div>';
+    const fetch = vi.fn(async () => Response.json({ html: imported, warnings: [] }));
+    vi.stubGlobal("fetch", fetch);
+    const w = await mountEditor({ path: undefined, autoImportWechat: true });
+    const instance = instances[0];
+    instance.getCurrentMode = () => "wysiwyg";
+    instance.vditor = { lute: {
+      Md2VditorDOM: (value: string) => `<div><pre><code>${value}</code></pre></div>`,
+      VditorDOM2Md: (value: string) => {
+        const el = document.createElement("div");
+        el.innerHTML = value;
+        return el.textContent;
+      },
+    } };
+    instance.ready();
+    const canvas = w.get(".md-canvas").element;
+    canvas.innerHTML = '<div class="vditor-wysiwyg"><pre class="vditor-reset" contenteditable="true"></pre></div>';
+    function paste(value: string) {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: { getData: (type: string) => (type === "text/html" ? value : "出发地点") },
+      });
+      canvas.querySelector("pre")!.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    expect(paste("")).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(paste(html)).toBe(true);
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledWith("/api/v1/admin/content/wechat-import",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ html }) }));
+    expect(w.vm.readContent()?.markdown).toBe("```wildboy-wechat\n" + encodeWechatFence(imported) + "\n```");
+    expect(dirtyOf(w)).toBe(true);
+    w.unmount();
+  });
+
   it("lets navigation leave before the editor finished initializing", async () => {
     // 新建文章页刚打开就跳走时，Vditor 尚未完成初始化，读取正文会抛错。
     const w = await mountEditor({ path: undefined });
@@ -524,6 +606,7 @@ it("edits activity rich content inline, separately from activity details, and gu
   await flushPromises();
   expect(instances[0].getValue()).toBe("# 原行程");
   const card = w.get(".activity-rich-card");
+  expect(card.getComponent(MarkdownEditor).props("autoImportWechat")).toBe(true);
   const saveBar = w.get(".activity-savebar");
   expect(card.find('[role="dialog"]').exists()).toBe(false);
   const save = () =>

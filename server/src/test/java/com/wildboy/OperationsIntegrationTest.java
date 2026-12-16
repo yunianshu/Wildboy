@@ -122,7 +122,7 @@ class OperationsIntegrationTest {
        .andExpect(status().isOk()).andExpect(jsonPath("$.blocks[0].type").value("wechat"))
        .andExpect(jsonPath("$.blocks[0].nodes").isArray()).andReturn().getResponse().getContentAsByteArray();
    assertThat(new String(publicValue, java.nio.charset.StandardCharsets.UTF_8))
-       .contains("山脊线","石滑","08:30","公众号原文","/assets/hiking.jpg").doesNotContain("javascript:");
+       .contains("山脊线","石滑","08:30","公众号原文","wechat-prose","/assets/hiking.jpg").doesNotContain("javascript:");
    var at = OffsetDateTime.now().plusDays(26);
    var copy = copies.copy(source.id(),new ActivityCopyService.Copy(at,"markdown-copy",source.version()),admin.id());
    String copyEditor = "/api/v1/admin/activities/" + copy.id() + "/content/markdown";

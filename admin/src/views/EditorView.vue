@@ -1848,8 +1848,8 @@ useForegroundRefresh(() => {
                   <p>
                     {{
                       id
-                        ? "可插入图片、表格或粘贴公众号排版，图文单独保存。"
-                        : "可插入图片、表格或粘贴公众号排版，图文随草稿一起保存。"
+                        ? "可直接粘贴公众号正文，图文单独保存。"
+                        : "可直接粘贴公众号正文，图文随草稿一起保存。"
                     }}
                   </p>
                 </div>
@@ -1879,6 +1879,7 @@ useForegroundRefresh(() => {
               </header>
               <MarkdownEditor
                 media-category="ACTIVITY"
+                auto-import-wechat
                 :key="id"
                 ref="contentEditor"
                 :path="

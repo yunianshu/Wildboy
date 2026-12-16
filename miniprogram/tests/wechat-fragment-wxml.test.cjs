@@ -75,12 +75,16 @@ test("native WXML renders all uploaded photo paragraphs, nested text and a table
   assert.deepEqual(Array.from(imageNodes, (x) => x.attr.src), photos.map((x) => x.attrs.src));
   assert.ok(imageNodes.every((x) => x.attr.mode === "widthFix"));
 
-  const deep = Array.from({ length: 10 }).reduce((child) => tag("div", child), tag("p", line("深层说明"), photos[0]));
+  const deep = Array.from({ length: 14 }).reduce((child, _, i) => ({
+    ...tag("div", child), attrs: { style: "padding-left:" + i + "px" },
+  }), tag("p", line("深层说明"), photos[0]));
   const mixed = renderNodes([deep, tag("table", tag("tbody", tag("tr", tag("td", tag("p", photos[1]), line("表格文字")))))]);
   assert.deepEqual(Array.from(mixed.filter((x) => x.tag === "wx-image"), (x) => x.attr.src),
     [photos[0].attrs.src, photos[1].attrs.src]);
   assert.ok(mixed.some((x) => x.tag === "wx-scroll-view"));
   assert.match(JSON.stringify(mixed), /深层说明/);
+  for (let i = 0; i < 14; i++)
+    assert.ok(mixed.some((x) => x.tag === "wx-view" && x.attr.style?.includes("padding-left:" + i + "px")));
   assert.match(JSON.stringify(mixed), /表格文字/);
 
   const textOnly = renderNodes([tag("p", line("仅文字"))]);

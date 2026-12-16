@@ -1,5 +1,7 @@
 // Vditor normalizes Markdown fences and HTML entities on every edit. Keep the
 // sanitized HTML intact, including code examples that contain their own fence.
+export const WECHAT_FENCE = "wildboy-wechat";
+
 export function encodeWechatFence(html: string) {
   const bytes = new TextEncoder().encode(html);
   return (

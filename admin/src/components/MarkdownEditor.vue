@@ -17,8 +17,9 @@ import {
   importWechatHtml,
   readWechatClipboard,
   renderWechatFragments,
+  selectedWholeContent,
 } from "../wechatPaste";
-import { decodeWechatFence, encodeWechatFence } from "./wechatFence";
+import { decodeWechatFence, encodeWechatFence, WECHAT_FENCE } from "./wechatFence";
 import { serializeBlockOrder } from "./markdownBlockOrder";
 
 // Markdown 编辑器（Vditor WYSIWYG 模式），内嵌在内容编辑页文档流中。
@@ -32,6 +33,7 @@ const props = defineProps<{
   height?: number;
   placeholder?: string;
   components?: boolean;
+  autoImportWechat?: boolean;
   externalImageUpload?: boolean;
   plainContentFocus?: boolean;
   mediaCategory?: MediaCategory;
@@ -90,7 +92,7 @@ type ComponentKind = (
   typeof contentComponents | typeof shapeComponents
 )[number]["kind"];
 type ShapeKind = (typeof shapeComponents)[number]["kind"];
-type Placement = { editor: HTMLElement; before: Element | null };
+type Placement = { editor: HTMLElement; before: Element | null; replaceSource?: string };
 const snippets: Partial<Record<ComponentKind, string>> = {
   text: "在此输入正文",
   table: "| 表头 1 | 表头 2 |\n| --- | --- |\n|  |  |\n|  |  |",
@@ -159,6 +161,19 @@ function activeEditor() {
     mode === "sv" ? "pre.vditor-sv" : `.vditor-${mode} pre.vditor-reset`,
   );
 }
+// Vditor treats a pasted fragment as source code. Keep its move/delete
+// controls, but don't let the language picker obscure or rename the article.
+function syncWechatSelection() {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || !host.value?.contains(selection.anchorNode)) return;
+  const { startContainer, startOffset } = selection.getRangeAt(0);
+  const element = startContainer instanceof Element
+    ? startContainer.childNodes[startOffset] ?? startContainer
+    : startContainer;
+  const block = (element instanceof Element ? element : element.parentElement)
+    ?.closest(".vditor-wysiwyg__block");
+  host.value.classList.toggle("wechat-selected", !!block?.querySelector("code.language-" + WECHAT_FENCE));
+}
 function canInsert() {
   return ready.value && loaded.value && !workflowBusy.value && !props.disabled;
 }
@@ -220,15 +235,17 @@ function insertWechatFragment(
   index?: number,
 ): string | null {
   if (props.disabled || !vditor) return null;
-  const elements = readElements();
+  if (placement?.replaceSource !== undefined && placement.replaceSource !== editorValue())
+    return "导入时正文已发生变化。已保留当前正文，请重新选择后粘贴。";
+  const elements = placement?.replaceSource !== undefined ? [] : readElements();
   const fence = "```";
   const value =
-    fence + "wildboy-wechat\n" + encodeWechatFence(html) + "\n" + fence;
+    fence + WECHAT_FENCE + "\n" + encodeWechatFence(html) + "\n" + fence;
   if (index === undefined) {
     const template = document.createElement("template");
     template.innerHTML = vditor.vditor.lute.Md2VditorDOM(value);
     const imported = template.content.firstElementChild;
-    if (!imported) return null;
+    if (!imported) return "导入失败，请重新粘贴公众号正文。";
     const before = placement?.before
       ? Array.from(placement.editor.children).indexOf(placement.before)
       : -1;
@@ -237,7 +254,7 @@ function insertWechatFragment(
     const code = elements[index]?.querySelector(
       "pre > code.language-wildboy-wechat",
     );
-    if (!code) return null;
+    if (!code) return "原片段已变化，请重新打开后编辑。";
     code.textContent = encodeWechatFence(html);
   }
   const next = serializeBlockOrder(elements, vditor.vditor.lute);
@@ -249,12 +266,16 @@ function insertWechatFragment(
   return null;
 }
 async function pasteWechat(event: ClipboardEvent) {
-  if (!props.components || !canInsert()) return;
+  // The activity editor has its own toolbar. Only intercept pastes in the
+  // writing surface, leaving toolbar inputs and ordinary text to Vditor.
+  if (!props.autoImportWechat || !canInsert()) return;
+  if (!(event.target instanceof Node) || !activeEditor()?.contains(event.target)) return;
   const paste = readWechatClipboard(event);
   if (!paste) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   const placement = selectedPlacement();
+  if (placement && selectedWholeContent(placement.editor)) placement.replaceSource = editorValue();
   const n = generation;
   const actor = currentUser.value;
   pastingWechat.value = true;
@@ -276,8 +297,8 @@ async function pasteWechat(event: ClipboardEvent) {
       return;
     }
     pasteNotice.value = result.warnings.length
-      ? `已直接粘贴公众号内容（${result.warnings.join("；")}，可点击片段「编辑」替换）`
-      : "已直接粘贴公众号内容，点击片段右上角「编辑」可修改文字或图片。";
+      ? `已导入公众号内容。${result.warnings.join("；")}。可点「编辑公众号片段」修改。`
+      : "已保留公众号排版。点「编辑公众号片段」可修改文字或图片。";
   } catch (cause) {
     if (!disposed && n === generation && actor === currentUser.value) {
       error.value = errorMessage(cause);
@@ -545,7 +566,7 @@ function maybeInit() {
       cdn: "/vditor",
       lang: "zh_CN",
       mode: "wysiwyg",
-      customRenders: [{ language: "wildboy-wechat", render: renderWechatFragments }],
+      customRenders: [{ language: WECHAT_FENCE, render: renderWechatFragments }],
       value: markdown,
       height: props.height ?? 520,
       placeholder:
@@ -607,6 +628,7 @@ function maybeInit() {
         if (vditor) markdown = vditor.getValue();
         applying = false;
         ready.value = true;
+        document.addEventListener("selectionchange", syncWechatSelection);
         syncDisabled();
         // 供端到端验收等待编辑器就绪
         if (host.value) host.value.dataset.vditorReady = "1";
@@ -731,6 +753,7 @@ onBeforeRouteLeave(
 onUnmounted(() => {
   generation++;
   disposed = true;
+  document.removeEventListener("selectionchange", syncWechatSelection);
   if (ready.value) {
     vditor?.destroy();
     vditor = null;
@@ -1107,14 +1130,16 @@ onUnmounted(() => {
   display: none !important;
 }
 .md-editor :deep(.wechat-fragment-preview) {
-  overflow-wrap: anywhere;
-  white-space: normal;
-  font-family: var(--rf-font, system-ui, sans-serif);
+  width: min(100%, 677px);
+  margin-inline: auto;
   background: var(--rf-surface);
 }
-.md-editor :deep(.wechat-fragment-preview img) {
-  max-width: 100%;
-  height: auto;
+.md-editor :deep(.wechat-selected .vditor-wysiwyg > .vditor-panel) {
+  transform: translateY(-50%);
+  left: 0 !important;
+}
+.md-editor :deep(.wechat-selected .vditor-wysiwyg > .vditor-panel > span:has(.vditor-input)) {
+  display: none;
 }
 .md-editor :deep(.wechat-fragment-edit) {
   margin: 6px 0;

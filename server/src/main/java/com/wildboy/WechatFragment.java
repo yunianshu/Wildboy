@@ -16,16 +16,11 @@ final class WechatFragment {
       "h1 h2 h3 h4 h5 h6 hr i img li ol p pre s small span strong sub sup table tbody td th thead tr u ul").split(" ");
   private static final Safelist ALLOWED = new Safelist().addTags(TAGS)
       .addAttributes(":all", "style").addAttributes("img", "src", "alt")
+      .addAttributes("div", "class")
       .addAttributes("a", "href").addAttributes("ol", "start")
       .addAttributes("td", "colspan", "rowspan").addAttributes("th", "colspan", "rowspan")
       .addAttributes("col", "span");
-  private static final Pattern PROPERTY = Pattern.compile(
-      "color|background-color|font-(?:family|size|style|weight)|letter-spacing|line-height|text-(?:align|decoration|indent)|" +
-      "vertical-align|white-space|word-break|width|max-width|height|display|flex(?:-direction|-wrap|-grow|-shrink|-basis)?|gap|align-items|justify-content|" +
-      "list-style-type|border(?:-(?:top|bottom|left|right)(?:-color|-style|-width)?|-(?:width|style|color|radius|collapse))?|" +
-      "(?:padding|margin)(?:-(?:top|bottom|left|right))?");
-  private static final Pattern VALUE = Pattern.compile("[\\p{L}0-9\\s#.,%'\"/+\\-]+");
-  private static final Pattern COLOR_FUNCTION = Pattern.compile("(?i)(?:rgb|hsl)a?\\([\\d\\s.,/%+\\-]{3,64}\\)");
+  private static final Pattern HIDDEN = Pattern.compile("(?i)(?:^|;)\\s*display\\s*:\\s*none\\s*(?:!important\\s*)?(?:;|$)");
   private static final Pattern LINK = Pattern.compile("(?i)https://[^\\s<>\"'\\\\]+");
 
   private final Element body;
@@ -42,13 +37,38 @@ final class WechatFragment {
     }
   }
 
+  static WechatFragment fromClipboard(String html) {
+    return new WechatFragment(html, true);
+  }
+
   WechatFragment(String raw) {
+    this(raw, false);
+  }
+
+  private WechatFragment(String raw, boolean clipboard) {
     if (raw == null || raw.length() > 1_000_000) throw invalid("请将较长的公众号正文分段粘贴");
     Document input = Jsoup.parseBodyFragment(raw);
     if (input.getAllElements().size() > 10000) throw invalid("排版元素较多，请分段粘贴");
+    boolean hasArticleRoot = false;
+    if (clipboard) {
+      // A browser's Select All may include the account bar, comments and footer.
+      // Never apply this extraction to saved content or a mixed Markdown document.
+      var articles = input.select("#js_content, .rich_media_content");
+      hasArticleRoot = !articles.isEmpty();
+      if (articles.size() == 1 && articles.first() != input.body()) {
+        var article = articles.first();
+        article.remove();
+        input.body().empty().appendChild(article);
+      }
+      input.select("[hidden], [style]").stream()
+          .filter(el -> el.hasAttr("hidden") || HIDDEN.matcher(el.attr("style")).find())
+          .forEach(Element::remove);
+    }
     if (!input.select("iframe, video, audio, mpvoice, mp-common-profile, mp-common-videosnap, svg, canvas").isEmpty())
       warnings.add("音视频、动效或微信互动卡片未导入");
     input.select("script, style, template, noscript, form, iframe, object, embed, video, audio, mpvoice, mp-common-profile, mp-common-videosnap, svg, canvas").remove();
+    for (Element node : input.select("[align], [valign], [bgcolor], [width], [data-width]"))
+      WechatStyles.presentationAttributes(node);
     for (Element node : input.select("section,article,main,figure,figcaption,center,font")) {
       String tag = node.normalName();
       if (tag.equals("center")) node.attr("style", node.attr("style") + ";text-align:center");
@@ -69,11 +89,6 @@ final class WechatFragment {
         img.replaceWith(new TextNode(img.attr("alt").isBlank() ? "〔图片待补充〕" : img.attr("alt")));
       } else {
         img.attr("src", source);
-        // Images without an inline width should stay within the phone viewport.
-        String width = img.attr("width");
-        String fallback = width.matches("[1-9][0-9]{0,3}%?") ? "width:" + width + (width.endsWith("%") ? ";" : "px;") : "";
-        img.attr("style", fallback + img.attr("style") + ";height:auto" +
-            (Pattern.compile("(?i)(?:^|;)\\s*max-width\\s*:").matcher(img.attr("style")).find() ? "" : ";max-width:100%"));
       }
     }
     if (missing > 0) warnings.add(missing + " 张图片缺少可读取的地址，请补充原图");
@@ -82,35 +97,16 @@ final class WechatFragment {
     body = clean.body();
     for (Element el : body.getAllElements()) {
       if (el.parents().size() > 60) throw invalid("排版嵌套过多，请分段粘贴");
-      if (el.hasAttr("style")) {
-        String style = cleanStyle(el.attr("style"));
-        if (style.isEmpty()) el.removeAttr("style"); else el.attr("style", style);
-      }
+      if (el.hasAttr("style") || el.normalName().equals("img")) WechatStyles.clean(el);
+      if (el.hasAttr("class") && !el.attr("class").equals("wechat-prose")) el.removeAttr("class");
       if (el.hasAttr("href") && !LINK.matcher(el.attr("href")).matches()) el.removeAttr("href");
       for (String attr : List.of("span", "rowspan", "colspan", "start")) {
         if (el.hasAttr(attr) && !el.attr(attr).matches("[1-9][0-9]{0,2}")) el.removeAttr(attr);
       }
     }
+    for (Element parent : body.select("div, p")) WechatStyles.fitColumns(parent);
+    if (clipboard && !hasArticleRoot) WechatStyles.restoreClipboardWrapper(body);
     if (body.html().length() > MAX_HTML) throw invalid("排版内容较长，请分段粘贴");
-  }
-
-  private static String cleanStyle(String style) {
-    Map<String, String> result = new LinkedHashMap<>();
-    for (String rule : style.split(";")) {
-      int split = rule.indexOf(':');
-      if (split < 1) continue;
-      String property = rule.substring(0, split).strip().toLowerCase(Locale.ROOT);
-      String value = rule.substring(split + 1).replaceFirst("(?i)\\s*!important\\s*$", "").strip();
-      if (property.equals("background")) property = "background-color";
-      if (!PROPERTY.matcher(property).matches() || value.length() > 180 || value.isEmpty()) continue;
-      // Only color functions can contain parentheses. No URLs, custom properties or escapes.
-      if (!VALUE.matcher(COLOR_FUNCTION.matcher(value).replaceAll("color")).matches()) continue;
-      if (property.equals("display") && !Set.of("block", "inline", "inline-block", "flex", "inline-flex", "table", "table-cell").contains(value)) continue;
-      result.put(property, value);
-    }
-    StringJoiner css = new StringJoiner(";");
-    result.forEach((k,v) -> css.add(k + ":" + v));
-    return css.toString();
   }
 
   String html() { return body.html(); }

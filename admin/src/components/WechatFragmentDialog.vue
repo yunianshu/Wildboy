@@ -2,7 +2,7 @@
 import { nextTick, onMounted, onUnmounted, ref, shallowRef } from "vue";
 import { currentUser, errorMessage } from "../api";
 import { askConfirm } from "../confirm";
-import { cleanWechatPreview, importWechatHtml } from "../wechatPaste";
+import { cleanWechatPreview, importWechatHtml, selectedWholeContent } from "../wechatPaste";
 import FormModal from "./FormModal.vue";
 import ImageUpload from "./ImageUpload.vue";
 import "../styles/wechat-prose.css";
@@ -61,6 +61,14 @@ function replaceImage(url: string) {
 }
 async function ingest(html: string, refresh = false) {
   if (uploading.value || !field.value) return;
+  // Disabling contenteditable during image import can clear the selection.
+  const replace = refresh || selectedWholeContent(field.value);
+  const selection = window.getSelection();
+  const anchor = selection?.anchorNode;
+  const block = anchor && Array.from(field.value.childNodes).find(node => node.contains(anchor));
+  const before = anchor === field.value
+    ? field.value.childNodes[selection!.anchorOffset] ?? null
+    : block?.nextSibling ?? null;
   uploading.value = true;
   error.value = "";
   try {
@@ -73,15 +81,12 @@ async function ingest(html: string, refresh = false) {
     // Insert at the selection while editing. The initial paste fills a new fragment.
     const content = document.createElement("template");
     content.innerHTML = cleanWechatPreview(result.html);
-    if (refresh) {
+    if (replace) {
       field.value.replaceChildren(content.content);
     } else {
       // A whole article contains block elements. Never put them inside an
       // existing paragraph: browsers reparent those blocks when reopened.
-      const selection = window.getSelection();
-      const anchor = selection?.anchorNode;
-      const block = anchor && Array.from(field.value.childNodes).find(node => node.contains(anchor));
-      field.value.insertBefore(content.content, block?.nextSibling ?? null);
+      field.value.insertBefore(content.content, before);
     }
     warnings.value = result.warnings;
     changed.value = true;
@@ -95,12 +100,22 @@ async function ingest(html: string, refresh = false) {
 function paste(event: ClipboardEvent) {
   event.preventDefault();
   event.stopPropagation();
-  if (uploading.value) return;
+  if (uploading.value || replacing.value || !field.value) return;
   const data = event.clipboardData;
   const html = data?.getData("text/html");
-  if (html) void ingest(html);
-  else if (data)
-    document.execCommand("insertText", false, data.getData("text/plain"));
+  if (html?.trim()) {
+    void ingest(html);
+    return;
+  }
+  const text = data?.getData("text/plain");
+  if (!text) {
+    error.value = "请选中公众号正文和配图一起复制，或用「上传图片」添加单张照片。";
+    return;
+  }
+  error.value = "";
+  if (!hasContent.value || selectedWholeContent(field.value))
+    warnings.value = ["剪贴板里只有文字。要保留图片和排版，请在电脑浏览器里选中原文复制，再用 Ctrl+V 或 ⌘V 粘贴。"];
+  document.execCommand("insertText", false, text);
 }
 async function close() {
   if (
@@ -126,7 +141,7 @@ onMounted(async () => {
     :busy="uploading || replacing"
     @close="close"
   >
-    <p class="fragment-hint">从公众号文章中复制正文，在下方粘贴。标题、段落、表格和图片会按原顺序导入，可在这里直接修改。</p>
+    <p class="fragment-hint">复制公众号正文，粘贴到下方。可直接改字或点图片替换，全选后粘贴可替换整段。</p>
     <div
       ref="field"
       class="fragment-field wechat-prose"

@@ -20,6 +20,29 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 describe("renderPreviewMarkdown", () => {
+  it("shows the actual editor fences in order, including text that looks like a replacement string", () => {
+    const first = encodeWechatFence(
+      '<div style="text-align:center"><p>山海 $&amp; 线</p><img src="/assets/a.jpg"></div>',
+    );
+    const second = encodeWechatFence('<p style="letter-spacing:1px">终点</p>');
+    const html = renderPreviewMarkdown([
+      "开头", "", "```wildboy-wechat", first, "```", "",
+      "途经", "", "~~~wildboy-wechat", second, "~~~", "",
+      "```js", "console.log(1)", "```",
+    ].join("\n"));
+    const preview = document.createElement("div");
+    preview.innerHTML = html;
+    const blocks = preview.querySelectorAll(".wechat-prose");
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].textContent).toBe("山海 $& 线");
+    expect(blocks[0].querySelector("div")?.style.textAlign).toBe("center");
+    expect(blocks[0].querySelector("img")?.getAttribute("src")).toBe("/assets/a.jpg");
+    expect(blocks[1].querySelector("p")?.style.letterSpacing).toBe("1px");
+    expect(preview.textContent?.replace(/\s+/g, "")).toBe("开头山海$&线途经终点console.log(1)");
+    expect(preview.querySelectorAll("pre")).toHaveLength(1);
+    expect(html).not.toContain("base64:");
+  });
+
   it("renders headings, images, tables, wechat blocks and strips unsafe scripts", () => {
     const wechatEncoded = encodeWechatFence(
       '<p style="color: rgb(22, 122, 82);">公众号段落</p><script>alert(1)</script>',

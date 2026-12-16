@@ -559,6 +559,7 @@ useForegroundRefresh(() => {
           </div>
           <MarkdownEditor
             media-category="ARTICLE"
+            auto-import-wechat
             ref="rich"
             :key="id"
             class="article-body-editor"

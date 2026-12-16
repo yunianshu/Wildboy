@@ -1,26 +1,41 @@
-/* Imported content has its own typography. Inline styles take precedence over
-   these defaults, including in Vditor's <pre> preview and an activity modal. */
-.wechat-prose.wechat-prose.wechat-prose {
+/* Keep the fragment independent of Vditor's <pre>, activity Markdown and
+   global admin table rules. The author's inline declarations still win. */
+:is(.wechat-prose, .md-editor .vditor .vditor-reset .wechat-prose) {
   font:
     16px/1.75 system-ui,
     sans-serif;
   color: #222;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
   white-space: normal;
   overflow-wrap: anywhere;
+  word-break: normal;
+  letter-spacing: 0.034em;
   text-align: start;
+  text-indent: 0;
 }
-.wechat-prose.wechat-prose.wechat-prose :where(*) {
+:is(.wechat-prose, .md-editor .vditor .vditor-reset .wechat-prose) :where(*) {
   all: revert;
+  box-sizing: border-box;
+  min-width: 0;
 }
-.wechat-prose.wechat-prose.wechat-prose :where(table) {
+:is(.wechat-prose, .md-editor .vditor .vditor-reset .wechat-prose) :where(
+  article, section, main, div, p, h1, h2, h3, h4, h5, h6, blockquote, figure, figcaption, pre
+) {
+  margin: 0;
+  max-width: 100%;
+}
+:is(.wechat-prose, .md-editor .vditor .vditor-reset .wechat-prose) :where(table) {
   border-collapse: collapse;
   max-width: 100%;
 }
-.wechat-prose.wechat-prose.wechat-prose :where(th, td) {
+:is(.wechat-prose, .md-editor .vditor .vditor-reset .wechat-prose) :where(th, td) {
   border: 1px solid #ccc;
   padding: 0.3em 0.5em;
 }
-.wechat-prose.wechat-prose.wechat-prose :where(img) {
+:is(.wechat-prose, .md-editor .vditor .vditor-reset .wechat-prose) :where(img) {
   max-width: 100%;
   height: auto;
+  vertical-align: middle;
 }
