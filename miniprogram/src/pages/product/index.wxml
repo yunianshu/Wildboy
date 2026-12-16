@@ -1,8 +1,8 @@
 <view class="back-space page-motion {{pageMotionClass}}">
-  <view class="detail-cover-nav {{detailScrolled || !gallery.length || loading || error ? 'detail-cover-nav-solid' : ''}}" style="padding-top: {{detailNavTop}}px; padding-right: calc(16px + {{detailNavRight}}px)">
+  <view class="detail-cover-nav {{detailCoverHidden || !gallery.length || loading || error ? 'detail-cover-nav-solid' : ''}}" style="padding-top: {{detailNavTop}}px; padding-right: calc(16px + {{detailNavRight}}px)">
     <view class="detail-cover-nav-row" style="height: {{detailNavHeight}}px">
       <button class="detail-cover-back" hover-class="detail-cover-back-pressed" bindtap="backFromDetail" aria-label="返回"><image class="detail-cover-back-icon" src="/assets/icons-slate/detail-back.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
-      <text class="detail-cover-nav-title" wx:if="{{detailScrolled || !gallery.length || loading || error}}">商品详情</text>
+      <text class="detail-cover-nav-title" wx:if="{{detailCoverHidden || !gallery.length || loading || error}}">商品详情</text>
       <button wx:if="{{product && !loading && !error}}" open-type="share" class="detail-cover-share" aria-label="分享商品" hover-class="detail-cover-share-pressed"><image class="share-icon" src="/assets/icons-slate/share.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
     </view>
   </view>

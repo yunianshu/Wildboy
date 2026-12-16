@@ -44,7 +44,7 @@ test("product detail keeps native consultation beside purchase, with product con
     Page(value) { page = value; },
     wx: {},
   });
-  const ctx = { data: {}, setData(patch) { Object.assign(this.data, patch); }, load() {}, loadRichContent() {} };
+  const ctx = { ...page, data: { ...page.data }, setData(patch) { Object.assign(this.data, patch); }, load() {}, loadRichContent() {} };
   page.onLoad.call(ctx, { id: "product-123" });
   assert.equal(ctx.data.consultSessionFrom, "product:product-123");
   page.onLoad.call(ctx, { id: "../invalid" });

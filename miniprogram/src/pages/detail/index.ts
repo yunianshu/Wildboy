@@ -1,4 +1,4 @@
-import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverRatio, detailTimeline, leaveDetail, showDetailShareMenu } from "../../utils/detail-cover";
+import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverRatio, detailWindow, detailTimeline, leaveDetail, showDetailShareMenu } from "../../utils/detail-cover";
 import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import { loadContent, ContentBlock } from "../../utils/content";
 import {
@@ -143,13 +143,15 @@ Page({
   _attendeeGeneration: 0,
   _hasEntered: false,
   _verifiedSignupSession: undefined as number | undefined,
+  _detailScrollTop: 0,
+  _detailViewport: { width: 375, height: 800 },
   data: {
     pageMotionClass: "",
     detailNavTop: 26,
     detailNavHeight: 32,
     detailNavRight: 94,
     detailNavBottom: 66,
-    detailScrolled: false,
+    detailCoverHidden: false,
     coverRatio: DEFAULT_DETAIL_COVER_RATIO,
     id: "",
     consultSessionFrom: "activity",
@@ -187,14 +189,27 @@ Page({
   },
   onLoad(options) {
     const id = safeId(options.id);
-    this.setData(detailChrome());
+    this.updateDetailChrome();
     this.setData({ id, consultSessionFrom: id ? `activity:${id}` : "activity" });
     if (!id) this.setData({ loading: false, error: "活动链接无效" });
   },
   backFromDetail() { leaveDetail("/pages/activities/index"); },
   onPageScroll(event: WechatMiniprogram.Page.IPageScrollOption) {
-    const detailScrolled = event.scrollTop > 24;
-    if (detailScrolled !== this.data.detailScrolled) this.setData({ detailScrolled });
+    this._detailScrollTop = event.scrollTop;
+    this.updateDetailTitle();
+  },
+  updateDetailTitle() {
+    const detailCoverHidden = detailCoverGone(this._detailScrollTop, this.data.coverRatio, this._detailViewport);
+    if (detailCoverHidden !== this.data.detailCoverHidden) this.setData({ detailCoverHidden });
+  },
+  updateDetailChrome() {
+    this._detailViewport = detailWindow();
+    this.setData(detailChrome());
+    this.updateDetailTitle();
+  },
+  onReady() {
+    // Re-enable the native menu after the page is mounted as well as on return.
+    if (this.data.id) showDetailShareMenu();
   },
   onShow() {
     // Native map/photo/checkout return already animates the page transition.
@@ -229,7 +244,7 @@ Page({
     epoch.invalidate();
   },
   onResize() {
-    this.setData(detailChrome());
+    this.updateDetailChrome();
     if (this.data.navPickerOpen) this.measureNavPicker();
   },
   onPullDownRefresh() {
@@ -603,7 +618,10 @@ Page({
   loadDetailCover(event: WechatMiniprogram.CustomEvent<{ width: number; height: number }>) {
     if (event.currentTarget.dataset.url !== this.data.activity?.coverUrl) return;
     const height = detailCoverRatio(event.detail.width, event.detail.height);
-    if (height && height !== this.data.coverRatio) this.setData({ coverRatio: height });
+    if (height && height !== this.data.coverRatio) {
+      this.setData({ coverRatio: height });
+      this.updateDetailTitle();
+    }
   },
   onShareTimeline() {
     return detailTimeline(this.data.id, this.data.activity?.title || "Wildboy · 一起去山野", this.data.activity?.coverUrl);

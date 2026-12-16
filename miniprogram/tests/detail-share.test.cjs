@@ -195,6 +195,6 @@ test('home shortcut switches back to the home tab and onLoad populates consultSe
   page.goHome();
   assert.deepEqual(switched, ['/pages/home/index']);
   const state = {};
-  page.onLoad.call({ setData: patch => Object.assign(state, patch) }, { id: 'act-42' });
+  page.onLoad.call({ ...page, data: { coverRatio: 62 }, setData: patch => Object.assign(state, patch) }, { id: 'act-42' });
   assert.equal(state.consultSessionFrom, 'activity:act-42');
 });

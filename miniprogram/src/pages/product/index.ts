@@ -1,4 +1,4 @@
-import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverRatio, detailTimeline, leaveDetail, showDetailShareMenu } from "../../utils/detail-cover";
+import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverRatio, detailWindow, detailTimeline, leaveDetail, showDetailShareMenu } from "../../utils/detail-cover";
 import { loadContent, ContentBlock } from "../../utils/content";
 import type { MarkdownNode } from "../../utils/articles";
 import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
@@ -22,12 +22,15 @@ Page({
   _returnFromCheckout: false,
   _checkoutOpening: false,
   _quoteTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+  _detailScrollTop: 0,
+  _detailViewport: { width: 375, height: 800 },
   data: {
     pageMotionClass: "",
     detailNavTop: 26,
     detailNavHeight: 32,
     detailNavRight: 94,
     detailNavBottom: 66,
+    detailCoverHidden: false,
     detailScrolled: false,
     id: "",
     consultSessionFrom: "product",
@@ -72,8 +75,24 @@ Page({
   },
   backFromDetail() { leaveDetail("/pages/shop/index"); },
   onPageScroll(event: WechatMiniprogram.Page.IPageScrollOption) {
+    this._detailScrollTop = event.scrollTop;
+    this.updateDetailTitle();
+    // Freeze autoplay while the reader scrolls; title visibility is independent.
     const detailScrolled = event.scrollTop > 24;
     if (detailScrolled !== this.data.detailScrolled) this.setData({ detailScrolled });
+  },
+  updateDetailTitle() {
+    const detailCoverHidden = detailCoverGone(this._detailScrollTop, this.data.galleryHeightPercent, this._detailViewport);
+    if (detailCoverHidden !== this.data.detailCoverHidden) this.setData({ detailCoverHidden });
+  },
+  updateDetailChrome() {
+    this._detailViewport = detailWindow();
+    this.setData(detailChrome());
+    this.updateDetailTitle();
+  },
+  onReady() {
+    // Re-enable the native menu after the page is mounted as well as on return.
+    if (this.data.id) showDetailShareMenu();
   },
   onShow() {
     enterPage(this);
@@ -85,13 +104,13 @@ Page({
   },
   onLoad(options: Record<string, string>) {
     const id = safeId(options.id);
-    this.setData(detailChrome());
+    this.updateDetailChrome();
     this.setData({ id, consultSessionFrom: id ? "product:" + id : "product" });
     if (id) { void this.load(); void this.loadRichContent(); }
     else this.setData({ loading: false, error: "商品链接无效" });
   },
   onResize() {
-    this.setData(detailChrome());
+    this.updateDetailChrome();
   },
   onUnload() {
     this.onHide();
@@ -238,6 +257,7 @@ Page({
       galleryHeights,
       ...(index === this.data.galleryIndex ? { galleryHeightPercent: heightPercent } : {}),
     });
+    if (index === this.data.galleryIndex) this.updateDetailTitle();
   },
   changeGallery(event: WechatMiniprogram.SwiperChange) {
     const galleryIndex = event.detail.current;
@@ -246,6 +266,7 @@ Page({
       galleryIndex,
       galleryHeightPercent: this.data.galleryHeights[galleryIndex] || DEFAULT_GALLERY_HEIGHT_PERCENT,
     });
+    this.updateDetailTitle();
   },
   previewImage(event: WechatMiniprogram.TouchEvent) {
     const urls = this.data.gallery;

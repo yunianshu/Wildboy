@@ -12,6 +12,22 @@ export function detailChrome() {
   };
 }
 
+export function detailWindow() {
+  try {
+    const { windowWidth: width, windowHeight: height } = wx.getWindowInfo();
+    if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+      return { width, height };
+    }
+  } catch (_) { /* Older clients can use the normal overlay with a default viewport. */ }
+  return { width: 375, height: 800 };
+}
+
+/** Keep in sync with the shared cover/spacer min-height and max-height. */
+export function detailCoverGone(scroll: number, ratio: number, viewport: ReturnType<typeof detailWindow>) {
+  const height = Math.min(Math.max(126, viewport.width * ratio / 100), Math.max(126, viewport.height * .84));
+  return scroll >= height;
+}
+
 export function detailCoverRatio(width: number, height: number): number {
   const value = width > 0 && height > 0 ? height / width * 100 : 0;
   return Number.isFinite(value) && value > 0 ? value : 0;
@@ -27,9 +43,10 @@ export function showDetailShareMenu() {
   try {
     wx.showShareMenu({
       menus: ["shareAppMessage", "shareTimeline"],
-      fail: () => { wx.showShareMenu({ menus: ["shareAppMessage"], fail: () => {} }); },
+      // Do not overwrite a working native menu with a request that explicitly hides Moments.
+      fail: ({ errMsg }) => { console.warn("[detail-share]", errMsg); },
     });
-  } catch (_) { /* Unsupported clients can still use the existing share button. */ }
+  } catch (_) { /* The page handlers still declare both share actions. */ }
 }
 
 export function detailTimeline(id: string, title: string, imageUrl?: string) {

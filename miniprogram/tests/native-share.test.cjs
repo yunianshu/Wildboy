@@ -54,7 +54,8 @@ for (const [name, dataKey, titleKey, imageKey] of [
     page.data.quantity = 6;
     page.data.selectedColor = "private selection";
     page.onShow();
-    assert.deepEqual(menu, [["shareAppMessage", "shareTimeline"]]);
+    page.onReady();
+    assert.deepEqual(menu, [["shareAppMessage", "shareTimeline"], ["shareAppMessage", "shareTimeline"]]);
     assert.deepEqual(page.onShareTimeline(), { title: "item title", query: "id=item-123", imageUrl: "https://example.com/item.png" });
     const card = page.onShareAppMessage();
     assert.deepEqual(card, {

@@ -1,8 +1,8 @@
 <view class="back-space article-page page-motion {{pageMotionClass}}">
-  <view class="detail-cover-nav {{detailScrolled || !activity.coverUrl || loading || error ? 'detail-cover-nav-solid' : ''}}" style="padding-top: {{detailNavTop}}px; padding-right: calc(16px + {{detailNavRight}}px)">
+  <view class="detail-cover-nav {{detailCoverHidden || !activity.coverUrl || loading || error ? 'detail-cover-nav-solid' : ''}}" style="padding-top: {{detailNavTop}}px; padding-right: calc(16px + {{detailNavRight}}px)">
     <view class="detail-cover-nav-row" style="height: {{detailNavHeight}}px">
       <button class="detail-cover-back" hover-class="detail-cover-back-pressed" bindtap="backFromDetail" aria-label="返回"><image class="detail-cover-back-icon" src="/assets/icons-slate/detail-back.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
-      <text class="detail-cover-nav-title" wx:if="{{detailScrolled || !activity.coverUrl || loading || error}}">活动详情</text>
+      <text class="detail-cover-nav-title" wx:if="{{detailCoverHidden || !activity.coverUrl || loading || error}}">活动详情</text>
     </view>
   </view>
   <ui-state wx:if="{{loading}}" style="padding-top: {{detailNavBottom}}px" kind="loading">正在读取活动…</ui-state>

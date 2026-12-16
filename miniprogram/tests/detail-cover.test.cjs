@@ -18,14 +18,14 @@ test("detail chrome follows the measured notch and reserves the native capsule",
   assert.equal(detailCoverRatio(800,Infinity), 0);
 });
 
-test("native share retains friend forwarding when a client rejects Moments", () => {
+test("a declined native menu request never overwrites Moments with a friend-only menu", () => {
   let calls = [];
   global.wx = { showShareMenu(options) {
     calls.push(options.menus);
-    if (options.menus.includes("shareTimeline")) options.fail();
+    if (options.menus.includes("shareTimeline")) options.fail({ errMsg: "showShareMenu:fail unsupported" });
   } };
   showDetailShareMenu();
-  assert.deepEqual(calls, [["shareAppMessage", "shareTimeline"], ["shareAppMessage"]]);
+  assert.deepEqual(calls, [["shareAppMessage", "shareTimeline"]]);
 });
 
 for (const pageName of ["detail", "product"]) {
@@ -56,14 +56,20 @@ for (const pageName of ["detail", "product"]) {
       assert.equal(page.data.galleryHeightPercent, 200);
     }
     const height = page.data[ratio];
-    const before = page.writes;
+    const renderedHeight = pageName === "detail" ? 562.5 : 672;
     page.onPageScroll({ scrollTop: 25 });
     page.onPageScroll({ scrollTop: 130 });
-    page.onPageScroll({ scrollTop: 600 });
-    assert.equal(page.data.detailScrolled, true);
+    page.onPageScroll({ scrollTop: renderedHeight - 1 });
+    assert.equal(page.data.detailCoverHidden, false);
+    const before = page.writes;
+    page.onPageScroll({ scrollTop: renderedHeight });
+    page.onPageScroll({ scrollTop: renderedHeight + 50 });
+    assert.equal(page.data.detailCoverHidden, true);
     assert.equal(page.writes, before + 1);
     assert.equal(page.data[ratio], height);
+    page.onPageScroll({ scrollTop: renderedHeight - 1 });
+    assert.equal(page.data.detailCoverHidden, false);
     page.onPageScroll({ scrollTop: 0 });
-    assert.equal(page.data.detailScrolled, false);
+    assert.equal(page.data.detailCoverHidden, false);
   });
 }
