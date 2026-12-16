@@ -53,6 +53,8 @@ const localMemberPricing = ref<InstanceType<typeof ActivityMemberPricing> | null
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import ImageUpload from "../components/ImageUpload.vue";
 import MarkdownEditor from "../components/MarkdownEditor.vue";
+import WechatActivityImportDialog, { type WechatActivityImport } from "../components/WechatActivityImportDialog.vue";
+import { confirmedWechatFields } from "../wechatActivityFields";
 import AppIcon from "../components/AppIcon.vue";
 import BoardingPointsField from "../components/BoardingPointsField.vue";
 import UiState from "../components/UiState.vue";
@@ -386,6 +388,37 @@ function openDetailPreview() {
     previewContentLoading.value = false;
     previewMarkdown.value = "";
   }
+}
+const wechatImportOpen = ref(false);
+const importedSuggestions = ref<Record<string, string> | null>(null);
+const importEditorReady = computed(() => !!contentEditor.value?.ready && !!contentEditor.value?.loaded && !contentEditor.value?.busy);
+async function openWechatImport() {
+  if (id.value || current.value || saving.value || wechatImportOpen.value) return;
+  await jumpToContent(false);
+  wechatImportOpen.value = true;
+}
+async function applyWechatImport(result: WechatActivityImport) {
+  if (id.value || current.value || saving.value || !importEditorReady.value) return;
+  if (contentEditor.value?.dirty && !(await askConfirm("替换当前未保存的图文正文？"))) return;
+  if (!contentEditor.value?.replaceWithWechatArticle(result.html)) {
+    error.value = "导入正文尚未写入编辑器，请重试。";
+    return;
+  }
+  // Existing form entries are retained. Only explicitly reviewed, unambiguous source excerpts populate booking fields.
+  if (!fields.title.trim()) fields.title = result.title;
+  if (!fields.coverUrl) fields.coverUrl = result.coverUrl;
+  if (!fields.summary.trim()) fields.summary = result.summary;
+  if (!fields.description.trim()) fields.description = result.suggestions.route || "";
+  const confirmed = confirmedWechatFields(result.suggestions);
+  if (!pricingDirty.value) priceYuan.value = confirmed.price;
+  if (fields.capacity === 20) fields.capacity = confirmed.capacity;
+  if (!fields.startAt) fields.startAt = confirmed.startAt;
+  if (!fields.endAt) fields.endAt = confirmed.endAt;
+  if (!fields.registrationDeadline) fields.registrationDeadline = confirmed.registrationDeadline;
+  importedSuggestions.value = result.suggestions;
+  wechatImportOpen.value = false;
+  editSection.value = "basic";
+  success.value = "图文已填入草稿，请核对报名费用、人数、时间和地点，再保存。";
 }
 function closeDetailPreview() {
   previewEpoch++;
@@ -880,14 +913,14 @@ function beforeUnload(event: BeforeUnloadEvent) {
   }
 }
 function saveFromShortcut() {
-  if (pricePresetsOpen.value) return;
+  if (pricePresetsOpen.value || wechatImportOpen.value) return;
   if (editSection.value === "rich" && id.value)
     void contentEditor.value?.save();
   else void save();
 }
 useSaveShortcut(saveFromShortcut);
 async function canLeaveEditor() {
-  if (saving.value || galleryUploading.value || gearUploading.value) return false;
+  if (saving.value || galleryUploading.value || gearUploading.value || wechatImportOpen.value) return false;
   const editor = contentEditor.value;
   const unsaved = dirty.value || !!localMemberPricing.value?.hasUnsaved();
   if (editor) return editor.canLeave(unsaved);
@@ -1003,6 +1036,9 @@ useForegroundRefresh(() => {
           </div>
         </nav>
         <div class="action-row activity-heading-actions">
+          <button v-if="!id && !current" type="button" class="secondary" :disabled="saving" @click="openWechatImport">
+            公众号链接导入
+          </button>
           <button
             v-if="!id || current"
             type="button"
@@ -1027,6 +1063,12 @@ useForegroundRefresh(() => {
           </button>
         </div>
       </header>
+      <p v-if="importedSuggestions && !id" role="status" class="muted">
+        待核对：
+        {{ [importedSuggestions.startAt, importedSuggestions.endAt, importedSuggestions.registrationDeadline,
+            importedSuggestions.location, importedSuggestions.meetingPoint, importedSuggestions.price, importedSuggestions.capacity, importedSuggestions.gear]
+            .filter(Boolean).join(" · ") || "未识别关键报名字段，请手动填写。" }}
+      </p>
       <p
         v-if="error"
         ref="editorError"
@@ -2049,6 +2091,8 @@ useForegroundRefresh(() => {
     @confirm="confirmAction"
     @cancel="!saving && (dialog = null)"
   />
+  <WechatActivityImportDialog v-if="wechatImportOpen" :editor-ready="importEditorReady"
+    @close="wechatImportOpen = false" @apply="applyWechatImport" />
 </template>
 <style scoped>
 .activity-success-toast {

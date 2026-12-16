@@ -40,6 +40,11 @@ public class WechatImageImporter {
     return media.storeImage(normalize(download(URI.create(httpsUrl))));
   }
 
+  boolean stored(String url) {
+    if (url == null || !url.matches("/assets/uploads/[0-9a-f-]{36}\\.png")) return false;
+    return java.nio.file.Files.isRegularFile(media.root().resolve(url.substring("/assets/uploads/".length())));
+  }
+
   private byte[] download(URI uri) {
     var request = HttpRequest.newBuilder(uri).GET().timeout(TIMEOUT)
         .header("Accept", "image/png, image/jpeg, image/webp")
@@ -67,7 +72,7 @@ public class WechatImageImporter {
     return boundedBody(MediaService.MAX_BYTES);
   }
 
-  private static HttpResponse.BodyHandler<byte[]> boundedBody(int maxBytes) {
+  static HttpResponse.BodyHandler<byte[]> boundedBody(int maxBytes) {
     return info -> {
       if (info.statusCode() != 200) throw unavailable();
       if (info.headers().firstValueAsLong("Content-Length").orElse(-1) > maxBytes)

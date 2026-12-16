@@ -15,22 +15,49 @@ class WechatImportController {
   // Bound concurrent decoding across administrators, including large WebP photos.
   private final Semaphore imageSlots = new Semaphore(2, true);
 
+  // Short-lived successful link-import resources prevent duplicate media uploads on retry.
+  private record CachedImage(String url, long expires) {}
+  private final Map<String,CachedImage> articleCache = new LinkedHashMap<>(64, 0.75f, true);
+  private synchronized String cached(String source) {
+    var hit = articleCache.get(source);
+    if (hit == null) return null;
+    if (System.nanoTime() < hit.expires() && images.stored(hit.url())) return hit.url();
+    articleCache.remove(source);
+    return null;
+  }
+  private synchronized void remember(String source, String url) {
+    articleCache.put(source, new CachedImage(url, System.nanoTime() + TimeUnit.MINUTES.toNanos(10)));
+    while (articleCache.size() > 256) articleCache.remove(articleCache.keySet().iterator().next());
+  }
+
   WechatImportController(WechatImageImporter images) { this.images = images; }
 
   @PostMapping("/wechat-import")
   Result importFragment(@Valid @RequestBody Input input) {
-    var fragment = WechatFragment.fromClipboard(input.html());
+    return importFragment(input.html(), false);
+  }
+
+  Result importArticleFragment(String html) { return importFragment(html, true); }
+
+  private Result importFragment(String html, boolean retry) {
+    var fragment = WechatFragment.fromClipboard(html);
     if (!fragment.hasContent()) throw WechatFragment.invalid("未找到可粘贴的正文，请在公众号文章中选中文字或图片");
     var pictures = fragment.images();
     Map<String, CompletableFuture<String>> imported = new LinkedHashMap<>();
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(18);
+    int newDownloads = 0;
     try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       for (var img : pictures) {
         String src = img.attr("src");
         if (!WechatImageImporter.supports(src) || imported.containsKey(src)) continue;
-        imported.put(src, imported.size() < 50
-            ? CompletableFuture.supplyAsync(() -> copyImage(src, deadline), workers)
-            : CompletableFuture.completedFuture(src));
+        String existing = retry ? cached(src) : null;
+        if (existing != null) {
+          imported.put(src, CompletableFuture.completedFuture(existing));
+        } else {
+          imported.put(src, newDownloads++ < 50
+              ? CompletableFuture.supplyAsync(() -> copyImage(src, deadline, retry), workers)
+              : CompletableFuture.completedFuture(src));
+        }
       }
     }
     // Only the request thread edits the DOM. Repeated photos keep every original
@@ -44,12 +71,22 @@ class WechatImportController {
     return new Result(fragment.html(), fragment.warnings());
   }
 
-  private String copyImage(String src, long deadline) {
+  private String copyImage(String src, long deadline, boolean retry) {
     try {
       long remaining = deadline - System.nanoTime();
       if (remaining <= 0 || !imageSlots.tryAcquire(remaining, TimeUnit.NANOSECONDS)) return src;
       try {
-        return System.nanoTime() < deadline ? images.localize(src) : src;
+        if (System.nanoTime() >= deadline) return src;
+        String cached = retry ? cached(src) : null;
+        if (cached != null) return cached;
+        String url;
+        try { url = images.localize(src); }
+        catch (ApiException e) {
+          if (!retry || e.status != 502 || System.nanoTime() >= deadline) throw e;
+          url = images.localize(src);
+        }
+        if (retry) remember(src, url);
+        return url;
       } finally {
         imageSlots.release();
       }
