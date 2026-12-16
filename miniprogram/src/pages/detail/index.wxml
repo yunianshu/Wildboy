@@ -69,7 +69,7 @@
     <view wx:if="{{contentBlocks.length || contentError}}" class="article-section">
       <view class="section-bar">活动详情</view>
       <view class="section-body">
-        <content-view wx:if="{{contentBlocks.length}}" blocks="{{contentBlocks}}" preview-images="{{true}}" activity-layout="{{true}}"/>
+        <content-view wx:if="{{contentBlocks.length}}" blocks="{{contentBlocks}}" preview-images="{{true}}" activity-layout="{{true}}" light-preview="{{true}}" bind:photoopen="openDetailRichPreview"/>
         <view wx:if="{{contentError}}" class="muted" bindtap="loadRichContent">{{contentError}} · 重试</view>
       </view>
     </view>
@@ -209,6 +209,8 @@
 
 
 <canvas wx:if="{{posterBusy}}" type="2d" id="activity-poster-canvas" class="activity-poster-canvas" aria-hidden="{{true}}" />
+
+<light-photo-view wx:if="{{detailPhoto}}" photo="{{detailPhoto}}" safe-top="{{detailNavBottom}}" bind:close="closeDetailPhoto" />
 
 <template name="attendee-avatar">
   <view class="attendee-avatar-wrap">

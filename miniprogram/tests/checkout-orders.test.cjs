@@ -717,9 +717,8 @@ test("product gallery preview, required choices and checkout preserve size/color
   const product = page("product");
   const gallery = ["https://example.com/front.jpg", "https://example.com/back.jpg"];
   Object.assign(product.data, { id: "product-1", loading: false, product: { stock: 3, sizes: ["S", "XL"], colors: ["沙色 & 蓝"] }, gallery });
-  let toast, preview;
+  let toast;
   wx.showToast = ({ title }) => { toast = title; };
-  wx.previewImage = (payload) => { preview = payload; };
   product.buy();
   assert.equal(product.data.purchaseSheetOpen, true);
   product.confirmPurchaseOptions();
@@ -733,7 +732,9 @@ test("product gallery preview, required choices and checkout preserve size/color
   product.changeGallery({ detail: { current: 1 } });
   assert.equal(product.data.galleryIndex, 1);
   product.previewImage({ currentTarget: { dataset: { index: 1 } } });
-  assert.deepEqual(preview, { current: gallery[1], urls: gallery });
+  assert.deepEqual(product.data.detailPhoto, { urls: gallery, index: 1 });
+  product.closeDetailPhoto();
+  assert.equal(product.data.detailPhoto, null);
   product.confirmPurchaseOptions();
   product.confirmPurchaseOptions();
   assert.equal(navigation.length, 1);

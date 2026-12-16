@@ -10,7 +10,7 @@
   <block wx:elif="{{product}}">
     <view wx:if="{{gallery.length}}" class="product-gallery detail-cover-layer" style="height: {{galleryHeightPercent}}vw">
       <block wx:if="{{gallery.length > 1}}">
-          <swiper class="product-swiper" circular autoplay="{{!detailScrolled}}" interval="{{5000}}" bindchange="changeGallery">
+          <swiper class="product-swiper" circular autoplay="{{!detailScrolled && !detailPhoto}}" interval="{{5000}}" bindchange="changeGallery">
             <swiper-item wx:for="{{gallery}}" wx:key="*this"><image class="product-slide" src="{{item}}" data-index="{{index}}" data-url="{{item}}" mode="aspectFit" bindload="loadGalleryImage" bindtap="previewImage" aria-label="查看商品图片 {{index + 1}}" /></swiper-item>
           </swiper>
         <text class="gallery-count">{{galleryIndex + 1}} / {{gallery.length}}</text>
@@ -38,8 +38,8 @@
       </block>
       <block wx:if="{{contentNodes.length || contentBlocks.length || contentError}}">
         <view class="section-title small-title detail-heading">装备细节</view>
-        <markdown-view wx:if="{{contentNodes.length}}" nodes="{{contentNodes}}" preview-images="{{true}}"/>
-        <content-view wx:elif="{{contentBlocks.length}}" blocks="{{contentBlocks}}" preview-images="{{true}}"/>
+        <markdown-view wx:if="{{contentNodes.length}}" nodes="{{contentNodes}}" preview-images="{{true}}" light-preview="{{true}}" bind:photoopen="openDetailRichPreview"/>
+        <content-view wx:elif="{{contentBlocks.length}}" blocks="{{contentBlocks}}" preview-images="{{true}}" light-preview="{{true}}" bind:photoopen="openDetailRichPreview"/>
         <view wx:if="{{contentError}}" class="muted" bindtap="loadRichContent">{{contentError}} · 重试</view>
       </block>
       <view class="notice">价格与库存以下单确认为准。</view>
@@ -154,6 +154,8 @@
 
 
 <canvas wx:if="{{posterBusy}}" type="2d" id="activity-poster-canvas" class="activity-poster-canvas" aria-hidden="{{true}}" />
+
+<light-photo-view wx:if="{{detailPhoto}}" photo="{{detailPhoto}}" safe-top="{{detailNavBottom}}" bind:close="closeDetailPhoto" />
 
 <template name="quantity-controls">
   <view class="quantity-row {{compact ? 'quantity-compact' : ''}}" aria-label="购买数量"><view wx:if="{{!compact}}"><view class="section-title small-title">购买数量</view><view class="muted">单种商品最多 99 件</view></view><view class="stepper"><button data-delta="-1" bindtap="changeQuantity" disabled="{{quantity <= 1}}" aria-label="减少购买数量"><image class="step-icon" src="/assets/icons-slate/minus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button><text>{{quantity}}</text><button data-delta="1" bindtap="changeQuantity" disabled="{{quantity >= stock || quantity >= 99}}" aria-label="增加购买数量"><image class="step-icon" src="/assets/icons-slate/plus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button></view></view>

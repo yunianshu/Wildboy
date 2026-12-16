@@ -132,7 +132,7 @@ test("product gallery preserves original proportions for both single photos and 
   assert.ok(gallery);
   assert.match(markup, /class="product-gallery detail-cover-layer"[^>]*height: {{galleryHeightPercent}}vw/);
   assert.match(markup, /class="detail-cover-spacer"[^>]*height: {{galleryHeightPercent}}vw/);
-  assert.match(gallery[1], /<swiper\b[^>]*\bautoplay="{{!detailScrolled}}"[^>]*interval="\{\{5000\}\}"/);
+  assert.match(gallery[1], /<swiper\b[^>]*\bautoplay="{{!detailScrolled && !detailPhoto}}"[^>]*interval="\{\{5000\}\}"/);
   assert.match(gallery[1], /class="product-slide"[^>]*mode="aspectFit"[^>]*bindload="loadGalleryImage"/);
   assert.match(markup, /<image wx:else class="product-image"[^>]*mode="aspectFit"[^>]*bindload="loadGalleryImage"/);
   assert.doesNotMatch(markup, /mode="aspectFill"/);

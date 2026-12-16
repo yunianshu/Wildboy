@@ -3,6 +3,7 @@
   "navigationBarTitleText": "活动详情",
   "enablePullDownRefresh": true,
   "usingComponents": {
+    "light-photo-view": "/components/light-photo-view/index",
     "content-view": "../../components/content-view-slate/index",
     "ui-state": "/components/ui-state-slate/index"
   },

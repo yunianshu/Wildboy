@@ -1,0 +1,25 @@
+<view class="photo-overlay" wx:if="{{photo.urls.length}}" aria-role="dialog" aria-modal="{{true}}" aria-label="图片预览" catchtouchmove="hold">
+  <view class="photo-mask" bindtap="close" aria-hidden="{{true}}" />
+  <view class="photo-controls-top" style="top: {{safeTop + 8}}px">
+    <text class="photo-counter" aria-label="图片位置">{{index + 1}} / {{photo.urls.length}}</text>
+    <button class="photo-close" bindtap="close" aria-label="关闭图片预览"><image src="/assets/icons-slate/close.svg" mode="aspectFit" aria-hidden="{{true}}"/></button>
+  </view>
+  <view class="photo-stage" style="top: {{safeTop + 62}}px">
+    <movable-area wx:if="{{zooming}}" class="photo-zoom" scale-area="{{true}}">
+      <movable-view class="photo-movable" direction="all" scale="{{true}}" scale-value="{{2}}" scale-min="{{1}}" scale-max="{{4}}" inertia="{{true}}">
+        <image class="photo-large" src="{{photo.urls[index]}}" mode="aspectFit" data-index="{{index}}" binderror="imageError" aria-label="放大的图片" />
+      </movable-view>
+    </movable-area>
+    <swiper wx:else class="photo-swiper" current="{{index}}" bindchange="change" duration="{{220}}">
+      <swiper-item wx:for="{{photo.urls}}" wx:key="*this">
+        <view wx:if="{{errors[index]}}" class="photo-error">这张图片暂时无法加载</view>
+        <image wx:else class="photo-large" src="{{item}}" mode="aspectFit" data-index="{{index}}" binderror="imageError" aria-label="预览第 {{index + 1}} 张图片" />
+      </swiper-item>
+    </swiper>
+  </view>
+  <view class="photo-controls-bottom">
+    <button wx:if="{{photo.urls.length > 1}}" class="photo-tool" disabled="{{index === 0}}" bindtap="move" data-delta="-1" aria-label="上一张">上一张</button>
+    <button class="photo-tool photo-zoom-tool" disabled="{{errors[index]}}" bindtap="toggleZoom">{{zooming ? '还原' : '放大'}}</button>
+    <button wx:if="{{photo.urls.length > 1}}" class="photo-tool" disabled="{{index >= photo.urls.length - 1}}" bindtap="move" data-delta="1" aria-label="下一张">下一张</button>
+  </view>
+</view>

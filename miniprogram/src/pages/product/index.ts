@@ -1,4 +1,5 @@
 import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverRatio, detailWindow, detailTimeline, leaveDetail, setDetailNavContrast, showDetailShareMenu } from "../../utils/detail-cover";
+import { type DetailPhoto, detailPhoto } from "../../utils/detail-photo";
 import { activityPosterCode, renderActivityPoster } from "../../utils/activity-poster";
 import { loadContent, ContentBlock } from "../../utils/content";
 import type { MarkdownNode } from "../../utils/articles";
@@ -33,6 +34,7 @@ Page({
     detailNavRight: 94,
     detailNavBottom: 66,
     detailCoverHidden: false,
+    detailPhoto: null as DetailPhoto | null,
     detailScrolled: false,
     id: "",
     consultSessionFrom: "product",
@@ -133,6 +135,7 @@ Page({
     epoch.invalidate();
   },
   onHide() {
+    if (this.data.detailPhoto) this.setData({ detailPhoto: null });
     this._visible = false;
     if (this.data.shareSheetOpen) this.closeShareSheet();
     if (this.data.purchaseSheetOpen) this.setData({ purchaseSheetOpen: false });
@@ -287,10 +290,20 @@ Page({
     });
     this.updateDetailTitle();
   },
+  showDetailPhoto(current: unknown, urls: unknown) {
+    const photo = detailPhoto(current, urls);
+    if (photo) this.setData({ detailPhoto: photo });
+  },
+  openDetailRichPreview(event: WechatMiniprogram.CustomEvent<{ current: string; urls: string[] }>) {
+    this.showDetailPhoto(event.detail.current, event.detail.urls);
+  },
+  closeDetailPhoto() {
+    if (this.data.detailPhoto) this.setData({ detailPhoto: null });
+  },
   previewImage(event: WechatMiniprogram.TouchEvent) {
     const urls = this.data.gallery;
     const index = Number(event.currentTarget.dataset.index || 0);
-    if (urls[index]) wx.previewImage({ current: urls[index], urls });
+    if (urls[index]) this.showDetailPhoto(urls[index], urls);
   },
   selectOption(event: WechatMiniprogram.TouchEvent) {
     const { kind, value } = event.currentTarget.dataset;

@@ -3,7 +3,7 @@ import { prepareWechatNodes, wechatPhotoPreview, WechatRichTextNode } from "../.
 Component({
   properties: {
     activityLayout: Boolean,
-    previewImages: Boolean,
+    previewImages: Boolean, lightPreview: Boolean,
     nodes: {
       type: Array,
       value: [],
@@ -25,8 +25,9 @@ Component({
     openPhoto(event: WechatMiniprogram.TouchEvent) {
       const current = event.currentTarget.dataset.url;
       const urls = this.data.previewUrls;
-      if (this.properties.previewImages && urls.includes(current))
-        wx.previewImage({ current, urls });
+      if (!this.properties.previewImages || !urls.includes(current)) return;
+      if (this.properties.lightPreview) this.triggerEvent("photoopen", { current, urls });
+      else wx.previewImage({ current, urls });
     },
   },
 });

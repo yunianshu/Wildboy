@@ -1,4 +1,5 @@
 import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverRatio, detailWindow, detailTimeline, leaveDetail, setDetailNavContrast, showDetailShareMenu } from "../../utils/detail-cover";
+import { type DetailPhoto, detailPhoto } from "../../utils/detail-photo";
 import { activityPosterCode, renderActivityPoster } from "../../utils/activity-poster";
 import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import { loadContent, ContentBlock } from "../../utils/content";
@@ -154,6 +155,7 @@ Page({
     detailNavRight: 94,
     detailNavBottom: 66,
     detailCoverHidden: false,
+    detailPhoto: null as DetailPhoto | null,
     coverRatio: DEFAULT_DETAIL_COVER_RATIO,
     id: "",
     consultSessionFrom: "activity",
@@ -238,6 +240,7 @@ Page({
     }
   },
   onHide() {
+    if (this.data.detailPhoto) this.setData({ detailPhoto: null });
     suspendAppDialogs(this);
     if (this.data.attendeeSheetOpen) this.closeAttendeeSheet();
     epoch.invalidate();
@@ -580,17 +583,27 @@ Page({
       this.setData({ cancelling: false });
     }
   },
+  showDetailPhoto(current: unknown, urls: unknown) {
+    const photo = detailPhoto(current, urls);
+    if (photo) this.setData({ detailPhoto: photo });
+  },
+  openDetailRichPreview(event: WechatMiniprogram.CustomEvent<{ current: string; urls: string[] }>) {
+    this.showDetailPhoto(event.detail.current, event.detail.urls);
+  },
+  closeDetailPhoto() {
+    if (this.data.detailPhoto) this.setData({ detailPhoto: null });
+  },
   previewPhoto(event: WechatMiniprogram.TouchEvent) {
     const activity = this.data.activity;
     if (!activity) return;
     const urls = [activity.coverUrl, ...activity.galleryUrls].filter(Boolean);
     const current = event.currentTarget.dataset.url;
-    if (urls.includes(current)) wx.previewImage({ current, urls });
+    this.showDetailPhoto(current, urls);
   },
   previewGearPhoto(event: WechatMiniprogram.TouchEvent) {
     const urls = this.data.activity?.recommendedGearUrls ?? [];
     const current = event.currentTarget.dataset.url;
-    if (urls.includes(current)) wx.previewImage({ current, urls });
+    this.showDetailPhoto(current, urls);
   },
   goHome() {
     wx.switchTab({ url: "/pages/home/index" });

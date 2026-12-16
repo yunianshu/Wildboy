@@ -106,6 +106,6 @@
       </scroll-view>
     </view>
     <view wx:elif="{{item.type === 'hr'}}" class="md-hr"></view>
-    <wechat-fragment wx:elif="{{item.type === 'wechat'}}" nodes="{{item.nodes}}" />
+    <wechat-fragment wx:elif="{{item.type === 'wechat'}}" nodes="{{item.nodes}}" preview-images="{{lightPreview && previewImages}}" light-preview="{{lightPreview}}" bind:photoopen="relayPhoto" />
   </block>
 </view>
