@@ -179,7 +179,7 @@
 <view wx:if="{{shareSheetOpen}}" class="nav-sheet-mask" catchtap="closeShareSheet" catchtouchmove="keepShareSheet">
   <view class="nav-sheet share-sheet" catchtap="keepShareSheet" aria-role="dialog" aria-modal="true" aria-label="分享活动">
     <view class="nav-sheet-head">
-      <text class="nav-sheet-title">{{posterPath || posterBusy ? (posterChannel === 'h5' ? 'H5 海报' : '活动海报') : '分享活动'}}</text>
+      <text class="nav-sheet-title">{{posterPath || posterBusy ? '活动海报' : '分享活动'}}</text>
     </view>
     <block wx:if="{{posterPath}}">
       <image class="activity-poster-preview" src="{{posterPath}}" mode="aspectFit" bindtap="previewSharePoster" aria-label="放大活动海报" />
@@ -211,15 +211,7 @@
       </button>
       <button class="share-option" hover-class="action-pressed" bindtap="createSharePoster" disabled="{{posterBusy}}" aria-label="生成活动海报">
         <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/poster.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
-        <text class="share-option-label">{{posterBusy && posterChannel === 'mini' ? '生成中…' : '小程序海报'}}</text>
-      </button>
-      <button class="share-option" hover-class="action-pressed" bindtap="copyH5ShareLink" aria-label="复制H5链接">
-        <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/link.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
-        <text class="share-option-label">H5 链接</text>
-      </button>
-      <button class="share-option" hover-class="action-pressed" bindtap="createSharePoster" data-channel="h5" disabled="{{posterBusy}}" aria-label="生成H5海报">
-        <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/poster.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
-        <text class="share-option-label">{{posterBusy && posterChannel === 'h5' ? '生成中…' : 'H5 海报'}}</text>
+        <text class="share-option-label">{{posterBusy ? '生成中…' : '小程序海报'}}</text>
       </button>
     </view>
     <button class="secondary ui-button ui-button-block" hover-class="button-hover" bindtap="closeShareSheet">取消</button>

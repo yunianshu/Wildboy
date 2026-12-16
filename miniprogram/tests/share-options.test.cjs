@@ -1,24 +1,17 @@
 const { test }=require("node:test");
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
-const api=require("../dist/utils/api");
-const { publicShareUrl,activityPosterCode }=require("../dist/utils/activity-poster");
-const img="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBGoAAAAASUVORK5CYII=";
-test("H5 landing links keep their own activity/product namespace and poster uses the exact matching QR",async()=>{
-  const calls=[];
-  api.request=async path=>{calls.push(path);return {format:"png",imageBase64:img};};
-  for(const kind of ["activity","product"]){
-    const id="record-123";
-    assert.equal(publicShareUrl(id,kind),"https://api.wildboy.com.cn/api/v1/share/"+kind+"/"+id);
-    assert.equal(await activityPosterCode(id,kind,"h5"),"data:image/png;base64,"+img);
-  }
-  assert.deepEqual(calls,["/share/activity/record-123/qr","/share/product/record-123/qr"]);
-});
-for(const page of ["detail","product"])test(page+" keeps the existing native action and adds separate H5 buttons",()=>{
+for(const page of ["detail","product"])test(page+" offers only the three existing native share options",()=>{
   const m=fs.readFileSync("dist/pages/"+page+"/index.wxml","utf8");
   assert.equal((m.match(/open-type="share"/g)||[]).length,1);
-  assert.match(m,/bindtap="copyH5ShareLink"/);
-  assert.match(m,/bindtap="createSharePoster" data-channel="h5"/);
+  const options=m.match(/<button[^>]*class="share-option"[^>]*>/g) || [];
+  assert.equal(options.length,3);
+  assert.match(options[0],/open-type="share"/);
+  assert.match(options[1],/bindtap="copyShareLink"/);
+  assert.match(options[2],/bindtap="createSharePoster"/);
+  for (const code of [m,fs.readFileSync("dist/pages/"+page+"/index.js","utf8")]) {
+    assert.doesNotMatch(code,/copyH5ShareLink|publicShareUrl|posterChannel|H5\s*(?:链接|海报)|data-channel="h5"/);
+  }
   assert.match(m,/bindtap="copyShareLink"/);
   assert.match(m,/wx:elif="{{posterBusy}}"[\s\S]*?poster-skeleton[\s\S]*?bindtap="closeShareSheet">取消生成/);
 });
