@@ -38,10 +38,9 @@
               <view wx:for="{{activity.priceOptions}}" wx:key="id" class="fact-price">{{item.name}} · {{item.priceLabel}}</view>
             </block>
             <text wx:else class="fact-price">{{activity.priceLabel}}</text>
-            <text wx:if="{{activity.hasPaidPrice}}" class="fee-note">会员优惠以报名报价为准</text>
           </view>
         </view>
-        <view wx:if="{{activity.earlyBirdLabel}}" class="fact-row"><text class="fact-label">早鸟优惠</text><view><text>{{activity.earlyBirdLabel}}</text><text class="fee-note">{{activity.earlyBirdStackLabel}}，以报名时的剩余名额与订单报价为准</text></view></view>
+        <view wx:if="{{activity.earlyBirdLabel}}" class="fact-row"><text class="fact-label">早鸟优惠</text><view><text>{{activity.earlyBirdLabel}}</text></view></view>
       </view>
     </view>
 

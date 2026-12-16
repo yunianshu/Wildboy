@@ -88,3 +88,37 @@ test("native WXML renders all uploaded photo paragraphs, nested text and a table
   assert.match(JSON.stringify(textOnly), /仅文字/);
   assert.deepEqual(warnings, []);
 });
+
+test("activity details keep tier fees and early-bird amounts without the two explanatory notes", {
+  skip: !compiler && "set WILDBOY_WCC to the WeChat DevTools WXML compiler",
+}, () => {
+  const detail = "pages/detail/index.wxml";
+  const result = spawnSync(compiler, [detail], {
+    cwd: path.resolve(__dirname, "../dist"), encoding: "utf8", maxBuffer: 2 ** 20,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const context = { window: {}, console };
+  vm.runInNewContext(result.stdout, context);
+  const render = context.$gwx(detail, {});
+  const earlyBirdLabel = "前 5 名每人立减 ¥10.00 · 剩 1 名";
+  function inspect(priceOptions, earlyLabel) {
+    context.serialized = JSON.stringify({ showSchedule: true, showFee: true, activity: {
+      hasPaidPrice: true, priceOptions, priceLabel: "¥69.00 / 人",
+      earlyBirdLabel: earlyLabel, earlyBirdStackLabel: "可与会员优惠叠加",
+    } });
+    return JSON.stringify(render(vm.runInNewContext("JSON.parse(serialized)", context)));
+  }
+  const tiers = inspect([
+    { id: "bus", name: "同行", priceLabel: "¥99.00 / 人" },
+    { id: "car", name: "自驾", priceLabel: "¥69.00 / 人" },
+  ], earlyBirdLabel);
+  for (const copy of ["报名档位", "同行 · ¥99.00 / 人", "自驾 · ¥69.00 / 人", "早鸟优惠", earlyBirdLabel]) {
+    assert.ok(tiers.includes(copy), copy);
+  }
+  assert.doesNotMatch(tiers, /会员优惠以报名报价为准|可与会员优惠叠加|订单报价为准/);
+  const standard = inspect([], "");
+  assert.match(standard, /标准费用/);
+  assert.match(standard, /¥69\.00 \/ 人/);
+  assert.doesNotMatch(standard, /早鸟优惠|会员优惠以报名报价为准/);
+});

@@ -17,7 +17,6 @@
 .fact-row + .fact-row { border-top: 1px solid var(--rf-line); }
 .fact-label { color: var(--rf-muted); }
 .fact-price { color: var(--rf-primary-text); font-weight: 600; }
-.fee-note { display: block; color: var(--rf-muted); font-size: 12px; }
 .route-ratings { display: flex; flex-wrap: wrap; gap: 7px 12px; }
 .route-rating { display: flex; flex: 1 0 128px; gap: 8px; align-items: baseline; }
 .route-stars { color: #24704d; white-space: nowrap; }
