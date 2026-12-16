@@ -1,3 +1,4 @@
+import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverRatio, detailTimeline, leaveDetail, showDetailShareMenu } from "../../utils/detail-cover";
 import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import { loadContent, ContentBlock } from "../../utils/content";
 import {
@@ -144,6 +145,12 @@ Page({
   _verifiedSignupSession: undefined as number | undefined,
   data: {
     pageMotionClass: "",
+    detailNavTop: 26,
+    detailNavHeight: 32,
+    detailNavRight: 94,
+    detailNavBottom: 66,
+    detailScrolled: false,
+    coverRatio: DEFAULT_DETAIL_COVER_RATIO,
     id: "",
     consultSessionFrom: "activity",
     contentBlocks: [] as ContentBlock[],
@@ -180,8 +187,14 @@ Page({
   },
   onLoad(options) {
     const id = safeId(options.id);
+    this.setData(detailChrome());
     this.setData({ id, consultSessionFrom: id ? `activity:${id}` : "activity" });
     if (!id) this.setData({ loading: false, error: "活动链接无效" });
+  },
+  backFromDetail() { leaveDetail("/pages/activities/index"); },
+  onPageScroll(event: WechatMiniprogram.Page.IPageScrollOption) {
+    const detailScrolled = event.scrollTop > 24;
+    if (detailScrolled !== this.data.detailScrolled) this.setData({ detailScrolled });
   },
   onShow() {
     // Native map/photo/checkout return already animates the page transition.
@@ -191,9 +204,7 @@ Page({
     }
     resumeAppDialogs(this);
     if (this.data.id) {
-      if (typeof wx !== "undefined" && typeof wx.showShareMenu === "function") {
-        wx.showShareMenu({ menus: ["shareAppMessage"], fail: () => {} });
-      }
+      showDetailShareMenu();
       void this.load();
       void this.loadAttendees();
       if (!this.data.contentBlocks.length) void this.loadRichContent();
@@ -218,6 +229,7 @@ Page({
     epoch.invalidate();
   },
   onResize() {
+    this.setData(detailChrome());
     if (this.data.navPickerOpen) this.measureNavPicker();
   },
   onPullDownRefresh() {
@@ -258,6 +270,7 @@ Page({
       const showFee = Number.isFinite(a.priceCents) && a.priceCents >= 0;
       const meetingPoint = facts.meetingPoint?.trim() || "";
       this.setData({
+        ...(this.data.activity?.coverUrl !== facts.coverUrl ? { coverRatio: DEFAULT_DETAIL_COVER_RATIO } : {}),
         activity: {
           ...facts, meetingPoint, precautions: a.precautions?.trim() || "",
           recommendedGearUrls: [...new Set((a.recommendedGearUrls ?? []).map(mediaUrl).filter(Boolean))],
@@ -586,6 +599,14 @@ Page({
         wx.showToast({ title: "复制失败，请重试", icon: "none", duration: 2500 });
       },
     });
+  },
+  loadDetailCover(event: WechatMiniprogram.CustomEvent<{ width: number; height: number }>) {
+    if (event.currentTarget.dataset.url !== this.data.activity?.coverUrl) return;
+    const height = detailCoverRatio(event.detail.width, event.detail.height);
+    if (height && height !== this.data.coverRatio) this.setData({ coverRatio: height });
+  },
+  onShareTimeline() {
+    return detailTimeline(this.data.id, this.data.activity?.title || "Wildboy · 一起去山野", this.data.activity?.coverUrl);
   },
   onShareAppMessage() {
     return {

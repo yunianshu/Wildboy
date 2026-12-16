@@ -29,14 +29,16 @@ test("activity itinerary preserves line breaks, bold text and code without chang
   assert.match(picture.children[0].attrs.style, /max-width:100%/);
   assert.deepEqual(prepareWechatNodes(nodes)[0].children[0], lines);
 });
-test("the activity detail cover preserves original proportions without a height cap", () => {
+test("the activity detail cover keeps the whole photo inside a fixed layer", () => {
   const detail = path.join(__dirname, "../dist/pages/detail");
   const markup = fs.readFileSync(path.join(detail, "index.wxml"), "utf8");
   const cover = markup.match(/<image class="article-cover"[^>]*>/)?.[0] || "";
-  assert.match(cover, /mode="widthFix"/);
+  assert.match(cover, /mode="aspectFit"/);
   assert.match(cover, /bindtap="previewPhoto"/);
   const wxss = fs.readFileSync(path.join(detail, "index.wxss"), "utf8");
   const rule = wxss.match(/\.article-cover\s*\{([^}]+)\}/)?.[1] || "";
   assert.match(rule, /width:\s*100%/);
-  assert.doesNotMatch(rule, /\b(?:height|max-height)\s*:/);
+  assert.match(rule, /height:\s*100%/);
+  assert.match(markup, /class="article-cover-wrap detail-cover-layer"[^>]*height: {{coverRatio}}vw/);
+  assert.match(markup, /class="detail-cover-spacer"[^>]*height: {{coverRatio}}vw/);
 });

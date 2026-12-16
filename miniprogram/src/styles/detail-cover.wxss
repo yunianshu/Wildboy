@@ -1,0 +1,49 @@
+/* The cover is fixed to the window; a transparent spacer reserves its exact height. */
+.detail-cover-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--rf-soft);
+}
+.detail-cover-layer, .detail-cover-spacer { min-height: 126px; max-height: 84vh; }
+.detail-cover-spacer { pointer-events: none; }
+.detail-cover-body {
+  position: relative;
+  z-index: 1;
+  padding-top: 1px;
+  background: var(--rf-bg);
+  border-radius: 16px 16px 0 0;
+}
+.detail-cover-nav {
+  box-sizing: border-box;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9;
+  padding-left: 16px;
+  padding-bottom: 8px;
+  background: linear-gradient(180deg, rgba(22, 44, 33, .88) 0%, rgba(22, 44, 33, .64) 60%, rgba(22, 44, 33, 0) 100%);
+  color: white;
+  pointer-events: none;
+}
+.detail-cover-nav-solid { background: #20372c; }
+.detail-cover-nav-row { display: flex; align-items: center; min-width: 0; gap: 12px; }
+button.detail-cover-back {
+  pointer-events: auto;
+  width: 44px; min-width: 44px; height: 44px; padding: 0; margin: 0;
+  border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: transparent;
+}
+button.detail-cover-back-pressed { background: rgba(255, 255, 255, .18); }
+.detail-cover-back-icon { width: 22px; height: 22px; }
+.detail-cover-nav-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
+button.detail-cover-share {
+  margin: 0 0 0 auto; padding: 0; width: 44px; min-width: 44px; height: 40px; border-radius: 20px;
+  display: flex; align-items: center; justify-content: center; pointer-events: auto; background: var(--rf-surface);
+}
+button.detail-cover-share-pressed { background: var(--rf-soft); }
+.detail-cover-share .share-icon { width: 20px; height: 20px; }

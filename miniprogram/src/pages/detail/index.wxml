@@ -1,10 +1,19 @@
 <view class="back-space article-page page-motion {{pageMotionClass}}">
-  <ui-state wx:if="{{loading}}" kind="loading">正在读取活动…</ui-state>
-  <ui-state wx:elif="{{error}}" kind="error">{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
-  <block wx:elif="{{activity}}">
-    <view class="article-cover-wrap">
-      <image class="article-cover" src="{{activity.coverUrl}}" mode="widthFix" data-url="{{activity.coverUrl}}" bindtap="previewPhoto" aria-label="查看活动封面" />
+  <view class="detail-cover-nav {{detailScrolled || !activity.coverUrl || loading || error ? 'detail-cover-nav-solid' : ''}}" style="padding-top: {{detailNavTop}}px; padding-right: calc(16px + {{detailNavRight}}px)">
+    <view class="detail-cover-nav-row" style="height: {{detailNavHeight}}px">
+      <button class="detail-cover-back" hover-class="detail-cover-back-pressed" bindtap="backFromDetail" aria-label="返回"><image class="detail-cover-back-icon" src="/assets/icons-slate/detail-back.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
+      <text class="detail-cover-nav-title" wx:if="{{detailScrolled || !activity.coverUrl || loading || error}}">活动详情</text>
     </view>
+  </view>
+  <ui-state wx:if="{{loading}}" style="padding-top: {{detailNavBottom}}px" kind="loading">正在读取活动…</ui-state>
+  <ui-state wx:elif="{{error}}" style="padding-top: {{detailNavBottom}}px" kind="error">{{error}}<button class="secondary ui-button ui-button-block" bindtap="retry">重试</button></ui-state>
+  <block wx:elif="{{activity}}">
+    <view wx:if="{{activity.coverUrl}}" class="article-cover-wrap detail-cover-layer" style="height: {{coverRatio}}vw">
+      <image class="article-cover" src="{{activity.coverUrl}}" mode="aspectFit" data-url="{{activity.coverUrl}}" bindload="loadDetailCover" bindtap="previewPhoto" aria-label="查看活动封面" />
+    </view>
+    <view wx:if="{{activity.coverUrl}}" class="detail-cover-spacer" style="height: {{coverRatio}}vw" aria-hidden="{{true}}" />
+    <view wx:else style="height: {{detailNavBottom}}px" aria-hidden="{{true}}" />
+    <view class="detail-cover-body article-body">
     <view class="article-head">
       <view class="article-title">{{activity.title}}</view>
       <view class="article-meta">{{activity.categoryName}}<text wx:if="{{departureTime}}"> · {{departureTime}} 出发</text></view>
@@ -101,6 +110,7 @@
       <view class="section-bar">注意事项</view>
       <text class="section-body signup-copy">{{activity.precautions}}</text>
     </view>
+    </view>
     <view class="sticky-action detail-action-bar">
       <view class="action-shortcuts">
         <button class="action-icon-btn" hover-class="action-icon-btn-pressed" bindtap="goHome" aria-label="返回首页">
@@ -167,9 +177,9 @@
 </view>
 
 <view wx:if="{{shareSheetOpen}}" class="nav-sheet-mask" catchtap="closeShareSheet" catchtouchmove="keepShareSheet">
-  <view class="nav-sheet share-sheet" catchtap="keepShareSheet" aria-role="dialog" aria-modal="true" aria-label="分享给好友">
+  <view class="nav-sheet share-sheet" catchtap="keepShareSheet" aria-role="dialog" aria-modal="true" aria-label="分享活动">
     <view class="nav-sheet-head">
-      <text class="nav-sheet-title">分享给好友</text>
+      <text class="nav-sheet-title">分享活动</text>
     </view>
     <view class="share-options">
       <button open-type="share" class="share-option" hover-class="action-pressed" bindtap="closeShareSheet" aria-label="微信转发给好友">
@@ -181,7 +191,7 @@
         <text class="share-option-label">{{shareLinkBusy ? '生成中…' : '小程序链接'}}</text>
       </button>
     </view>
-    <view class="share-hint">小程序链接可粘贴到聊天，好友点击直接打开</view>
+    <view class="share-hint">发朋友圈：返回活动页，点右上角「···」，再选「分享到朋友圈」</view>
     <button class="secondary ui-button ui-button-block" hover-class="button-hover" bindtap="closeShareSheet">取消</button>
   </view>
 </view>

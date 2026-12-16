@@ -130,27 +130,28 @@ test("product gallery preserves original proportions for both single photos and 
   const markup = fs.readFileSync(path.join(root, "pages/product/index.wxml"), "utf8");
   const gallery = markup.match(/<block wx:if="{{gallery\.length > 1}}">([\s\S]*?)<\/block>/);
   assert.ok(gallery);
-  assert.match(gallery[1], /padding-top: {{galleryHeightPercent}}%/);
-  assert.match(gallery[1], /<swiper\b[^>]*\bautoplay\b[^>]*interval="\{\{5000\}\}"/);
+  assert.match(markup, /class="product-gallery detail-cover-layer"[^>]*height: {{galleryHeightPercent}}vw/);
+  assert.match(markup, /class="detail-cover-spacer"[^>]*height: {{galleryHeightPercent}}vw/);
+  assert.match(gallery[1], /<swiper\b[^>]*\bautoplay="{{!detailScrolled}}"[^>]*interval="\{\{5000\}\}"/);
   assert.match(gallery[1], /class="product-slide"[^>]*mode="aspectFit"[^>]*bindload="loadGalleryImage"/);
-  assert.match(markup, /<image wx:elif="{{gallery\.length === 1}}" class="product-image"[^>]*mode="widthFix"/);
+  assert.match(markup, /<image wx:else class="product-image"[^>]*mode="aspectFit"[^>]*bindload="loadGalleryImage"/);
   assert.doesNotMatch(markup, /mode="aspectFill"/);
   const styles = fs.readFileSync(path.join(root, "pages/product/index.wxss"), "utf8");
-  assert.doesNotMatch(styles, /\.product-image\s*\{[^}]*[;{]\s*height:/);
+  assert.match(styles, /\.product-image\s*\{[^}]*height:\s*100%/);
   assert.match(styles, /\.product-swiper\s*\{[^}]*position:\s*absolute[^}]*height:\s*100%/);
 });
 
 test("the product cover has one accessible native share icon beside the image preview", () => {
   const markup = fs.readFileSync(path.join(root, "pages/product/index.wxml"), "utf8");
-  const cover = markup.match(/<view class="product-gallery">([\s\S]*?)<\/view>\s*<view class="page product-content">/);
-  assert.ok(cover);
-  assert.match(cover[1], /bindtap="previewImage"/);
-  assert.match(cover[1], /<button open-type="share" class="share" aria-label="分享商品"[^>]*>\s*<image[^>]*src="\/assets\/icons-slate\/share\.svg"[^>]*\/>\s*<\/button>/);
+  assert.match(markup, /bindtap="previewImage"/);
+  assert.match(markup, /<button[^>]*open-type="share" class="detail-cover-share" aria-label="分享商品"[^>]*>\s*<image[^>]*src="\/assets\/icons-slate\/share\.svg"[^>]*\/>\s*<\/button>/);
   assert.equal((markup.match(/open-type="share"/g) || []).length, 1);
   assert.match(markup, /class="price-line"[\s\S]*?登录后查看会员价[\s\S]*?class="quantity-row\s/);
   const styles = fs.readFileSync(path.join(root, "pages/product/index.wxss"), "utf8");
-  assert.match(styles, /\.product-gallery\s*\{[^}]*position:\s*relative/);
-  assert.match(styles, /@import "\.\.\/\.\.\/styles\/cover-share\.wxss"/);
+  const common = fs.readFileSync(path.join(root, "styles/detail-cover.wxss"), "utf8");
+  assert.match(common, /\.detail-cover-layer\s*\{[^}]*position:\s*fixed[^}]*z-index:\s*0/);
+  assert.match(common, /\.detail-cover-body\s*\{[^}]*position:\s*relative[^}]*z-index:\s*1/);
+  assert.match(styles, /@import "\.\.\/\.\.\/styles\/detail-cover\.wxss"/);
 });
 
 test("checkout uses a compact quantity stepper and a reserved safe-area payment bar", () => {

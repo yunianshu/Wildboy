@@ -1,4 +1,5 @@
 {
+  "navigationStyle": "custom",
   "navigationBarTitleText": "商品详情",
   "usingComponents": {
     "content-view": "../../components/content-view-slate/index",
@@ -7,5 +8,5 @@
   },
   "backgroundColor": "#F6F8F3",
   "navigationBarBackgroundColor": "#F6F8F3",
-  "navigationBarTextStyle": "black"
+  "navigationBarTextStyle": "white"
 }

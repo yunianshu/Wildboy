@@ -1,3 +1,4 @@
+import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverRatio, detailTimeline, leaveDetail, showDetailShareMenu } from "../../utils/detail-cover";
 import { loadContent, ContentBlock } from "../../utils/content";
 import type { MarkdownNode } from "../../utils/articles";
 import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
@@ -12,7 +13,7 @@ import { ShopQuote, validShopQuote } from "../../utils/membership";
 import { enterPage } from "../../utils/page-motion";
 
 const epoch = new RequestEpoch();
-const DEFAULT_GALLERY_HEIGHT_PERCENT = 62;
+const DEFAULT_GALLERY_HEIGHT_PERCENT = DEFAULT_DETAIL_COVER_RATIO;
 
 Page({
   _contentGeneration: 0,
@@ -23,6 +24,11 @@ Page({
   _quoteTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   data: {
     pageMotionClass: "",
+    detailNavTop: 26,
+    detailNavHeight: 32,
+    detailNavRight: 94,
+    detailNavBottom: 66,
+    detailScrolled: false,
     id: "",
     consultSessionFrom: "product",
     contentBlocks: [] as ContentBlock[],
@@ -64,11 +70,14 @@ Page({
     loading: true,
     error: "",
   },
+  backFromDetail() { leaveDetail("/pages/shop/index"); },
+  onPageScroll(event: WechatMiniprogram.Page.IPageScrollOption) {
+    const detailScrolled = event.scrollTop > 24;
+    if (detailScrolled !== this.data.detailScrolled) this.setData({ detailScrolled });
+  },
   onShow() {
     enterPage(this);
-    if (this.data.id && typeof wx !== "undefined" && typeof wx.showShareMenu === "function") {
-      wx.showShareMenu({ menus: ["shareAppMessage"], fail: () => {} });
-    }
+    if (this.data.id) showDetailShareMenu();
     this._visible = true;
     this.setData({ loggedIn: hasSession() });
     if (this._returnFromCheckout) { this._returnFromCheckout = false; void this.load(); }
@@ -76,9 +85,13 @@ Page({
   },
   onLoad(options: Record<string, string>) {
     const id = safeId(options.id);
+    this.setData(detailChrome());
     this.setData({ id, consultSessionFrom: id ? "product:" + id : "product" });
     if (id) { void this.load(); void this.loadRichContent(); }
     else this.setData({ loading: false, error: "商品链接无效" });
+  },
+  onResize() {
+    this.setData(detailChrome());
   },
   onUnload() {
     this.onHide();
@@ -215,8 +228,8 @@ Page({
     const { width, height } = event.detail;
     if (typeof index !== "number" || !Number.isInteger(index) || !url ||
         this.data.gallery[index] !== url || width <= 0 || height <= 0) return;
-    const heightPercent = height / width * 100;
-    if (!Number.isFinite(heightPercent) || heightPercent <= 0) return;
+    const heightPercent = detailCoverRatio(width, height);
+    if (!heightPercent || this.data.galleryHeights[index] === heightPercent) return;
     // Keep off-screen load events from resizing the user's current slide.
     const galleryHeights = this.data.gallery.map((_, i) =>
       i === index ? heightPercent : this.data.galleryHeights[i] || 0,
@@ -262,6 +275,9 @@ Page({
     if (Number.isInteger(index) && this.data.colorPictureRows[index]?.image === url) {
       this.setData({ ["colorPictureRows[" + index + "].image"]: "" });
     }
+  },
+  onShareTimeline() {
+    return detailTimeline(this.data.id, this.data.product?.name || "野小子装备", this.data.product?.imageUrl || this.data.gallery[0]);
   },
   onShareAppMessage() {
     return {

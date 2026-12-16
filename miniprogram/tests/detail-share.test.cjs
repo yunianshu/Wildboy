@@ -51,13 +51,15 @@ test('detail bottom bar opens a share sheet that offers native forwarding and a 
   assert.match(actionBar, /bindtap="openShareSheet"[\s\S]*share\.svg[\s\S]*分享/);
   assert.doesNotMatch(actionBar, /open-type="share"/);
   assert.match(actionBar, /open-type="contact"/);
-  assert.doesNotMatch(markup.match(/<view class="article-cover-wrap">([\s\S]*?)<\/view>/)[1], /open-type="share"/);
+  assert.doesNotMatch(markup.match(/<view[^>]*class="article-cover-wrap detail-cover-layer"[^>]*>([\s\S]*?)<\/view>/)[1], /open-type="share"/);
 });
 
-test('detail bottom action bar keeps accessible 44px shortcut targets and retained native navigation', () => {
+test('detail bottom action bar keeps accessible 44px shortcut targets and custom navigation on this page only', () => {
   const config = JSON.parse(fs.readFileSync(base + '.json', 'utf8'));
   const app = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../src/app.json'), 'utf8'));
-  assert.notEqual(config.navigationStyle, 'custom');
+  assert.equal(config.navigationStyle, 'custom');
+  assert.match(markup, /bindtap="backFromDetail"/);
+  assert.match(markup, /分享到朋友圈/);
   assert.notEqual(app.window.navigationStyle, 'custom');
   assert.match(css, /\.article-page \.detail-action-bar\s*{[^}]*display:\s*flex/);
   assert.match(css, /\.article-page button\.action-icon-btn\s*{[^}]*min-width:\s*44px\s*!important[^}]*min-height:\s*44px/);
@@ -70,6 +72,7 @@ function definition(stubs = {}) {
   const modules = { '../../utils/domain': { RequestEpoch: class { invalidate() {} } }, ...stubs.modules };
   vm.runInNewContext(code, { exports: {}, wx: stubs.wx, Page: value => { page = value; }, require(name) {
     if (modules[name]) return modules[name];
+    if (name === '../../utils/detail-cover') return require('../dist/utils/detail-cover.js');
     if (name === '../../utils/app-dialog') return require('../dist/utils/app-dialog.js');
     return {};
   } });
@@ -184,6 +187,7 @@ test('home shortcut switches back to the home tab and onLoad populates consultSe
     wx: { switchTab: opts => switched.push(opts.url) },
     Page: value => { page = value; },
     require(name) {
+      if (name.endsWith('/detail-cover')) return require('../dist/utils/detail-cover.js');
       if (name.endsWith('/domain')) return { RequestEpoch: class {}, safeId: v => String(v || '').trim() };
       return {};
     },
