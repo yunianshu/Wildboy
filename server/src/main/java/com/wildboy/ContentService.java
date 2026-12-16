@@ -52,6 +52,14 @@ public class ContentService {
         stored.markdown() == null ? null : ArticleMarkdown.toNodes(stored.markdown()));
   }
 
+  // The caller must already have validated public visibility for the requested item.
+  String shareHtml(String type, String id) {
+    var saved = stored(type, id);
+    var markdown = saved.markdown() != null ? saved.markdown()
+        : ArticleMarkdown.fromActivityBlocks(saved.document().blocks());
+    return markdown.isBlank() ? "" : ArticleMarkdown.renderActivity(markdown).html();
+  }
+
   public MarkdownDocument activityMarkdown(String id) {
     activities.get(id, true);
     var stored = stored("activity", id);

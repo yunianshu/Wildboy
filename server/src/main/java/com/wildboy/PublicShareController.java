@@ -10,15 +10,14 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.Base64;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 import javax.imageio.ImageIO;
-import org.springframework.http.CacheControl;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -29,43 +28,93 @@ public class PublicShareController {
       .withZone(ZoneId.of("Asia/Shanghai"));
   private final ActivityService activities;
   private final ShopService shop;
+  private final ContentService content;
 
-  public PublicShareController(ActivityService activities, ShopService shop) {
+  public PublicShareController(ActivityService activities, ShopService shop, ContentService content) {
     this.activities = activities;
     this.shop = shop;
+    this.content = content;
   }
 
-  record ShareItem(String type, String title, String description, String cover, String fact) {}
+  record Fact(String label, String value) {}
+  record ShareItem(String type, String title, String description, String cover, String fact,
+      List<Fact> facts, List<String> gallery, List<String> gear, String precautions,
+      String rich, String closed) {}
+  private static <T> List<T> list(List<T> values) { return values == null ? List.of() : values; }
+  private static boolean present(String text) { return text != null && !text.isBlank(); }
+  private static void add(List<Fact> facts, String label, String value) {
+    if (present(value)) facts.add(new Fact(label, value));
+  }
 
-  private ShareItem item(String kind, String id) {
-    if (!id.matches("[A-Za-z0-9_-]{1,72}")) throw ApiException.notFound();
+  private static String time(OffsetDateTime value) { return value == null ? "" : CLUB_TIME.format(value); }
+  private static String price(int cents) {
+    return cents == 0 ? "免费" : "¥" + String.format(Locale.ROOT, "%d.%02d", cents / 100, cents % 100);
+  }
+  static boolean validId(String id) { return id != null && id.matches("[A-Za-z0-9_-]{1,72}"); }
+
+  private ShareItem item(String kind, String id, boolean details) {
+    if (!validId(id)) throw ApiException.notFound();
     return switch (kind) {
       case "activity" -> {
         var a = activities.publicDetail(id);
-        String when = a.startAt() == null ? "" : "出发 " + CLUB_TIME.format(a.startAt());
-        if ("CANCELLED".equals(a.status())) when = "活动已取消";
-        yield new ShareItem("活动详情", a.title(), a.description() == null || a.description().isBlank()
-            ? a.summary() : a.description(), safeImage(a.coverUrl()), when);
+        var facts = new ArrayList<Fact>();
+        add(facts, "出发时间", time(a.startAt()));
+        add(facts, "结束时间", time(a.endAt()));
+        add(facts, "报名截止", time(a.registrationDeadline()));
+        add(facts, "活动地点", a.location());
+        add(facts, "集合位置", a.meetingPoint());
+        add(facts, "上车点", String.join("、", list(a.boardingPoints())));
+        add(facts, "分类", a.categoryName());
+        if (a.capacity() > 0) add(facts, "活动人数上限", String.valueOf(a.capacity()));
+        for (var option : a.priceOptions()) add(facts, option.name(), price(option.priceCents()));
+        if (a.routeDetails() != null) {
+          var route = a.routeDetails();
+          if (route.intensity() != null) add(facts, "活动强度", route.intensity() + " / 5");
+          if (route.climbing() != null) add(facts, "爬升难度", route.climbing() + " / 5");
+          for (var step : list(route.steps())) add(facts, step.time(), step.text());
+        }
+        int minimum = a.priceOptions().stream().mapToInt(Models.ActivityPriceOption::priceCents).min().orElse(a.priceCents());
+        boolean varies = a.priceOptions().stream().anyMatch(o -> o.priceCents() != minimum);
+        String closed = "";
+        var now = OffsetDateTime.now();
+        if ("CANCELLED".equals(a.status())) closed = "活动已取消";
+        else if (a.endAt() != null && !now.isBefore(a.endAt())) closed = "活动已结束";
+        else if (!"PUBLISHED".equals(a.status()) || (a.registrationDeadline() != null && !now.isBefore(a.registrationDeadline()))
+            || (a.startAt() != null && !now.isBefore(a.startAt())))
+          closed = "报名已截止";
+        yield new ShareItem("活动详情", a.title(), present(a.description()) ? a.description() : a.summary(),
+            safeImage(a.coverUrl()), price(minimum) + (varies ? " 起" : ""), facts, list(a.galleryUrls()),
+            list(a.recommendedGearUrls()), a.precautions(), details ? content.shareHtml(kind, id) : "",
+            closed);
       }
       case "product" -> {
         var p = shop.product(id, false);
-        int cents = p.variants() == null || p.variants().isEmpty() ? p.priceCents()
-            : p.variants().stream().mapToInt(ShopModels.ProductVariant::priceCents).min().orElse(p.priceCents());
-        boolean range = p.variants() != null && p.variants().stream().anyMatch(v -> v.priceCents() != cents);
-        String price = "¥" + String.format(Locale.ROOT, "%d.%02d", cents / 100, cents % 100) + (range ? " 起" : "");
+        var facts = new ArrayList<Fact>();
+        int cents = list(p.variants()).stream().mapToInt(ShopModels.ProductVariant::priceCents).min().orElse(p.priceCents());
+        boolean range = list(p.variants()).stream().anyMatch(v -> v.priceCents() != cents);
+        add(facts, "分类", p.categoryName());
+        add(facts, "尺码", String.join("、", list(p.sizes())));
+        add(facts, "颜色", String.join("、", list(p.colors())));
+        for (var variant : list(p.variants())) add(facts, variant.name(), price(variant.priceCents()));
+        var gallery = new LinkedHashSet<>(list(p.galleryUrls()));
+        if (p.colorImages() != null) {
+          list(p.colors()).forEach(color -> {
+            String image = p.colorImages().get(color);
+            if (present(image)) gallery.add(image);
+          });
+        }
         yield new ShareItem("商品详情", p.name(), p.description(), safeImage(p.imageUrl()),
-            p.stock() > 0 ? price : price + " · 暂时售罄");
+            price(cents) + (range ? " 起" : ""), facts, new ArrayList<>(gallery), List.of(), null,
+            details ? content.shareHtml(kind, id) : "", p.stock() > 0 ? "" : "暂时售罄");
       }
       default -> throw ApiException.notFound();
     };
   }
 
-  static String shareUrl(String kind, String id) {
-    return ORIGIN + "/api/v1/share/" + kind + "/" + id;
-  }
+  static String shareUrl(String kind, String id) { return ORIGIN + "/api/v1/share/" + kind + "/" + id; }
 
   static String safeImage(String value) {
-    if (value == null || value.isBlank() || value.indexOf('\\') >= 0) return "";
+    if (!present(value) || value.indexOf('\\') >= 0) return "";
     try {
       URI parsed = URI.create(value);
       if (!parsed.isAbsolute() && value.startsWith("/") && !value.startsWith("//")) {
@@ -77,42 +126,100 @@ public class PublicShareController {
     } catch (IllegalArgumentException ignored) { return ""; }
   }
 
-  static String escaped(String v) { return htmlEscape(v == null ? "" : v); }
+  static String escaped(String v) { return htmlEscape(v == null ? "" : v, "UTF-8"); }
+
+  /** Only accept sanitized rich text, and constrain inline styles to avoid fixed widths or overlaying the action. */
+  static String webRich(String raw) {
+    if (!present(raw)) return "";
+    Document doc = Jsoup.parseBodyFragment(new WechatFragment(raw).html());
+    doc.outputSettings().prettyPrint(false);
+    doc.select("[style]").forEach(el -> {
+      String style = Arrays.stream(el.attr("style").split(";"))
+          .filter(v -> v.matches("(?:color|background-color|font-weight|font-style|text-align|text-decoration):.*"))
+          .reduce((a, b) -> a + ";" + b).orElse("");
+      if (style.isBlank()) el.removeAttr("style"); else el.attr("style", style);
+    });
+    doc.select("img").forEach(el -> {
+      String url = safeImage(el.attr("src"));
+      if (url.isBlank()) el.remove(); else el.attr("src", url).attr("loading", "lazy").attr("decoding", "async");
+    });
+    doc.select("table").forEach(el -> el.wrap("<div class=\"table-scroll\"></div>"));
+    return doc.body().html();
+  }
+
+  private static String img(String css, String url) {
+    return "<img class=\"" + css + "\" src=\"" + escaped(url) + "\" alt=\"\"" +
+        (css.equals("cover") ? " fetchpriority=\"high\"" : " loading=\"lazy\" decoding=\"async\"") + ">";
+  }
+
+  private static String gallery(String title, List<String> gallery, String cover) {
+    var photos = gallery.stream().map(PublicShareController::safeImage).filter(p -> present(p) && !p.equals(cover))
+        .distinct().map(p -> img("gallery-image", p)).toList();
+    return photos.isEmpty() ? "" : "<section><h2>" + title + "</h2>" + String.join("", photos) + "</section>";
+  }
 
   static String render(ShareItem info, String url) {
-    String photo = info.cover().isBlank() ? "" : "<img class=\"cover\" src=\"" + escaped(info.cover()) + "\" alt=\"\">";
-    String metaImage = info.cover().isBlank() ? "" : "<meta property=\"og:image\" content=\"" + escaped(info.cover()) + "\">";
+    String photo = present(info.cover()) ? img("cover", info.cover()) : "";
+    String meta = present(info.cover()) ? "<meta property=\"og:image\" content=\"" + escaped(info.cover()) + "\">" : "";
+    String facts = info.facts().isEmpty() ? "" : "<section><h2>基本信息</h2><dl>" +
+        info.facts().stream().map(f -> "<div><dt>" + escaped(f.label()) + "</dt><dd>" + escaped(f.value()) + "</dd></div>")
+            .reduce("", String::concat) + "</dl></section>";
+    String rich = webRich(info.rich());
+    String tail = present(info.closed()) ? "" : "<footer>本页暂不支持网页下单和支付。</footer>";
+    String body = photo + "<h1>" + escaped(info.title()) + "</h1><p class=\"fact\">" + escaped(info.fact()) + "</p>"
+        + (present(info.closed()) ? "<p class=\"state\">" + escaped(info.closed()) + "</p>" : "")
+        + facts
+        + (present(info.description()) ? "<section><h2>" + ("活动详情".equals(info.type()) ? "线路介绍" : "商品介绍")
+            + "</h2><div class=\"copy\">" + escaped(info.description()) + "</div></section>" : "")
+        + (present(rich) ? "<section><h2>图文详情</h2><div class=\"rich\">" + rich + "</div></section>" : "")
+        + gallery("更多图片", info.gallery(), info.cover())
+        + gallery("建议装备", info.gear(), "")
+        + (present(info.precautions()) ? "<section><h2>注意事项</h2><div class=\"copy\">"
+            + escaped(info.precautions()) + "</div></section>" : "") + tail;
+    return document(info, url, meta, body);
+  }
+
+  private static String document(ShareItem info, String url, String meta, String body) {
     return """
         <!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <title>%s · 野小子户外</title>
-        <meta property="og:title" content="%s">
-        <meta property="og:url" content="%s">
-        %s
+        <meta property="og:title" content="%s"><meta property="og:url" content="%s">%s
         <style>
         :root{color-scheme:light;background:#F6F8F3;color:#20372C;font:16px/1.65 system-ui,sans-serif}
-        body{margin:0} main{max-width:720px;margin:auto;padding:0 18px 48px}
-        .brand{padding:20px 0;color:#456353;font-weight:650;font-size:14px}
-        h1{margin:20px 0 6px;font-size:clamp(27px,5vw,39px);line-height:1.2;overflow-wrap:anywhere}
-        .cover{display:block;width:100%%;max-height:68vh;object-fit:contain;background:#e8f0e4;border-radius:14px}
-        .fact{color:#2e6a4e;font-weight:650}.copy{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:24px}
-        footer{margin-top:24px;color:#496152;font-size:14px}
+        body{margin:0}main{max-width:720px;margin:auto;padding:0 18px 16px;overflow-wrap:anywhere}
+        .brand{padding:16px 0;color:#456353;font-size:14px;font-weight:650}
+        h1{margin:18px 0 4px;font-size:clamp(26px,5vw,38px);line-height:1.24}
+        h2{margin:0 0 10px;font-size:19px}
+        section{margin-top:20px;padding:15px 0 0;border-top:1px solid #dce6db}
+        .cover,.gallery-image,.rich img{display:block;max-width:100%%;height:auto}
+        .cover,.gallery-image{width:100%%;border-radius:14px}.gallery-image+.gallery-image{margin-top:12px}
+        .rich .table-scroll,.rich pre{max-width:100%%;overflow:auto}
+        .rich td,.rich th{padding:4px 8px;border:1px solid #bdcdbf;min-width:4em}
+        .rich table{border-collapse:collapse}.rich a,.quiet{color:#2b6247}
+        .fact{margin:6px 0;font-size:18px;color:#2b6247;font-weight:700}.state{color:#805232}
+        .copy,dd{white-space:pre-wrap}dl{margin:0}
+        dl div{display:grid;grid-template-columns:minmax(5em,30%%) minmax(0,1fr);gap:12px;padding:4px 0}
+        dt{color:#52665a}dd{margin:0}
+        footer{margin:20px 0 12px;color:#52665a;font-size:14px}
         </style></head><body><main>
         <header class="brand">野小子户外俱乐部 · %s</header>
-        %s<h1>%s</h1><p class="fact">%s</p><div class="copy">%s</div>
-        <footer>报名或购买，请在微信搜索「野小子户外俱乐部」。</footer>
+        %s
         </main></body></html>
-        """.formatted(escaped(info.title()), escaped(info.title()), escaped(url), metaImage, escaped(info.type()),
-            photo, escaped(info.title()), escaped(info.fact()), escaped(info.description()));
+        """.formatted(escaped(info.title()), escaped(info.title()), escaped(url), meta, escaped(info.type()), body);
+  }
+
+  private static ResponseEntity<String> html(String body) {
+    return ResponseEntity.ok().contentType(new MediaType("text", "html", StandardCharsets.UTF_8))
+        .header("Content-Security-Policy", "default-src 'none'; img-src https:; style-src 'unsafe-inline'; "
+            + "form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+        .header("Referrer-Policy", "same-origin")
+        .cacheControl(CacheControl.noStore()).body(body);
   }
 
   @GetMapping(value = "/{kind}/{id}", produces = "text/html")
   ResponseEntity<String> page(@PathVariable String kind, @PathVariable String id) {
-    var info = item(kind, id);
-    return ResponseEntity.ok().contentType(new MediaType("text", "html", StandardCharsets.UTF_8))
-        .header("Content-Security-Policy", "default-src 'none'; img-src https:; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
-        .header("Referrer-Policy", "no-referrer")
-        .cacheControl(CacheControl.noStore()).body(render(info, shareUrl(kind, id)));
+    return html(render(item(kind, id, true), shareUrl(kind, id)));
   }
 
   static byte[] code(String url) throws Exception {
@@ -128,7 +235,7 @@ public class PublicShareController {
 
   @GetMapping("/{kind}/{id}/qr")
   ResponseEntity<Map<String, String>> qr(@PathVariable String kind, @PathVariable String id) {
-    item(kind, id);
+    item(kind, id, false);
     try {
       return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
           Map.of("format", "png", "imageBase64", Base64.getEncoder().encodeToString(code(shareUrl(kind, id)))));

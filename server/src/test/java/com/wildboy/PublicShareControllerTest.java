@@ -29,7 +29,9 @@ class PublicShareControllerTest {
     assertEquals("https://api.wildboy.com.cn/api/v1/media/cover",
         PublicShareController.safeImage("/api/v1/media/cover"));
     var body = PublicShareController.render(new PublicShareController.ShareItem(
-        "活动详情", "朋友<script>", "<img onerror=alert(1)> & 两人", "", "活动暂停"), "https://example.test");
+        "活动详情", "朋友<script>", "<img onerror=alert(1)> & 两人", "", "¥5.00",
+        List.of(), List.of(), List.of(), null, "<p>正文<script>bad()</script></p>", "活动暂停"),
+        "https://example.test");
     assertTrue(body.contains("朋友&lt;script&gt;"));
     assertTrue(body.contains("&lt;img onerror=alert(1)&gt; &amp; 两人"));
     assertFalse(body.contains("<script>"));
@@ -41,12 +43,34 @@ class PublicShareControllerTest {
     var shop = mock(ShopService.class);
     when(activities.publicDetail("hidden")).thenThrow(ApiException.notFound());
     when(shop.product("hidden", false)).thenThrow(ApiException.notFound());
-    var controller = new PublicShareController(activities, shop);
+    var controller = new PublicShareController(activities, shop, mock(ContentService.class));
     for (String type : List.of("activity", "product")) {
       assertEquals(404, assertThrows(ApiException.class, () -> controller.page(type, "hidden")).status);
       assertEquals(404, assertThrows(ApiException.class, () -> controller.qr(type, "hidden")).status);
     }
     assertEquals(404, assertThrows(ApiException.class, () -> controller.page("unknown", "hidden")).status);
+  }
+
+  @Test void publicProductUsesRichContentAndEveryPublicVariantWithoutCreatingAnOrder() {
+    var shop = mock(ShopService.class);
+    var details = mock(ContentService.class);
+    var p = new ShopModels.Product("p1", "雨衣", "商品介绍段落", "https://example.test/cover.jpg",
+        "cat", "装备", 1000, 1500, 9, "ON_SALE", 1, null, null,
+        List.of("35", "36"), List.of("草绿"), List.of("https://example.test/rear.jpg"),
+        java.util.Map.of("草绿","https://example.test/green.jpg"),
+        List.of(new ShopModels.ProductVariant("成人款", 1000), new ShopModels.ProductVariant("儿童款", 500)),
+        null, null);
+    when(shop.product("p1", false)).thenReturn(p);
+    when(details.shareHtml("product", "p1"))
+        .thenReturn("<p>耐磨材质<img src='/assets/gear.png'></p><table><tr><td>尺寸</td></tr></table>");
+    var controller = new PublicShareController(mock(ActivityService.class), shop, details);
+    var body = controller.page("product", "p1").getBody();
+    for (var expected : List.of("儿童款", "成人款", "草绿", "35、36", "¥5.00 起", "耐磨材质",
+        "table-scroll", "/assets/gear.png", "rear.jpg", "green.jpg")) assertTrue(body.contains(expected), expected);
+    assertFalse(body.contains("<form"));
+    assertFalse(body.contains("去小程序"));
+    verify(shop).product("p1", false);
+    verifyNoMoreInteractions(shop);
   }
 
   @Test void activityTimeIsDisplayedInClubTimezone() {
@@ -56,7 +80,7 @@ class PublicShareControllerTest {
         20, 0, "PUBLISHED", 0, "CNY", 1, start.minusDays(2), start.minusDays(1), false, 0, 0, List.of());
     var activities = mock(ActivityService.class);
     when(activities.publicDetail("public-1")).thenReturn(a);
-    var response = new PublicShareController(activities, mock(ShopService.class)).page("activity", "public-1");
+    var response = new PublicShareController(activities, mock(ShopService.class), mock(ContentService.class)).page("activity", "public-1");
     assertTrue(response.getBody().contains("2026年12月18日 08:30"));
     assertTrue(response.getHeaders().getContentType().toString().startsWith("text/html"));
     assertEquals("no-store", response.getHeaders().getCacheControl());
