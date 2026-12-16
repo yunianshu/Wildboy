@@ -1,6 +1,6 @@
 import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverRatio, detailWindow, detailTimeline, leaveDetail, setDetailNavContrast, showDetailShareMenu } from "../../utils/detail-cover";
 import { type DetailPhoto, detailPhoto } from "../../utils/detail-photo";
-import { activityPosterCode, renderActivityPoster } from "../../utils/activity-poster";
+import { activityPosterCode, publicShareUrl, renderActivityPoster } from "../../utils/activity-poster";
 import { loadContent, ContentBlock } from "../../utils/content";
 import type { MarkdownNode } from "../../utils/articles";
 import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
@@ -41,6 +41,7 @@ Page({
     shareSheetOpen: false,
     shareLinkBusy: false,
     posterBusy: false,
+    posterChannel: "mini" as "mini" | "h5",
     posterPath: "",
     posterSaving: false,
     contentBlocks: [] as ContentBlock[],
@@ -338,14 +339,24 @@ Page({
       this.setData({ shareSheetOpen: false, posterBusy: false });
     } else this.setData({ shareSheetOpen: false });
   },
-  async createSharePoster() {
+  copyH5ShareLink() {
+    const { id } = this.data;
+    if (!id) return;
+    wx.setClipboardData({
+      data: publicShareUrl(id, "product"),
+      success: () => wx.showToast({ title: "H5 链接已复制", icon: "none" }),
+      fail: () => wx.showToast({ title: "复制失败，请重试", icon: "none" }),
+    });
+  },
+  async createSharePoster(event?: WechatMiniprogram.TouchEvent) {
+    const channel = event?.currentTarget.dataset.channel === "h5" ? "h5" : "mini";
     const { id, product, posterBusy, posterPath } = this.data;
     if (posterBusy || posterPath || !id || !product) return;
     const generation = ++this._posterGeneration;
     const current = () => this._posterGeneration === generation && this.data.id === id && this.data.shareSheetOpen;
-    this.setData({ posterBusy: true });
+    this.setData({ posterBusy: true, posterChannel: channel });
     try {
-      const code = await activityPosterCode(id, 'product');
+      const code = await activityPosterCode(id, "product", channel);
       if (!current()) return;
       const canvas = await new Promise<WechatMiniprogram.Canvas>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("海报画布未准备好，请重试")), 2500);
@@ -358,7 +369,7 @@ Page({
       });
       if (!current()) return;
       const path = await renderActivityPoster(canvas, {
-        id, title: product.name, departure: '', coverUrl: this.data.gallery[0] || product.imageUrl, kind: 'product',
+        id, title: product.name, departure: '', coverUrl: this.data.gallery[0] || product.imageUrl, kind: 'product', channel,
       }, code, current);
       if (current() && path) this.setData({ posterPath: path });
     } catch (error) {

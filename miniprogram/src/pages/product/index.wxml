@@ -124,13 +124,25 @@
 <view wx:if="{{shareSheetOpen}}" class="nav-sheet-mask product-share-mask" catchtap="closeShareSheet" catchtouchmove="keepShareSheet">
   <view class="nav-sheet share-sheet" catchtap="keepShareSheet" aria-role="dialog" aria-modal="true" aria-label="分享商品">
     <view class="nav-sheet-head">
-      <text class="nav-sheet-title">{{posterPath ? "商品海报" : "分享商品"}}</text>
+      <text class="nav-sheet-title">{{posterPath || posterBusy ? (posterChannel === 'h5' ? 'H5 海报' : '商品海报') : '分享商品'}}</text>
     </view>
     <block wx:if="{{posterPath}}">
       <image class="activity-poster-preview" src="{{posterPath}}" mode="aspectFit" bindtap="previewSharePoster" aria-label="放大商品海报" />
       <view class="share-hint">保存到相册后，打开微信朋友圈选这张图发布</view>
       <button class="primary ui-button ui-button-block" bindtap="saveSharePoster" loading="{{posterSaving}}" disabled="{{posterSaving}}">保存到相册</button>
       <button class="text-button activity-poster-back" bindtap="closePosterPreview">返回分享选项</button>
+    </block>
+    <block wx:elif="{{posterBusy}}">
+      <view class="poster-generating" aria-role="status" aria-live="polite">
+        <view class="poster-skeleton" aria-hidden="{{true}}">
+          <view class="poster-skeleton-cover" />
+          <view class="poster-skeleton-line poster-skeleton-title" />
+          <view class="poster-skeleton-line poster-skeleton-caption" />
+          <view class="poster-skeleton-code"><view /><view /><view /></view>
+        </view>
+        <text class="poster-generating-copy">正在生成海报</text>
+      </view>
+      <button class="secondary ui-button ui-button-block" hover-class="button-hover" bindtap="closeShareSheet">取消生成</button>
     </block>
     <block wx:else>
     <view class="share-options">
@@ -144,7 +156,15 @@
       </button>
       <button class="share-option" hover-class="action-pressed" bindtap="createSharePoster" disabled="{{posterBusy}}" aria-label="生成商品海报">
         <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/poster.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
-        <text class="share-option-label">{{posterBusy ? '生成中…' : '生成海报'}}</text>
+        <text class="share-option-label">{{posterBusy && posterChannel === 'mini' ? '生成中…' : '小程序海报'}}</text>
+      </button>
+      <button class="share-option" hover-class="action-pressed" bindtap="copyH5ShareLink" aria-label="复制H5链接">
+        <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/link.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+        <text class="share-option-label">H5 链接</text>
+      </button>
+      <button class="share-option" hover-class="action-pressed" bindtap="createSharePoster" data-channel="h5" disabled="{{posterBusy}}" aria-label="生成H5海报">
+        <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/poster.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+        <text class="share-option-label">{{posterBusy && posterChannel === 'h5' ? '生成中…' : 'H5 海报'}}</text>
       </button>
     </view>
     <button class="secondary ui-button ui-button-block" hover-class="button-hover" bindtap="closeShareSheet">取消</button>

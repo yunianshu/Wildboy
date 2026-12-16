@@ -52,6 +52,33 @@
   width: min(100%, 366px); height: min(45vh, 450px); margin: 0 auto;
 }
 .activity-poster-back { min-height: 44px; }
+.poster-generating {
+  min-height: 198px; display: flex; flex-direction: column;
+  justify-content: center; align-items: center; gap: 14px;
+}
+.poster-skeleton {
+  position: relative; width: 104px; height: 132px; overflow: hidden;
+  background: var(--rf-soft); border-radius: 11px;
+  animation: poster-skeleton-breathe 1.25s ease-in-out infinite alternate;
+}
+.poster-skeleton-cover { height: 57px; background: #b5ccb8; }
+.poster-skeleton-line { height: 5px; margin-left: 12px; border-radius: 3px; background: #789585; }
+.poster-skeleton-title { width: 61px; margin-top: 12px; }
+.poster-skeleton-caption { width: 45px; margin-top: 7px; opacity: .64; }
+.poster-skeleton-code {
+  position: absolute; right: 9px; bottom: 9px; display: grid;
+  grid-template-columns: repeat(2, 6px); gap: 3px; padding: 4px;
+  background: #f8fbf7; border-radius: 4px;
+}
+.poster-skeleton-code view { width: 6px; height: 6px; background: #5e806e; border-radius: 1px; }
+.poster-generating-copy { color: var(--rf-ink); font-size: 14px; font-weight: 600; }
+@keyframes poster-skeleton-breathe {
+  from { opacity: .58; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .poster-skeleton { animation: none; }
+}
 .share-hint {
   font-size: 12px;
   line-height: 1.6;

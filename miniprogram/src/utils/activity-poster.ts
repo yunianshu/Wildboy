@@ -1,6 +1,11 @@
 import { request } from "./api";
+import { config } from "../config";
 
-export type PosterDetails = { id: string; title: string; departure: string; coverUrl: string; kind?: "activity" | "product" };
+export function publicShareUrl(id: string, kind: "activity" | "product") {
+  return config.apiOrigin + "/api/v1/share/" + kind + "/" + encodeURIComponent(id);
+}
+
+export type PosterDetails = { id: string; title: string; departure: string; coverUrl: string; kind?: "activity" | "product"; channel?: "h5" | "mini" };
 type PosterCode = { imageBase64?: string; format?: string };
 type PosterContext = {
   fillStyle: string; font: string;
@@ -14,13 +19,15 @@ type PosterContext = {
 const W = 840;
 const H = 1060;
 
-export async function activityPosterCode(id: string, kind: "activity" | "product" = "activity") {
+export async function activityPosterCode(id: string, kind: "activity" | "product" = "activity", channel: "h5" | "mini" = "mini") {
   const route = kind === "product" ? "/shop/products/" : "/activities/";
-  const data = await request<PosterCode>(route + encodeURIComponent(id) + "/poster-code");
+  const data = await request<PosterCode>(channel === "h5"
+    ? "/share/" + kind + "/" + encodeURIComponent(id) + "/qr"
+    : route + encodeURIComponent(id) + "/poster-code");
   if ((data?.format !== "png" && data?.format !== "jpg") || !data.imageBase64 ||
       data.imageBase64.length < 32 || data.imageBase64.length > 524288 ||
       !/^[A-Za-z0-9+/]+={0,2}$/.test(data.imageBase64)) {
-    throw new Error("小程序码暂时无法获取，请稍后重试");
+    throw new Error(channel === "h5" ? "网页二维码暂时无法获取，请稍后重试" : "小程序码暂时无法获取，请稍后重试");
   }
   return "data:image/" + (data.format === "jpg" ? "jpeg" : "png") + ";base64," + data.imageBase64;
 }
@@ -70,7 +77,7 @@ export async function renderActivityPoster(
   canvas.height = H;
   const ctx = canvas.getContext("2d") as unknown as PosterContext;
   if (!ctx) throw new Error("此设备暂不支持生成海报");
-  const code = drawImage(canvas, codeSrc, "小程序码无法读取，请重试");
+  const code = drawImage(canvas, codeSrc, details.channel === "h5" ? "网页二维码无法读取，请重试" : "小程序码无法读取，请重试");
   const cover = details.coverUrl
     ? drawImage(canvas, details.coverUrl, "活动封面暂时无法加载，请重试")
         .catch(async () => drawImage(canvas, await coverPath(details.coverUrl), "活动封面暂时无法加载，请重试"))
@@ -108,7 +115,8 @@ export async function renderActivityPoster(
   ctx.fillText("野小子户外俱乐部", 55, 904);
   ctx.fillStyle = "#456353";
   ctx.font = "25px sans-serif";
-  ctx.fillText(details.kind === "product" ? "长按识别小程序码，查看商品" : "长按识别小程序码，查看活动", 55, 960);
+  ctx.fillText(details.channel === "h5" ? "扫描二维码，打开网页详情"
+    : details.kind === "product" ? "长按识别小程序码，查看商品" : "长按识别小程序码，查看活动", 55, 960);
   // White quiet zone and no tonal filters on the code.
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(528, 777, 260, 260);
