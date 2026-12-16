@@ -28,14 +28,16 @@ public class WechatImageImporter {
     try {
       URI uri = URI.create(url);
       return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
-          && HOSTS.contains(uri.getHost().toLowerCase(Locale.ROOT))
+          && (HOSTS.contains(uri.getHost().toLowerCase(Locale.ROOT))
+              || ("img.xiumi.us".equalsIgnoreCase(uri.getHost())
+                  && uri.getRawPath().matches("/xmi/ua/[A-Za-z0-9_-]+/i/[A-Za-z0-9_-]+[.][A-Za-z0-9]+")))
           && uri.getRawUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443);
     } catch (IllegalArgumentException e) { return false; }
   }
 
   public String localize(String httpsUrl) {
     if (!supports(httpsUrl)) {
-      throw new ApiException(400, "INVALID_WECHAT_IMAGE_URL", "请选择微信公众号原文中的图片");
+      throw new ApiException(400, "INVALID_WECHAT_IMAGE_URL", "请选择公众号或秀米原文中的图片");
     }
     return media.storeImage(normalize(download(URI.create(httpsUrl))));
   }
@@ -48,7 +50,8 @@ public class WechatImageImporter {
   private byte[] download(URI uri) {
     var request = HttpRequest.newBuilder(uri).GET().timeout(TIMEOUT)
         .header("Accept", "image/png, image/jpeg, image/webp")
-        .header("Referer", "https://mp.weixin.qq.com/").build();
+        .header("Referer", "img.xiumi.us".equalsIgnoreCase(uri.getHost())
+            ? "https://b.xiumius.cn/" : "https://mp.weixin.qq.com/").build();
     var future = client.sendAsync(request, boundedBody(MAX_REMOTE_BYTES));
     try {
       return future.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS).body();

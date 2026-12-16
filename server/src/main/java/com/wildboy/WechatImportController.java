@@ -44,7 +44,7 @@ class WechatImportController {
     if (!fragment.hasContent()) throw WechatFragment.invalid("未找到可粘贴的正文，请在公众号文章中选中文字或图片");
     var pictures = fragment.images();
     Map<String, CompletableFuture<String>> imported = new LinkedHashMap<>();
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(18);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(retry ? 38 : 18);
     int newDownloads = 0;
     try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       for (var img : pictures) {
@@ -67,7 +67,7 @@ class WechatImportController {
       if (result != null) img.attr("src", result.join());
     }
     long remote = imported.entrySet().stream().filter(e -> e.getKey().equals(e.getValue().join())).count();
-    if (remote > 0) fragment.warnings().add(remote + " 张公众号图片未能保存到素材库，小程序可能无法显示；请重新导入或替换");
+    if (remote > 0) fragment.warnings().add(remote + " 张正文图片未能保存到素材库，小程序可能无法显示；请重新导入或替换");
     return new Result(fragment.html(), fragment.warnings());
   }
 

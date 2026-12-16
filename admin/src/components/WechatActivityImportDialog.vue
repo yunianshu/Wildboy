@@ -79,7 +79,7 @@ async function parse() {
   } catch (e) {
     if (alive && currentUser.value === actor)
       error.value = controller.signal.aborted
-        ? "导入超时，请重试或改为粘贴公众号正文。"
+        ? "导入超时，请重试或改为粘贴正文。"
         : errorMessage(e);
   } finally {
     clearTimeout(timeout);
@@ -102,18 +102,18 @@ function apply() {
 
 <template>
   <FormModal
-    title="公众号链接导入"
+    title="图文链接导入"
     size="lg"
     :busy="busy"
     @close="emit('close')"
   >
     <div class="wechat-import-fields">
       <label
-        >微信公众号文章链接
+        >微信公众号或秀米图文链接
         <input
           v-model="url"
           type="url"
-          placeholder="https://mp.weixin.qq.com/s/…"
+          placeholder="粘贴公众号文章或秀米图文分享链接（https://）"
           maxlength="2048"
           :disabled="busy"
           @input="invalidate"
@@ -126,7 +126,7 @@ function apply() {
           :disabled="busy"
           @change="invalidate"
         />
-        我有权将该公众号文章及图片用于活动页面
+        我有权将该文章及图片用于活动页面
       </label>
       <label class="wechat-import-check"
         ><input

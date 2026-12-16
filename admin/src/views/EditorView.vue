@@ -1037,7 +1037,7 @@ useForegroundRefresh(() => {
         </nav>
         <div class="action-row activity-heading-actions">
           <button v-if="!id && !current" type="button" class="secondary" :disabled="saving" @click="openWechatImport">
-            公众号链接导入
+            图文链接导入
           </button>
           <button
             v-if="!id || current"

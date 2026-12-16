@@ -33,15 +33,19 @@ describe("article link import", () => {
     try {
       const button = () =>
         wrapper.findAll("button").find((b) => b.text().includes("解析文章"))!;
-      await wrapper
-        .get('input[type="url"]')
-        .setValue("https://mp.weixin.qq.com/s/test");
+      const url = "https://b.xiumius.cn/board/v6/3E35BJ/3dRv3X?share_depth=1";
+      expect(wrapper.text()).toContain("秀米");
+      await wrapper.get('input[type="url"]').setValue(url);
       expect(button().attributes("disabled")).toBeDefined();
       await wrapper.findAll('input[type="checkbox"]')[0].setValue(true);
       await wrapper.findAll('input[type="checkbox"]')[1].setValue(true);
       await button().trigger("click");
       await flushPromises();
       expect(fetch).toHaveBeenCalledOnce();
+      expect(fetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ body: expect.stringContaining(url) }),
+      );
       expect(wrapper.text()).toContain("120元");
       expect(wrapper.get(".wechat-import-preview").html()).not.toContain(
         "onclick",
@@ -208,7 +212,7 @@ it("fills the existing new activity form and writes no data until saving the dra
     await flushPromises();
     await wrapper
       .findAll("button")
-      .find((b) => b.text() === "公众号链接导入")!
+      .find((b) => b.text() === "图文链接导入")!
       .trigger("click");
     await flushPromises();
     await wrapper

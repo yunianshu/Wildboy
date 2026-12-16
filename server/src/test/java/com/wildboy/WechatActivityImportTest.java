@@ -30,6 +30,43 @@ class WechatActivityImportTest {
       assertThrows(ApiException.class, () -> WechatActivityImportController.articleUri(url), url);
   }
 
+  @Test void importsXiumiPaperLayersInOrderWithoutReaderControls() throws Exception {
+    String link = "https://b.xiumius.cn/board/v6/3E35BJ/3dRv3X?share_depth=1";
+    assertTrue(XiumiArticle.matches(WechatActivityImportController.articleUri(link)));
+    for (String invalid : List.of(link.replace(".cn", ".cn.example.org"), link.replace("board", "admin"),
+        link.replace("https", "http"), link.replace("board", "%2fboard")))
+      assertThrows(ApiException.class, () -> WechatActivityImportController.articleUri(invalid));
+    var mapper = new ObjectMapper();
+    String cdn = "//sd.xiumius.cn/xmi/pd/abc/def/123.json?_ver=123";
+    for (String url : List.of(cdn, "//example.org/doc.json", cdn.replace("abc", ".."), cdn + "&next=x")) {
+      String info = mapper.writeValueAsString(Map.of("type_text", "paper", "show_data_url", url));
+      String shell = "injectedData.showInfo = JSON.parse(decodeURIComponent(\"" +
+          java.net.URLEncoder.encode(info, java.nio.charset.StandardCharsets.UTF_8) + "\"))";
+      if (cdn.equals(url)) assertEquals("https:" + cdn, XiumiArticle.dataUri(shell).toString());
+      else assertThrows(ApiException.class, () -> XiumiArticle.dataUri(shell));
+    }
+    String photo = "//img.xiumi.us/xmi/ua/abc/i/photo-sz_123.jpg?x-oss-process=style/xmwebp";
+    String html = "<section style='text-align:center'><img src='" + photo + "' onerror='alert(1)'>雪景</section>";
+    var layers = List.of(Map.of("_comp", Map.of("_$raHTML", html)),
+        Map.of("_comp", Map.of("_$raHTML", "<p>行程</p><p><strong>【集合地点】</strong>北京指定地点酒店集合</p><script>alert(2)</script>")));
+    var data = Map.of("title", "冬日", "cubes", List.of(Map.of("pages", List.of(Map.of("layers", layers)))),
+        "grounds", List.of(Map.of("_$raHTML", "二维码")));
+    var article = XiumiArticle.parse(mapper.writeValueAsString(data));
+    var images = mock(WechatImageImporter.class);
+    when(images.localize("https:" + photo)).thenReturn(LOCAL);
+    var result = new WechatActivityImportController(new WechatImportController(images),
+        new WechatActivitySuggestions(mapper, "", "", "")).previewArticle(article, false);
+    assertEquals(LOCAL, result.coverUrl());
+    assertEquals("北京指定地点酒店集合", result.suggestions().get("meetingPoint"));
+    assertEquals(1, result.imageTotal());
+    assertEquals(0, result.imageFailed());
+    assertTrue(result.html().contains("text-align:center"));
+    assertTrue(result.html().contains("雪景") && result.html().indexOf("行程") > result.html().indexOf("雪景"));
+    assertFalse(result.html().matches("(?s).*(二维码|alert|xiumi).*"));
+    assertFalse(WechatImageImporter.supports("https:" + photo.replace(".us", ".us.example.org")));
+    assertThrows(ApiException.class, () -> XiumiArticle.parse("{}"));
+  }
+
   @Test void parsesOnlyArticleAndRejectsCaptchaOrEmptyPages() {
     var a = WechatActivityImportController.parse(HTML);
     assertEquals("周末徒步", a.title());

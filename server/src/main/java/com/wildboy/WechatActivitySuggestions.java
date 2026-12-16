@@ -36,7 +36,8 @@ class WechatActivitySuggestions {
   static Map<String,String> ruleFields(String text) {
     Map<String,String> out = new LinkedHashMap<>();
     LABELS.forEach((field, label) -> {
-      var m = Pattern.compile("(?:^|\\n)\\s*(?:" + label + ")\\s*[:：]\\s*([^\\r\\n]{1,200})").matcher(text);
+      var m = Pattern.compile("(?m)^\\h*(?:【(?:" + label + ")】\\h*[:：]?|(?:" + label + ")\\h*[:：])"
+          + "\\h*([^\\r\\n]{1,200})").matcher(text);
       if (m.find()) out.put(field, m.group(1).strip());
     });
     return out;

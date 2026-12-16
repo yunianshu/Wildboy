@@ -3,6 +3,8 @@ package com.wildboy;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.io.*;
+import java.util.zip.GZIPInputStream;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
@@ -38,16 +40,20 @@ class WechatActivityImportController {
   static URI articleUri(String value) {
     try {
       URI uri = URI.create(value.strip());
-      if ("https".equalsIgnoreCase(uri.getScheme()) && "mp.weixin.qq.com".equalsIgnoreCase(uri.getHost())
+      if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
           && uri.getRawUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443)
-          && uri.getRawFragment() == null && PATH.matcher(uri.getRawPath()).matches()
+          && uri.getRawFragment() == null) {
+        if (XiumiArticle.matches(uri)) return uri;
+        if ("mp.weixin.qq.com".equalsIgnoreCase(uri.getHost()) && PATH.matcher(uri.getRawPath()).matches()
           && (uri.getRawPath().length() > 2 || uri.getRawQuery() != null)) return uri;
+      }
     } catch (IllegalArgumentException ignored) {}
-    throw new ApiException(400, "INVALID_WECHAT_ARTICLE_URL", "请输入完整的 https://mp.weixin.qq.com/s/… 公众号文章链接");
+    throw new ApiException(400, "INVALID_WECHAT_ARTICLE_URL", "请输入完整的 HTTPS 公众号文章或秀米图文分享链接");
   }
 
   static Article parse(String html) {
     var doc = Jsoup.parse(html);
+    doc.outputSettings().prettyPrint(false);
     Element body = doc.selectFirst("#js_content, .rich_media_content");
     if (body == null || (body.text().isBlank() && body.select("img").isEmpty()))
       throw unavailable();
@@ -58,15 +64,20 @@ class WechatActivityImportController {
     body.removeAttr("hidden").removeAttr("id");
     body.attr("class", "rich_media_content");
     body.attr("style", body.attr("style").replaceAll("(?i)(?:^|;)\\s*display\\s*:\\s*none\\s*(?:!important)?(?=;|$)", ""));
+    return article(title, doc.select("meta[property=og:description]").attr("content"),
+        doc.select("meta[property=og:image]").attr("content"), body);
+  }
+
+  static Article article(String title, String summary, String cover, Element body) {
     var sanitized = WechatFragment.fromClipboard(body.outerHtml());
     var plainDoc = Jsoup.parseBodyFragment(sanitized.html());
     // Preserve paragraph boundaries for labeled field extraction without exposing HTML to the model.
     for (Element block : plainDoc.select("p, div, li, h1, h2, h3, h4, h5, h6, tr, br"))
       block.after(new org.jsoup.nodes.TextNode("\n"));
     String plain = plainDoc.body().wholeText().strip();
-    String summary = doc.select("meta[property=og:description]").attr("content").strip();
+    summary = summary.strip();
     if (summary.isBlank()) summary = plain.replaceAll("\\s+", " ");
-    String cover = doc.select("meta[property=og:image]").attr("content").strip();
+    cover = cover.strip();
     if (cover.startsWith("//")) cover = "https:" + cover;
     if (cover.startsWith("http://")) cover = "https://" + cover.substring(7);
     return new Article(limit(title, 100), limit(summary, 300), body.outerHtml(), plain, cover, sanitized.missingImages());
@@ -78,7 +89,11 @@ class WechatActivityImportController {
     URI uri = articleUri(input.url());
     if (!slots.tryAcquire()) throw new ApiException(429, "WECHAT_IMPORT_BUSY", "导入任务较多，请稍后重试");
     try {
-      return previewArticle(parse(fetch(uri)), input.useAi());
+      String page = fetch(uri, "text/html");
+      Article article = XiumiArticle.matches(uri)
+          ? XiumiArticle.parse(fetch(XiumiArticle.dataUri(page), "application/json"))
+          : parse(page);
+      return previewArticle(article, input.useAi());
     } finally { slots.release(); }
   }
 
@@ -86,7 +101,7 @@ class WechatActivityImportController {
     // Use the same existing clipboard normalization and storage, including its image bounds.
     // Cover is an independent optional resource, not inserted into the article's visual flow.
     var originalImages = WechatFragment.fromClipboard(article.html()).images();
-    if (originalImages.size() > 200) throw WechatFragment.invalid("公众号文章图片较多，请分段粘贴正文");
+    if (originalImages.size() > 200) throw WechatFragment.invalid("文章图片较多，请分段粘贴正文");
     var imported = importer.importArticleFragment(article.html());
     var doc = Jsoup.parseBodyFragment(imported.html());
     List<String> warnings = new ArrayList<>(imported.warnings());
@@ -108,8 +123,8 @@ class WechatActivityImportController {
         var coverImport = importer.importArticleFragment(new Element("img").attr("src", article.cover()).outerHtml());
         String candidate = Jsoup.parseBodyFragment(coverImport.html()).select("img").attr("src");
         if (candidate.matches("/assets/uploads/[A-Za-z0-9_-]+\\.png")) cover = candidate;
-        else warnings.add("公众号封面转存失败，已尝试使用正文图片");
-      } catch (ApiException e) { warnings.add("公众号封面转存失败，请手动选择封面"); }
+        else warnings.add("文章封面转存失败，已尝试使用正文图片");
+      } catch (ApiException e) { warnings.add("文章封面转存失败，请手动选择封面"); }
     }
     doc.outputSettings().prettyPrint(false);
     String content = doc.body().html();
@@ -121,25 +136,32 @@ class WechatActivityImportController {
     return new Result(article.title(), cover, article.summary(), content, count, failed, warnings, extraction.fields(), extraction.aiUsed());
   }
 
-  private String fetch(URI uri) {
+  private String fetch(URI uri, String type) {
     var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(8))
-        .header("Accept", "text/html").header("User-Agent", "Wildboy/1.0 (activity article import)")
+        .header("Accept", type).header("User-Agent", "Wildboy/1.0 (activity article import)")
         .GET().build();
     var future = client.sendAsync(request, WechatImageImporter.boundedBody(LIMIT));
     try {
       var res = future.get(8, TimeUnit.SECONDS);
-      if (!res.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT).contains("text/html"))
+      if (!res.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT).split(";", 2)[0].trim().equals(type))
         throw unavailable();
-      return new String(res.body(), StandardCharsets.UTF_8);
+      byte[] bytes = res.body();
+      if ("gzip".equalsIgnoreCase(res.headers().firstValue("Content-Encoding").orElse(""))) {
+        try (var gzip = new GZIPInputStream(new ByteArrayInputStream(bytes))) {
+          bytes = gzip.readNBytes(LIMIT + 1);
+          if (bytes.length > LIMIT) throw unavailable();
+        }
+      }
+      return new String(bytes, StandardCharsets.UTF_8);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt(); throw unavailable();
-    } catch (ExecutionException | TimeoutException e) { throw unavailable(); }
+    } catch (IOException | ExecutionException | TimeoutException e) { throw unavailable(); }
     finally { if (!future.isDone()) future.cancel(true); }
   }
   private static String limit(String value, int max) {
     return value.length() <= max ? value : value.substring(0, max);
   }
-  private static ApiException unavailable() {
-    return new ApiException(502, "WECHAT_ARTICLE_UNAVAILABLE", "无法读取公众号正文（可能已删除或需要微信验证）。请重试，或使用粘贴公众号正文功能。");
+  static ApiException unavailable() {
+    return new ApiException(502, "WECHAT_ARTICLE_UNAVAILABLE", "无法读取图文，请检查链接是否公开、需要验证或已失效，也可以直接粘贴正文。");
   }
 }
