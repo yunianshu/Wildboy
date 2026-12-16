@@ -27,6 +27,7 @@ PRODUCT_SALES_LOOKUP = MIGRATIONS + "V68__product_sales_lookup.sql"
 PRODUCT_SIZES_AND_GALLERY = MIGRATIONS + "V69__expand_product_sizes_and_gallery.sql"
 HOME_DISPLAY_COUNTS = MIGRATIONS + "V70__home_featured_display_counts.sql"
 ACTIVITY_MEMBER_PRICE = MIGRATIONS + "V71__activity_member_pricing.sql"
+WECHAT_IMPORT_AI_SETTINGS = MIGRATIONS + "V72__wechat_import_ai_settings.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -97,6 +98,15 @@ def prepare(previous, candidate, rollback):
                     raise ValueError(f"Rollback migration missing or differs from deployed migration: {ACTIVITY_MEMBER_PRICE}")
             elif ACTIVITY_MEMBER_PRICE in new_names:
                 additions[ACTIVITY_MEMBER_PRICE] = new.read(ACTIVITY_MEMBER_PRICE)
+        # V72 creates an independent settings table. Previous application code
+        # does not use it, but strict Flyway must see the exact migration.
+        if ACTIVITY_MEMBER_PRICE in old_names:
+            if WECHAT_IMPORT_AI_SETTINGS in old_names:
+                if (WECHAT_IMPORT_AI_SETTINGS not in new_names
+                        or old.read(WECHAT_IMPORT_AI_SETTINGS) != new.read(WECHAT_IMPORT_AI_SETTINGS)):
+                    raise ValueError(f"Rollback migration missing or differs from deployed migration: {WECHAT_IMPORT_AI_SETTINGS}")
+            elif WECHAT_IMPORT_AI_SETTINGS in new_names:
+                additions[WECHAT_IMPORT_AI_SETTINGS] = new.read(WECHAT_IMPORT_AI_SETTINGS)
         if not additions:
             return False
 

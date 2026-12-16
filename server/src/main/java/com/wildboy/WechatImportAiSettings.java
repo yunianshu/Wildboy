@@ -34,9 +34,10 @@ class WechatImportAiSettings {
       @Value("${WECHAT_IMPORT_AI_URL:}") String endpoint,
       @Value("${WECHAT_IMPORT_AI_MODEL:}") String model,
       @Value("${WECHAT_IMPORT_AI_KEY:}") String key,
-      @Value("${WECHAT_IMPORT_AI_ALLOWED_HOSTS:}") String additionalHosts) {
+      @Value("${WECHAT_IMPORT_AI_ALLOWED_HOSTS:}") String additionalHosts,
+      @Value("${WECHAT_IMPORT_AI_ENCRYPTION_KEY:}") String encryptionKey) {
     this.db = db;
-    this.protection = protection;
+    this.protection = encryptionKey.isBlank() ? protection : new IdentityProtection(encryptionKey);
     this.env = new Connection(endpoint.strip(), model.strip(), key.strip());
     this.hosts = Stream.concat(
         Stream.of("api.openai.com", "api.deepseek.com", "open.bigmodel.cn",

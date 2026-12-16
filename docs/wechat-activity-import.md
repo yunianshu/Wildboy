@@ -20,7 +20,7 @@ JSON: {"url":"https://mp.weixin.qq.com/s/…","authorized":true,"useAi":false}
 - GIF、视频、SVG、背景图和公众号交互卡片不保证还原；后台显示兼容警告，发布前应预览。
 
 ## 可选 AI 配置
-管理员在「基础配置 → AI 服务」填写完整 HTTPS 接口、模型 ID 和 API Key，打开开关并保存。不配置不影响链接导入。接口必须使用受信任服务商域名及 /chat/completions 路径；自定义服务商的可信公网域名由部署人员通过 WECHAT_IMPORT_AI_ALLOWED_HOSTS 加入，逗号分隔。更换接口必须重新输入密钥；原地址下留空保留已保存密钥。密钥借助服务器已有 IDENTITY_ENCRYPTION_KEY 加密，与身份数据使用不同用途标识，页面及 API 不回传密钥。数据库中的后台配置优先，包括手动关闭；尚无后台配置时沿用下列服务端环境变量：
+管理员在「基础配置 → AI 服务」填写完整 HTTPS 接口、模型 ID 和 API Key，打开开关并保存。不配置不影响链接导入。接口必须使用受信任服务商域名及 /chat/completions 路径；自定义服务商的可信公网域名由部署人员通过 WECHAT_IMPORT_AI_ALLOWED_HOSTS 加入，逗号分隔。更换接口必须重新输入密钥；原地址下留空保留已保存密钥。密钥优先用服务器专用 WECHAT_IMPORT_AI_ENCRYPTION_KEY 加密（32 字节随机值的 Base64，不是模型 API Key），未配置专用加密密钥的环境沿用已有 IDENTITY_ENCRYPTION_KEY。已保存密钥的环境不要直接改换加密密钥。页面及 API 不回传密钥。数据库中的后台配置优先，包括手动关闭；尚无后台配置时沿用下列服务端环境变量：
 - WECHAT_IMPORT_AI_URL：可信 HTTPS OpenAI-compatible chat completions 完整 URL
 - WECHAT_IMPORT_AI_KEY：服务端密钥，不提交仓库
 - WECHAT_IMPORT_AI_MODEL：模型 ID

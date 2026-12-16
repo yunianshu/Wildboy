@@ -21,6 +21,7 @@ import java.security.Signature;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -91,6 +92,10 @@ class ActivityOrderHttpContractTest {
     registry.add("spring.datasource.username", () -> "postgres");
     registry.add("spring.datasource.password", () -> "");
     registry.add("wildboy.identity.encryption-key", () -> Base64.getEncoder().encodeToString(new byte[32]));
+    registry.add("WECHAT_IMPORT_AI_ENCRYPTION_KEY", () -> {
+      byte[] fixture = new byte[32]; Arrays.fill(fixture, (byte) 4);
+      return Base64.getEncoder().encodeToString(fixture);
+    });
   }
 
   @BeforeAll
@@ -684,7 +689,11 @@ class ActivityOrderHttpContractTest {
     assertThat(wechatImportAiSettings.active(1L).key()).isEqualTo(fixtureKey);
     assertThatThrownBy(() -> wechatImportAiSettings.active(0L)).isInstanceOf(ApiException.class);
     assertThatThrownBy(() -> wechatImportAiSettings.active(null)).isInstanceOf(ApiException.class);
-    assertThatThrownBy(() -> identityProtection.revealWechatImportKey(row, "https://api.moonshot.cn/v1/chat/completions"))
+    assertThatThrownBy(() -> identityProtection.revealWechatImportKey(row, endpoint))
+        .isInstanceOf(ApiException.class);
+    byte[] dedicated = new byte[32]; Arrays.fill(dedicated, (byte) 4);
+    var dedicatedProtection = new IdentityProtection(Base64.getEncoder().encodeToString(dedicated));
+    assertThatThrownBy(() -> dedicatedProtection.revealWechatImportKey(row, "https://api.moonshot.cn/v1/chat/completions"))
         .isInstanceOf(ApiException.class);
     assertThat(request("GET", path, adminToken, null, 200)).isEqualTo(saved);
     request("PUT", path, adminToken, input, 409);
