@@ -33,6 +33,11 @@ public class SecurityConfig {
     configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
     configuration.setMaxAge(3600L);
     var source = new UrlBasedCorsConfigurationSource();
+    // The HTTPS edge proxies to the API over HTTP. Keep the public checkout handoff POST
+    // usable when the browser includes the public site as its Origin.
+    var shareCors = new CorsConfiguration(configuration);
+    shareCors.addAllowedOrigin(PublicShareController.ORIGIN);
+    source.registerCorsConfiguration("/api/v1/share/**", shareCors);
     source.registerCorsConfiguration("/**", configuration);
     http.csrf(c -> c.disable())
         .cors(c -> c.configurationSource(source))
@@ -59,6 +64,7 @@ public class SecurityConfig {
                         "/api/v1/activities/*/poster-code",
                         "/api/v1/share/*/*",
                         "/api/v1/share/*/*/qr",
+                        "/api/v1/share/*/*/mini",
                         "/api/v1/shop/products",
                         "/api/v1/shop/products/*",
                         "/api/v1/shop/categories",
@@ -68,6 +74,8 @@ public class SecurityConfig {
                         "/api/v1/shop/products/*/content",
                         "/api/v1/shop/products/*/share-link",
                         "/api/v1/shop/products/*/poster-code")
+                    .permitAll()
+                    .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/share/*/*/open")
                     .permitAll()
                     .requestMatchers("/api/v1/payments/wechat/notify", "/api/v1/payments/wechat/refund-notify", "/api/v1/payments/wechat/activity-notify", "/api/v1/payments/wechat/activity-refund-notify")
                     .permitAll()

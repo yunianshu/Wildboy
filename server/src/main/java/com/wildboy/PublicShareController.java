@@ -29,17 +29,22 @@ public class PublicShareController {
   private final ActivityService activities;
   private final ShopService shop;
   private final ContentService content;
+  private final WechatWebLinkService links;
+  private final WechatActivityCodeService codes;
 
-  public PublicShareController(ActivityService activities, ShopService shop, ContentService content) {
+  public PublicShareController(ActivityService activities, ShopService shop, ContentService content,
+      WechatWebLinkService links, WechatActivityCodeService codes) {
     this.activities = activities;
     this.shop = shop;
     this.content = content;
+    this.links = links;
+    this.codes = codes;
   }
 
   record Fact(String label, String value) {}
   record ShareItem(String type, String title, String description, String cover, String fact,
       List<Fact> facts, List<String> gallery, List<String> gear, String precautions,
-      String rich, String closed) {}
+      String rich, String action, String closed) {}
   private static <T> List<T> list(List<T> values) { return values == null ? List.of() : values; }
   private static boolean present(String text) { return text != null && !text.isBlank(); }
   private static void add(List<Fact> facts, String label, String value) {
@@ -85,7 +90,7 @@ public class PublicShareController {
         yield new ShareItem("活动详情", a.title(), present(a.description()) ? a.description() : a.summary(),
             safeImage(a.coverUrl()), price(minimum) + (varies ? " 起" : ""), facts, list(a.galleryUrls()),
             list(a.recommendedGearUrls()), a.precautions(), details ? content.shareHtml(kind, id) : "",
-            closed);
+            "去小程序报名", closed);
       }
       case "product" -> {
         var p = shop.product(id, false);
@@ -105,7 +110,7 @@ public class PublicShareController {
         }
         yield new ShareItem("商品详情", p.name(), p.description(), safeImage(p.imageUrl()),
             price(cents) + (range ? " 起" : ""), facts, new ArrayList<>(gallery), List.of(), null,
-            details ? content.shareHtml(kind, id) : "", p.stock() > 0 ? "" : "暂时售罄");
+            details ? content.shareHtml(kind, id) : "", "去小程序购买", p.stock() > 0 ? "" : "暂时售罄");
       }
       default -> throw ApiException.notFound();
     };
@@ -165,7 +170,14 @@ public class PublicShareController {
         info.facts().stream().map(f -> "<div><dt>" + escaped(f.label()) + "</dt><dd>" + escaped(f.value()) + "</dd></div>")
             .reduce("", String::concat) + "</dl></section>";
     String rich = webRich(info.rich());
-    String tail = present(info.closed()) ? "" : "<footer>本页暂不支持网页下单和支付。</footer>";
+    String tail = present(info.closed()) ? "" : """
+        <footer class="action">
+          <form method="post" action="%s/open">
+            <button type="submit">%s</button>
+          </form>
+          <a class="quiet" href="%s/mini">用微信扫码打开</a>
+        </footer>
+        """.formatted(escaped(url), escaped(info.action()), escaped(url));
     String body = photo + "<h1>" + escaped(info.title()) + "</h1><p class=\"fact\">" + escaped(info.fact()) + "</p>"
         + (present(info.closed()) ? "<p class=\"state\">" + escaped(info.closed()) + "</p>" : "")
         + facts
@@ -201,7 +213,10 @@ public class PublicShareController {
         .copy,dd{white-space:pre-wrap}dl{margin:0}
         dl div{display:grid;grid-template-columns:minmax(5em,30%%) minmax(0,1fr);gap:12px;padding:4px 0}
         dt{color:#52665a}dd{margin:0}
-        footer{margin:20px 0 12px;color:#52665a;font-size:14px}
+        .action{position:sticky;bottom:0;margin-top:20px;padding:10px 0 calc(6px + env(safe-area-inset-bottom));background:#F6F8F3;border-top:1px solid #dce6db;text-align:center}
+        .action button{display:block;width:100%%;border:0;border-radius:10px;min-height:48px;padding:9px 12px;color:white;background:#2d684c;font:inherit;font-weight:700;cursor:pointer}
+        .quiet{display:inline-flex;align-items:center;min-height:44px;font-size:14px}
+        .qr-code{display:block;width:min(70vw,260px);height:auto;margin:16px auto;background:white;border-radius:12px}
         </style></head><body><main>
         <header class="brand">野小子户外俱乐部 · %s</header>
         %s
@@ -211,8 +226,8 @@ public class PublicShareController {
 
   private static ResponseEntity<String> html(String body) {
     return ResponseEntity.ok().contentType(new MediaType("text", "html", StandardCharsets.UTF_8))
-        .header("Content-Security-Policy", "default-src 'none'; img-src https:; style-src 'unsafe-inline'; "
-            + "form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+        .header("Content-Security-Policy", "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; "
+            + "form-action 'self' https://wxaurl.cn https://wxmpurl.cn; base-uri 'none'; frame-ancestors 'none'")
         .header("Referrer-Policy", "same-origin")
         .cacheControl(CacheControl.noStore()).body(body);
   }
@@ -220,6 +235,37 @@ public class PublicShareController {
   @GetMapping(value = "/{kind}/{id}", produces = "text/html")
   ResponseEntity<String> page(@PathVariable String kind, @PathVariable String id) {
     return html(render(item(kind, id, true), shareUrl(kind, id)));
+  }
+
+  @PostMapping("/{kind}/{id}/open")
+  ResponseEntity<String> open(@PathVariable String kind, @PathVariable String id,
+      @RequestHeader(value = "Sec-Fetch-Site", required = false) String fetchSite) {
+    if ("cross-site".equals(fetchSite)) throw new ApiException(403, "FORBIDDEN", "请从详情页打开小程序");
+    var info = item(kind, id, false);
+    var link = info.closed().isEmpty() ? links.forItem(kind, id) : Optional.<URI>empty();
+    return ResponseEntity.status(HttpStatus.SEE_OTHER).cacheControl(CacheControl.noStore())
+        .location(link.orElseGet(() -> URI.create(shareUrl(kind, id) + "/mini"))).build();
+  }
+
+  @GetMapping(value = "/{kind}/{id}/mini", produces = "text/html")
+  ResponseEntity<String> mini(@PathVariable String kind, @PathVariable String id) {
+    var info = item(kind, id, false);
+    var url = shareUrl(kind, id);
+    String body = "<h1>" + escaped(info.title()) + "</h1>";
+    if (present(info.closed())) body += "<p class=\"state\">" + escaped(info.closed()) + "</p>";
+    else {
+      try {
+        var qr = "activity".equals(kind) ? codes.forActivity(id) : codes.forProduct(id);
+        String mime = "png".equals(qr.format()) ? "image/png" : "image/jpeg";
+        String b64 = qr.imageBase64();
+        if (b64 == null || !b64.matches("[A-Za-z0-9+/]+={0,2}")) throw new IllegalStateException("Invalid QR data");
+        body += "<p>用微信扫一扫，打开对应的小程序页面。微信里可长按识别。</p>"
+            + "<img class=\"qr-code\" alt=\"对应的小程序码\" src=\"data:" + mime + ";base64," + b64 + "\">";
+      } catch (ApiException | IllegalStateException error) {
+        body += "<p>小程序码暂时无法加载。请稍后重试，或在微信搜索「野小子户外俱乐部」。</p>";
+      }
+    }
+    return html(document(info, url, "", body + "<a class=\"quiet\" href=\"" + escaped(url) + "\">返回网页详情</a>"));
   }
 
   static byte[] code(String url) throws Exception {
