@@ -11,6 +11,8 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockMakers;
+import org.mockito.Mockito;
 
 class WechatPayNotificationTest {
   @TempDir Path temp;
@@ -55,9 +57,16 @@ class WechatPayNotificationTest {
     var missing=new HashMap<>(headers);missing.remove("wechatpay-nonce");
     assertThatThrownBy(() -> pay.parseNotification(missing,body)).hasMessageContaining("缺失");
     var old=headers(body,now-301);
-    assertThatThrownBy(() -> pay.parseNotification(old,body)).hasMessageContaining("过期");
     var future=headers(body,now+301);
-    assertThatThrownBy(() -> pay.parseNotification(future,body)).hasMessageContaining("过期");
+    // RSA signing may cross a second boundary. Check both edges against the
+    // same instant so the future case cannot become exactly 300 seconds away.
+    var signedAt = Instant.ofEpochSecond(now);
+    try (var clock = Mockito.mockStatic(Instant.class, Mockito.withSettings()
+        .mockMaker(MockMakers.INLINE).defaultAnswer(Mockito.CALLS_REAL_METHODS))) {
+      clock.when(Instant::now).thenReturn(signedAt);
+      assertThatThrownBy(() -> pay.parseNotification(old,body)).hasMessageContaining("过期");
+      assertThatThrownBy(() -> pay.parseNotification(future,body)).hasMessageContaining("过期");
+    }
   }
   @Test void rejectsWrongEventAndSignedButUndecryptableResource() throws Exception {
     String wrong=body("REFUND.SUCCESS");var headers=headers(wrong,Instant.now().getEpochSecond());

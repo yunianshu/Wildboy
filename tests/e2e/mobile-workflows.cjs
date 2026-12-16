@@ -251,8 +251,8 @@ test("registration submits once and links returned receipt without participant P
   respond(pending, registration, 201);
   await first;
   assert.equal(p.data.success, true);
-  assert.equal(p.data.participants[0].participantName, "");
-  assert.equal(p.data.participants.length, 1);
+  // Success clears the whole form, including every participant's contact details.
+  assert.deepEqual(p.data.participants, []);
   assert.deepEqual(navigations, [
     "/pages/signup-success/index?id=activity-1&registrationId=registration-1",
   ]);
@@ -307,8 +307,12 @@ test("all configured native pages and WXML handlers exist in final artifact", ()
   for (const entry of ["mine", "register", "registrations", "signup-success", "privacy", "orders"]) {
     assert.ok(app.pages.includes(`pages/${entry}/index`), entry);
   }
+  const roster = "pages/admin-roster/index";
+  assert.deepEqual(app.pages.filter(route => route.startsWith("pages/admin-")), [roster]);
+  const sitemap = JSON.parse(fs.readFileSync(path.join(DIST, "sitemap.json"), "utf8"));
+  assert.ok(sitemap.rules.some(rule => rule.page === roster && rule.action === "disallow"));
+  assert.equal(page("admin-roster").data.allowed, false);
   for (const route of app.pages) {
-    assert.doesNotMatch(route, /^pages\/admin-/);
     const name = route.split("/")[1];
     const p = page(name);
     const wxml = fs.readFileSync(path.join(DIST, route + ".wxml"), "utf8");
