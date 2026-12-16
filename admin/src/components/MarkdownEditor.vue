@@ -728,7 +728,17 @@ function selectMediaAsset(asset: MediaAsset) {
   const alt = asset.name.replace(/[\[\]\r\n]/g, "").trim();
   placeMarkdown(`![${alt}](${asset.url})`, target);
 }
+// Article-link import is only used for a new activity, after explicit confirmation.
+function replaceWithWechatArticle(html: string) {
+  if (props.path || !canInsert() || !vditor) return false;
+  const next = "```" + WECHAT_FENCE + "\n" + encodeWechatFence(html) + "\n```\n";
+  if (next.length > articleLimit) return false;
+  vditor.setValue(next);
+  syncDirty();
+  return dirty.value;
+}
 defineExpose({
+  replaceWithWechatArticle,
   openWechatPaste,
   openMediaLibrary,
   openImagePicker: () => insertComponent("image"),

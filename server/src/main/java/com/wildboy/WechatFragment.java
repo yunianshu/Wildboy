@@ -25,6 +25,7 @@ final class WechatFragment {
 
   private final Element body;
   private final List<String> warnings = new ArrayList<>();
+  private int missingImages;
 
   static WechatFragment fromFence(String literal) {
     String value = literal.strip();
@@ -91,6 +92,7 @@ final class WechatFragment {
         img.attr("src", source);
       }
     }
+    missingImages = missing;
     if (missing > 0) warnings.add(missing + " 张图片缺少可读取的地址，请补充原图");
     Document clean = new Cleaner(ALLOWED).clean(input);
     clean.outputSettings().prettyPrint(false);
@@ -112,6 +114,7 @@ final class WechatFragment {
   String html() { return body.html(); }
   List<Element> images() { return body.select("img[src]"); }
   List<String> warnings() { return warnings; }
+  int missingImages() { return missingImages; }
   boolean hasContent() { return !body.text().isBlank() || !images().isEmpty() || body.selectFirst("hr") != null; }
   List<Object> nodes() { return nodes(body); }
 

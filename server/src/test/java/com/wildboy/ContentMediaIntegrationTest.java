@@ -27,6 +27,15 @@ class ContentMediaIntegrationTest {
  @BeforeEach void setup(){admin="Bearer "+auth.login(auth.user("content-admin:"+UUID.randomUUID(),"QA","ADMIN")).token();user="Bearer "+auth.login(auth.user("content-user:"+UUID.randomUUID(),"QA","USER")).token();id=UUID.randomUUID().toString();db.update("INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status) VALUES(?,?,?,?,?,?,?,?,?)",id,"测试装备","说明","/assets/equipment.jpg","uncategorized",100,100,3,"ON_SALE");}
  @AfterAll static void cleanup()throws Exception{pg.close();try(var files=Files.list(media)){for(var p:files.toList())Files.deleteIfExists(p);}Files.deleteIfExists(media);}
  String path(){return "/api/v1/admin/shop/products/"+id+"/content";}
+ @Test void wechatActivityImportRequiresAdminAndRejectsUnsafeUrlWithoutWritingActivity() throws Exception {
+  String endpoint = "/api/v1/admin/content/wechat-activity-import";
+  String input = json.writeValueAsString(Map.of("url", "https://127.0.0.1/s/test", "authorized", true, "useAi", false));
+  Long count = db.queryForObject("SELECT count(*) FROM activity", Long.class);
+  mvc.perform(post(endpoint).contentType("application/json").content(input)).andExpect(status().isUnauthorized());
+  mvc.perform(post(endpoint).header("Authorization",user).contentType("application/json").content(input)).andExpect(status().isForbidden());
+  mvc.perform(post(endpoint).header("Authorization",admin).contentType("application/json").content(input)).andExpect(status().isBadRequest());
+  assertThat(db.queryForObject("SELECT count(*) FROM activity", Long.class)).isEqualTo(count);
+ }
  @Test void publicReadRequiresPublicEntityAndWriteIsAdminOnly()throws Exception{
   mvc.perform(get("/api/v1/shop/products/"+id+"/content")).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(0));
   String input="{\"version\":0,\"blocks\":[{\"type\":\"text\",\"text\":\"<script>alert(1)</script>\"}]}";
