@@ -1,4 +1,5 @@
-import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverRatio, detailWindow, detailTimeline, leaveDetail, showDetailShareMenu } from "../../utils/detail-cover";
+import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverRatio, detailWindow, detailTimeline, leaveDetail, setDetailNavContrast, showDetailShareMenu } from "../../utils/detail-cover";
+import { activityPosterCode, renderActivityPoster } from "../../utils/activity-poster";
 import { loadContent, ContentBlock } from "../../utils/content";
 import type { MarkdownNode } from "../../utils/articles";
 import { request, mediaUrl, hasSession, sessionVersion, isSessionCurrent } from "../../utils/api";
@@ -22,6 +23,7 @@ Page({
   _returnFromCheckout: false,
   _checkoutOpening: false,
   _quoteTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+  _posterGeneration: 0,
   _detailScrollTop: 0,
   _detailViewport: { width: 375, height: 800 },
   data: {
@@ -34,6 +36,11 @@ Page({
     detailScrolled: false,
     id: "",
     consultSessionFrom: "product",
+    shareSheetOpen: false,
+    shareLinkBusy: false,
+    posterBusy: false,
+    posterPath: "",
+    posterSaving: false,
     contentBlocks: [] as ContentBlock[],
     contentNodes: [] as MarkdownNode[],
     contentError: "",
@@ -83,12 +90,18 @@ Page({
   },
   updateDetailTitle() {
     const detailCoverHidden = detailCoverGone(this._detailScrollTop, this.data.galleryHeightPercent, this._detailViewport);
-    if (detailCoverHidden !== this.data.detailCoverHidden) this.setData({ detailCoverHidden });
+    if (detailCoverHidden !== this.data.detailCoverHidden) {
+      this.setData({ detailCoverHidden });
+      this.syncDetailContrast();
+    }
   },
   updateDetailChrome() {
     this._detailViewport = detailWindow();
     this.setData(detailChrome());
     this.updateDetailTitle();
+  },
+  syncDetailContrast() {
+    setDetailNavContrast(this.data.detailCoverHidden || this.data.loading || !!this.data.error || !this.data.gallery.length);
   },
   onReady() {
     // Re-enable the native menu after the page is mounted as well as on return.
@@ -96,6 +109,7 @@ Page({
   },
   onShow() {
     enterPage(this);
+    this.syncDetailContrast();
     if (this.data.id) showDetailShareMenu();
     this._visible = true;
     this.setData({ loggedIn: hasSession() });
@@ -113,12 +127,14 @@ Page({
     this.updateDetailChrome();
   },
   onUnload() {
+    this._posterGeneration++;
     this.onHide();
     this._contentGeneration++;
     epoch.invalidate();
   },
   onHide() {
     this._visible = false;
+    if (this.data.shareSheetOpen) this.closeShareSheet();
     if (this.data.purchaseSheetOpen) this.setData({ purchaseSheetOpen: false });
     this.clearQuote();
   },
@@ -202,7 +218,10 @@ Page({
     } catch (error) {
       if (epoch.valid(current)) this.setData({ error: message(error) });
     } finally {
-      if (epoch.valid(current)) this.setData({ loading: false });
+      if (epoch.valid(current)) {
+        this.setData({ loading: false });
+        if (this._visible) this.syncDetailContrast();
+      }
     }
   },
   async loadRichContent() {
@@ -296,6 +315,93 @@ Page({
     if (Number.isInteger(index) && this.data.colorPictureRows[index]?.image === url) {
       this.setData({ ["colorPictureRows[" + index + "].image"]: "" });
     }
+  },
+  openShareSheet() {
+    this.setData({ shareSheetOpen: true });
+  },
+  closeShareSheet() {
+    if (this.data.posterBusy) {
+      this._posterGeneration++;
+      this.setData({ shareSheetOpen: false, posterBusy: false });
+    } else this.setData({ shareSheetOpen: false });
+  },
+  async createSharePoster() {
+    const { id, product, posterBusy, posterPath } = this.data;
+    if (posterBusy || posterPath || !id || !product) return;
+    const generation = ++this._posterGeneration;
+    const current = () => this._posterGeneration === generation && this.data.id === id && this.data.shareSheetOpen;
+    this.setData({ posterBusy: true });
+    try {
+      const code = await activityPosterCode(id, 'product');
+      if (!current()) return;
+      const canvas = await new Promise<WechatMiniprogram.Canvas>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("海报画布未准备好，请重试")), 2500);
+        wx.createSelectorQuery().in(this).select("#activity-poster-canvas").fields({ node: true }, (item) => {
+          clearTimeout(timer);
+          const node = item && !Array.isArray(item) ? item.node as WechatMiniprogram.Canvas | undefined : undefined;
+          if (node) resolve(node);
+          else reject(new Error("此设备暂不支持生成海报"));
+        }).exec();
+      });
+      if (!current()) return;
+      const path = await renderActivityPoster(canvas, {
+        id, title: product.name, departure: '', coverUrl: this.data.gallery[0] || product.imageUrl, kind: 'product',
+      }, code, current);
+      if (current() && path) this.setData({ posterPath: path });
+    } catch (error) {
+      if (current()) wx.showToast({ title: message(error), icon: "none" });
+    } finally {
+      if (current()) this.setData({ posterBusy: false });
+    }
+  },
+  closePosterPreview() {
+    this.setData({ posterPath: "" });
+  },
+  previewSharePoster() {
+    const { posterPath } = this.data;
+    if (posterPath) wx.previewImage({ current: posterPath, urls: [posterPath] });
+  },
+  saveSharePoster() {
+    const { posterPath, posterSaving } = this.data;
+    if (!posterPath || posterSaving) return;
+    this.setData({ posterSaving: true });
+    wx.saveImageToPhotosAlbum({
+      filePath: posterPath,
+      success: () => wx.showToast({ title: "已保存到相册", icon: "success" }),
+      fail: () => wx.showToast({ title: "保存失败，请检查相册权限或点大图长按保存", icon: "none", duration: 3000 }),
+      complete: () => this.setData({ posterSaving: false }),
+    });
+  },
+  keepShareSheet() {},
+  // 小程序链接是 #小程序:// 短链，只能由服务端向微信换取；粘贴到聊天即可打开本活动。
+  async copyShareLink() {
+    const id = this.data.id;
+    if (this.data.shareLinkBusy || !id) return;
+    this.setData({ shareLinkBusy: true });
+    let link = "";
+    try {
+      const result = await request<{ link?: string }>(`/shop/products/${id}/share-link`);
+      const candidate = result?.link ?? "";
+      link = /^#小程序:\/\//.test(candidate) ? candidate : "";
+    } catch (_) {
+      // 接口或微信暂不可用：不写剪贴板，提示改用「分享」。
+    } finally {
+      this.setData({ shareLinkBusy: false });
+    }
+    if (!link) {
+      wx.showToast({ title: "链接暂时无法生成，请点「分享」转发", icon: "none", duration: 2500 });
+      return;
+    }
+    wx.setClipboardData({
+      data: link,
+      success: () => {
+        this.setData({ shareSheetOpen: false });
+        wx.showToast({ title: "链接已复制，粘贴给好友即可打开", icon: "none", duration: 2500 });
+      },
+      fail: () => {
+        wx.showToast({ title: "复制失败，请重试", icon: "none", duration: 2500 });
+      },
+    });
   },
   onShareTimeline() {
     return detailTimeline(this.data.id, this.data.product?.name || "野小子装备", this.data.product?.imageUrl || this.data.gallery[0]);

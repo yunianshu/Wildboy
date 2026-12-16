@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { detailChrome, detailCoverRatio, showDetailShareMenu } = require("../dist/utils/detail-cover.js");
+const { detailChrome, detailCoverRatio, setDetailNavContrast, showDetailShareMenu } = require("../dist/utils/detail-cover.js");
 
 test("detail chrome follows the measured notch and reserves the native capsule", () => {
   global.wx = {
@@ -16,6 +16,18 @@ test("detail chrome follows the measured notch and reserves the native capsule",
   assert.equal(detailCoverRatio(800,1600), 200);
   assert.equal(detailCoverRatio(0,1600), 0);
   assert.equal(detailCoverRatio(800,Infinity), 0);
+});
+
+test("the revealed bar uses the page background and switches the system icons to dark", () => {
+  const calls = [];
+  global.wx = { setNavigationBarColor: options => calls.push(options) };
+  setDetailNavContrast(true);
+  setDetailNavContrast(false);
+  assert.equal(calls[0].frontColor, "#000000");
+  assert.equal(calls[0].backgroundColor, "#F6F8F3");
+  assert.equal(calls[1].frontColor, "#ffffff");
+  const css = fs.readFileSync(path.resolve(__dirname,"../dist/styles/detail-cover.wxss"),"utf8");
+  assert.match(css, /\.detail-cover-nav-solid\s*\{\s*background:\s*var\(--rf-bg\)/);
 });
 
 test("a declined native menu request never overwrites Moments with a friend-only menu", () => {

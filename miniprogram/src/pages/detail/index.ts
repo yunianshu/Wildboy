@@ -1,4 +1,5 @@
-import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverRatio, detailWindow, detailTimeline, leaveDetail, showDetailShareMenu } from "../../utils/detail-cover";
+import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverRatio, detailWindow, detailTimeline, leaveDetail, setDetailNavContrast, showDetailShareMenu } from "../../utils/detail-cover";
+import { activityPosterCode, renderActivityPoster } from "../../utils/activity-poster";
 import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
 import { loadContent, ContentBlock } from "../../utils/content";
 import {
@@ -143,6 +144,7 @@ Page({
   _attendeeGeneration: 0,
   _hasEntered: false,
   _verifiedSignupSession: undefined as number | undefined,
+  _posterGeneration: 0,
   _detailScrollTop: 0,
   _detailViewport: { width: 375, height: 800 },
   data: {
@@ -186,6 +188,9 @@ Page({
     cancelling: false,
     shareSheetOpen: false,
     shareLinkBusy: false,
+    posterBusy: false,
+    posterPath: "",
+    posterSaving: false,
   },
   onLoad(options) {
     const id = safeId(options.id);
@@ -200,12 +205,18 @@ Page({
   },
   updateDetailTitle() {
     const detailCoverHidden = detailCoverGone(this._detailScrollTop, this.data.coverRatio, this._detailViewport);
-    if (detailCoverHidden !== this.data.detailCoverHidden) this.setData({ detailCoverHidden });
+    if (detailCoverHidden !== this.data.detailCoverHidden) {
+      this.setData({ detailCoverHidden });
+      this.syncDetailContrast();
+    }
   },
   updateDetailChrome() {
     this._detailViewport = detailWindow();
     this.setData(detailChrome());
     this.updateDetailTitle();
+  },
+  syncDetailContrast() {
+    setDetailNavContrast(this.data.detailCoverHidden || this.data.loading || !!this.data.error || !this.data.activity?.coverUrl);
   },
   onReady() {
     // Re-enable the native menu after the page is mounted as well as on return.
@@ -217,6 +228,7 @@ Page({
       this._hasEntered = true;
       enterPage(this);
     }
+    this.syncDetailContrast();
     resumeAppDialogs(this);
     if (this.data.id) {
       showDetailShareMenu();
@@ -230,6 +242,10 @@ Page({
     if (this.data.attendeeSheetOpen) this.closeAttendeeSheet();
     epoch.invalidate();
     this._attendeeGeneration++;
+    if (this.data.posterBusy) {
+      this._posterGeneration++;
+      this.setData({ posterBusy: false });
+    }
     this.setData({
       cancelling: false,
       navPickerOpen: false,
@@ -237,6 +253,7 @@ Page({
     });
   },
   onUnload() {
+    this._posterGeneration++;
     suspendAppDialogs(this, false);
     this._contentGeneration++;
     this._navMeasurement++;
@@ -335,6 +352,7 @@ Page({
           activeOrder: currentSession && activeOrder ? { id: activeOrder.id } : null,
           registrationError: currentSession ? registrationError : hasSession() ? "登录状态已变化，请重试" : "",
         });
+        this.syncDetailContrast();
       }
     }
   },
@@ -582,7 +600,57 @@ Page({
     this.setData({ shareSheetOpen: true });
   },
   closeShareSheet() {
-    this.setData({ shareSheetOpen: false });
+    if (this.data.posterBusy) {
+      this._posterGeneration++;
+      this.setData({ shareSheetOpen: false, posterBusy: false });
+    } else this.setData({ shareSheetOpen: false });
+  },
+  async createSharePoster() {
+    const { id, activity, posterBusy, posterPath } = this.data;
+    if (posterBusy || posterPath || !id || !activity) return;
+    const generation = ++this._posterGeneration;
+    const current = () => this._posterGeneration === generation && this.data.id === id && this.data.shareSheetOpen;
+    this.setData({ posterBusy: true });
+    try {
+      const code = await activityPosterCode(id);
+      if (!current()) return;
+      const canvas = await new Promise<WechatMiniprogram.Canvas>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("海报画布未准备好，请重试")), 2500);
+        wx.createSelectorQuery().in(this).select("#activity-poster-canvas").fields({ node: true }, (item) => {
+          clearTimeout(timer);
+          const node = item && !Array.isArray(item) ? item.node as WechatMiniprogram.Canvas | undefined : undefined;
+          if (node) resolve(node);
+          else reject(new Error("此设备暂不支持生成海报"));
+        }).exec();
+      });
+      if (!current()) return;
+      const path = await renderActivityPoster(canvas, {
+        id, title: activity.title, departure: this.data.departureTime, coverUrl: activity.coverUrl,
+      }, code, current);
+      if (current() && path) this.setData({ posterPath: path });
+    } catch (error) {
+      if (current()) wx.showToast({ title: message(error), icon: "none" });
+    } finally {
+      if (current()) this.setData({ posterBusy: false });
+    }
+  },
+  closePosterPreview() {
+    this.setData({ posterPath: "" });
+  },
+  previewSharePoster() {
+    const { posterPath } = this.data;
+    if (posterPath) wx.previewImage({ current: posterPath, urls: [posterPath] });
+  },
+  saveSharePoster() {
+    const { posterPath, posterSaving } = this.data;
+    if (!posterPath || posterSaving) return;
+    this.setData({ posterSaving: true });
+    wx.saveImageToPhotosAlbum({
+      filePath: posterPath,
+      success: () => wx.showToast({ title: "已保存到相册", icon: "success" }),
+      fail: () => wx.showToast({ title: "保存失败，请检查相册权限或点大图长按保存", icon: "none", duration: 3000 }),
+      complete: () => this.setData({ posterSaving: false }),
+    });
   },
   keepShareSheet() {},
   // 小程序链接是 #小程序:// 短链，只能由服务端向微信换取；粘贴到聊天即可打开本活动。

@@ -59,7 +59,8 @@ test('detail bottom action bar keeps accessible 44px shortcut targets and custom
   const app = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../src/app.json'), 'utf8'));
   assert.equal(config.navigationStyle, 'custom');
   assert.match(markup, /bindtap="backFromDetail"/);
-  assert.match(markup, /分享到朋友圈/);
+  assert.match(markup, /bindtap="createSharePoster"/);
+  assert.match(markup, /bindtap="saveSharePoster"/);
   assert.notEqual(app.window.navigationStyle, 'custom');
   assert.match(css, /\.article-page \.detail-action-bar\s*{[^}]*display:\s*flex/);
   assert.match(css, /\.article-page button\.action-icon-btn\s*{[^}]*min-width:\s*44px\s*!important[^}]*min-height:\s*44px/);

@@ -1,9 +1,8 @@
 <view class="back-space page-motion {{pageMotionClass}}">
   <view class="detail-cover-nav {{detailCoverHidden || !gallery.length || loading || error ? 'detail-cover-nav-solid' : ''}}" style="padding-top: {{detailNavTop}}px; padding-right: calc(16px + {{detailNavRight}}px)">
     <view class="detail-cover-nav-row" style="height: {{detailNavHeight}}px">
-      <button class="detail-cover-back" hover-class="detail-cover-back-pressed" bindtap="backFromDetail" aria-label="返回"><image class="detail-cover-back-icon" src="/assets/icons-slate/detail-back.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
+      <button class="detail-cover-back" hover-class="detail-cover-back-pressed" bindtap="backFromDetail" aria-label="返回"><image class="detail-cover-back-icon" src="{{detailCoverHidden || !gallery.length || loading || error ? '/assets/icons-slate/detail-back-dark.svg' : '/assets/icons-slate/detail-back.svg'}}" mode="aspectFit" aria-hidden="{{true}}" /></button>
       <text class="detail-cover-nav-title" wx:if="{{detailCoverHidden || !gallery.length || loading || error}}">商品详情</text>
-      <button wx:if="{{product && !loading && !error}}" open-type="share" class="detail-cover-share" aria-label="分享商品" hover-class="detail-cover-share-pressed"><image class="share-icon" src="/assets/icons-slate/share.svg" mode="aspectFit" aria-hidden="{{true}}" /></button>
     </view>
   </view>
   <ui-state wx:if="{{loading}}" style="padding-top: {{detailNavBottom}}px" kind="loading">正在读取商品…</ui-state>
@@ -61,6 +60,10 @@
         <image class="purchase-consult-icon" src="/assets/icons-slate/consult.svg" mode="aspectFit" aria-hidden="{{true}}" />
         <text>咨询</text>
       </button>
+      <button bindtap="openShareSheet" class="purchase-consult purchase-share" hover-class="purchase-consult-pressed" aria-label="分享商品">
+        <image class="purchase-consult-icon" src="/assets/icons-slate/share.svg" mode="aspectFit" aria-hidden="{{true}}" />
+        <text>分享</text>
+      </button>
       <view class="purchase-total"><text>{{!savedPurchaseLines.length && memberTotalText ? '优惠后合计' : '合计'}}</text><text class="amount-strong">{{savedPurchaseLines.length ? purchaseRowsTotal : (memberTotalText || totalText)}}</text></view><button class="primary" disabled="{{!product.stock}}" bindtap="buy">{{product.stock ? '立即购买' : '暂时售罄'}}</button></view>
     <view wx:if="{{purchaseSheetOpen}}" class="purchase-sheet-layer">
       <view class="purchase-sheet-mask" catchtap="closePurchaseSheet" catchtouchmove="keepPurchasePageStill" />
@@ -117,6 +120,40 @@
     </view>
   </block>
 </view>
+
+<view wx:if="{{shareSheetOpen}}" class="nav-sheet-mask product-share-mask" catchtap="closeShareSheet" catchtouchmove="keepShareSheet">
+  <view class="nav-sheet share-sheet" catchtap="keepShareSheet" aria-role="dialog" aria-modal="true" aria-label="分享商品">
+    <view class="nav-sheet-head">
+      <text class="nav-sheet-title">{{posterPath ? "商品海报" : "分享商品"}}</text>
+    </view>
+    <block wx:if="{{posterPath}}">
+      <image class="activity-poster-preview" src="{{posterPath}}" mode="aspectFit" bindtap="previewSharePoster" aria-label="放大商品海报" />
+      <view class="share-hint">保存到相册后，打开微信朋友圈选这张图发布</view>
+      <button class="primary ui-button ui-button-block" bindtap="saveSharePoster" loading="{{posterSaving}}" disabled="{{posterSaving}}">保存到相册</button>
+      <button class="text-button activity-poster-back" bindtap="closePosterPreview">返回分享选项</button>
+    </block>
+    <block wx:else>
+    <view class="share-options">
+      <button open-type="share" class="share-option" hover-class="action-pressed" bindtap="closeShareSheet" aria-label="微信转发给好友">
+        <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/share.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+        <text class="share-option-label">分享</text>
+      </button>
+      <button class="share-option" hover-class="action-pressed" bindtap="copyShareLink" aria-label="复制小程序链接">
+        <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/link.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+        <text class="share-option-label">{{shareLinkBusy ? '生成中…' : '小程序链接'}}</text>
+      </button>
+      <button class="share-option" hover-class="action-pressed" bindtap="createSharePoster" disabled="{{posterBusy}}" aria-label="生成商品海报">
+        <view class="share-option-icon"><image class="share-option-img" src="/assets/icons-slate/poster.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+        <text class="share-option-label">{{posterBusy ? '生成中…' : '生成海报'}}</text>
+      </button>
+    </view>
+    <button class="secondary ui-button ui-button-block" hover-class="button-hover" bindtap="closeShareSheet">取消</button>
+    </block>
+  </view>
+</view>
+
+
+<canvas wx:if="{{posterBusy}}" type="2d" id="activity-poster-canvas" class="activity-poster-canvas" aria-hidden="{{true}}" />
 
 <template name="quantity-controls">
   <view class="quantity-row {{compact ? 'quantity-compact' : ''}}" aria-label="购买数量"><view wx:if="{{!compact}}"><view class="section-title small-title">购买数量</view><view class="muted">单种商品最多 99 件</view></view><view class="stepper"><button data-delta="-1" bindtap="changeQuantity" disabled="{{quantity <= 1}}" aria-label="减少购买数量"><image class="step-icon" src="/assets/icons-slate/minus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button><text>{{quantity}}</text><button data-delta="1" bindtap="changeQuantity" disabled="{{quantity >= stock || quantity >= 99}}" aria-label="增加购买数量"><image class="step-icon" src="/assets/icons-slate/plus.svg" mode="aspectFit" aria-hidden="{{true}}" /></button></view></view>

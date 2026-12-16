@@ -33,6 +33,16 @@ export function detailCoverRatio(width: number, height: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
+export function setDetailNavContrast(lightBackground: boolean) {
+  try {
+    wx.setNavigationBarColor?.({
+      frontColor: lightBackground ? "#000000" : "#ffffff",
+      backgroundColor: lightBackground ? "#F6F8F3" : "#20372C",
+      fail() {},
+    });
+  } catch (_) { /* The custom title/back contrast still follows WXSS. */ }
+}
+
 export function leaveDetail(fallback: "/pages/activities/index" | "/pages/shop/index") {
   wx.navigateBack({ fail: () => wx.switchTab({ url: fallback }) });
 }

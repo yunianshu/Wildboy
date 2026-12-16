@@ -56,13 +56,16 @@ public class SecurityConfig {
                         "/api/v1/activities/*",
                         "/api/v1/activities/*/attendees",
                         "/api/v1/activities/*/share-link",
+                        "/api/v1/activities/*/poster-code",
                         "/api/v1/shop/products",
                         "/api/v1/shop/products/*",
                         "/api/v1/shop/categories",
                         "/api/v1/activity-categories",
                         "/api/v1/activities/*/content",
                         "/api/v1/media/*",
-                        "/api/v1/shop/products/*/content")
+                        "/api/v1/shop/products/*/content",
+                        "/api/v1/shop/products/*/share-link",
+                        "/api/v1/shop/products/*/poster-code")
                     .permitAll()
                     .requestMatchers("/api/v1/payments/wechat/notify", "/api/v1/payments/wechat/refund-notify", "/api/v1/payments/wechat/activity-notify", "/api/v1/payments/wechat/activity-refund-notify")
                     .permitAll()

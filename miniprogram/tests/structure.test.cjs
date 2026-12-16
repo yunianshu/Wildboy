@@ -141,10 +141,12 @@ test("product gallery preserves original proportions for both single photos and 
   assert.match(styles, /\.product-swiper\s*\{[^}]*position:\s*absolute[^}]*height:\s*100%/);
 });
 
-test("the product cover has one accessible native share icon beside the image preview", () => {
+test("product sharing sits after consultation in the bottom bar, not over the cover", () => {
   const markup = fs.readFileSync(path.join(root, "pages/product/index.wxml"), "utf8");
   assert.match(markup, /bindtap="previewImage"/);
-  assert.match(markup, /<button[^>]*open-type="share" class="detail-cover-share" aria-label="分享商品"[^>]*>\s*<image[^>]*src="\/assets\/icons-slate\/share\.svg"[^>]*\/>\s*<\/button>/);
+  const footer = markup.slice(markup.indexOf('class="sticky-action purchase-bar"'));
+  assert.doesNotMatch(markup.slice(0, markup.indexOf('class="sticky-action purchase-bar"')), /open-type="share"/);
+  assert.match(footer, /open-type="contact"[\s\S]*?<button bindtap="openShareSheet" class="purchase-consult purchase-share"[^>]*aria-label="分享商品"[^>]*>\s*<image[^>]*src="\/assets\/icons-slate\/share\.svg"[^>]*\/>\s*<text>分享<\/text>[\s\S]*?class="purchase-total"/);
   assert.equal((markup.match(/open-type="share"/g) || []).length, 1);
   assert.match(markup, /class="price-line"[\s\S]*?登录后查看会员价[\s\S]*?class="quantity-row\s/);
   const styles = fs.readFileSync(path.join(root, "pages/product/index.wxss"), "utf8");

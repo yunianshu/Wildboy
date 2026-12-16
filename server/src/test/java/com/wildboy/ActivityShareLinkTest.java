@@ -64,6 +64,7 @@ class ActivityShareLinkTest {
   @Autowired ActivityService activities;
   @Autowired WechatNotificationGateway gateway;
   @Autowired WechatShortLinkService shortLinks;
+  @Autowired WechatActivityCodeService posterCodes;
 
   private MockRestServiceServer wechat;
   private final List<Runnable> restores = new ArrayList<>();
@@ -90,6 +91,7 @@ class ActivityShareLinkTest {
     RestClient client = builder.build();
     swap(gateway, "client", client);
     swap(shortLinks, "client", client);
+    swap(posterCodes, "client", client);
   }
 
   @AfterEach
@@ -131,6 +133,30 @@ class ActivityShareLinkTest {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.link").value(LINK))
           .andExpect(jsonPath("$.title").value(shownTitle));
+    wechat.verify();
+  }
+
+  @Test
+  void posterCodeIsPublicOnlyForReleasedActivitiesAndCachesWechatImage() throws Exception {
+    final String png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBGoAAAAASUVORK5CYII=";
+    var draft = activities.create(input("海报测试", "摘要", "说明"), actorId);
+    String url = "/api/v1/activities/" + draft.id() + "/poster-code";
+    mvc.perform(get(url)).andExpect(status().isNotFound());
+    activities.publish(draft.id(), draft.version(), actorId);
+    swap(gateway, "appId", APP);
+    swap(gateway, "secret", "poster-test-secret");
+    wechat.expect(requestTo(WECHAT + "/cgi-bin/token?grant_type=client_credential&appid=" + APP
+            + "&secret=poster-test-secret"))
+        .andRespond(withSuccess("{\"access_token\":\"" + TOKEN + "\",\"expires_in\":7200}", MediaType.APPLICATION_JSON));
+    wechat.expect(requestTo(WECHAT + "/wxa/getwxacode?access_token=" + TOKEN))
+        .andExpect(method(HttpMethod.POST))
+        .andExpect(content().json("{\"path\":\"pages/detail/index?id=" + draft.id() + "\",\"width\":430}", JsonCompareMode.STRICT))
+        .andRespond(withSuccess(Base64.getDecoder().decode(png), MediaType.IMAGE_PNG));
+    for (int i = 0; i < 2; i++) {
+      mvc.perform(get(url)).andExpect(status().isOk())
+          .andExpect(jsonPath("$.format").value("png"))
+          .andExpect(jsonPath("$.imageBase64").value(png));
+    }
     wechat.verify();
   }
 

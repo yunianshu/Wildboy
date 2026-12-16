@@ -30,7 +30,7 @@
   color: white;
   pointer-events: none;
 }
-.detail-cover-nav-solid { background: #20372c; }
+.detail-cover-nav-solid { background: var(--rf-bg); color: var(--rf-ink); }
 .detail-cover-nav-row { display: flex; align-items: center; min-width: 0; gap: 12px; }
 button.detail-cover-back {
   pointer-events: auto;
@@ -39,11 +39,6 @@ button.detail-cover-back {
   background: transparent;
 }
 button.detail-cover-back-pressed { background: rgba(255, 255, 255, .18); }
+.detail-cover-nav-solid button.detail-cover-back-pressed { background: var(--rf-soft); }
 .detail-cover-back-icon { width: 22px; height: 22px; }
 .detail-cover-nav-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
-button.detail-cover-share {
-  margin: 0 0 0 auto; padding: 0; width: 44px; min-width: 44px; height: 40px; border-radius: 20px;
-  display: flex; align-items: center; justify-content: center; pointer-events: auto; background: var(--rf-surface);
-}
-button.detail-cover-share-pressed { background: var(--rf-soft); }
-.detail-cover-share .share-icon { width: 20px; height: 20px; }
