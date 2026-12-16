@@ -30,7 +30,7 @@ class PublicShareControllerTest {
         PublicShareController.safeImage("/api/v1/media/cover"));
     var body = PublicShareController.render(new PublicShareController.ShareItem(
         "活动详情", "朋友<script>", "<img onerror=alert(1)> & 两人", "", "¥5.00",
-        List.of(), List.of(), List.of(), null, "<p>正文<script>bad()</script></p>", "去小程序报名", "活动暂停"),
+        List.of(), List.of(), List.of(), null, "<p>正文<script>bad()</script></p>", "立即报名", "活动暂停", "", "", List.of(), List.of(), "", ""),
         "https://example.test");
     assertTrue(body.contains("朋友&lt;script&gt;"));
     assertTrue(body.contains("&lt;img onerror=alert(1)&gt; &amp; 两人"));
@@ -70,7 +70,10 @@ class PublicShareControllerTest {
     for (var expected : List.of("儿童款", "成人款", "草绿", "35、36", "¥5.00 起", "耐磨材质",
         "table-scroll", "/assets/gear.png", "rear.jpg", "green.jpg")) assertTrue(body.contains(expected), expected);
     assertTrue(body.contains("/share/product/p1/open"));
-    assertTrue(body.contains("去小程序购买"));
+    assertTrue(body.contains(">立即购买</button>"));
+    assertFalse(body.contains("去小程序购买"));
+    assertTrue(body.indexOf("<div class=\"top-gallery\">") < body.indexOf("<h1>雨衣</h1>"));
+    assertTrue(body.indexOf("<h2>商品说明</h2>") < body.indexOf("<h2>装备细节</h2>"));
     verify(shop).product("p1", false);
     verifyNoInteractions(links, codes);
     var target = java.net.URI.create("https://wxaurl.cn/ExactProduct");
@@ -87,14 +90,16 @@ class PublicShareControllerTest {
   }
 
   @Test void activityTimeIsDisplayedInClubTimezone() {
-    var start = OffsetDateTime.parse("2026-12-18T00:30:00Z");
+    var start = OffsetDateTime.parse("2099-12-18T00:30:00Z");
     var a = new Models.Activity("public-1", "Hiking", Models.Category.values()[0], "", List.of(),
         "summary", "description", "", "", start, start.plusHours(3), start.minusDays(1),
         20, 0, "PUBLISHED", 0, "CNY", 1, start.minusDays(2), start.minusDays(1), false, 0, 0, List.of());
     var activities = mock(ActivityService.class);
     when(activities.publicDetail("public-1")).thenReturn(a);
     var response = new PublicShareController(activities, mock(ShopService.class), mock(ContentService.class), mock(WechatWebLinkService.class), mock(WechatActivityCodeService.class)).page("activity", "public-1");
-    assertTrue(response.getBody().contains("2026年12月18日 08:30"));
+    assertTrue(response.getBody().contains("2099年12月18日 08:30"));
+    assertTrue(response.getBody().contains(">免费报名</button>"));
+    assertTrue(response.getBody().indexOf("<h2>集合位置</h2>") < response.getBody().indexOf("<h2>线路介绍</h2>"));
     assertTrue(response.getHeaders().getContentType().toString().startsWith("text/html"));
     assertEquals("no-store", response.getHeaders().getCacheControl());
   }

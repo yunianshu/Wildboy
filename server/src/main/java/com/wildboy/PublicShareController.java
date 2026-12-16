@@ -44,11 +44,17 @@ public class PublicShareController {
   record Fact(String label, String value) {}
   record ShareItem(String type, String title, String description, String cover, String fact,
       List<Fact> facts, List<String> gallery, List<String> gear, String precautions,
-      String rich, String action, String closed) {}
+      String rich, String action, String closed, String meta, String summary,
+      List<Fact> ratings, List<Fact> steps, String original, String stock) {}
   private static <T> List<T> list(List<T> values) { return values == null ? List.of() : values; }
   private static boolean present(String text) { return text != null && !text.isBlank(); }
   private static void add(List<Fact> facts, String label, String value) {
     if (present(value)) facts.add(new Fact(label, value));
+  }
+
+  private static void stars(List<Fact> facts, String label, Integer score) {
+    if (score == null || score <= 0 || score > 5) return;
+    add(facts, label, "★".repeat(score) + "☆".repeat(5 - score));
   }
 
   private static String time(OffsetDateTime value) { return value == null ? "" : CLUB_TIME.format(value); }
@@ -63,34 +69,42 @@ public class PublicShareController {
       case "activity" -> {
         var a = activities.publicDetail(id);
         var facts = new ArrayList<Fact>();
-        add(facts, "出发时间", time(a.startAt()));
         add(facts, "结束时间", time(a.endAt()));
         add(facts, "报名截止", time(a.registrationDeadline()));
         add(facts, "活动地点", a.location());
         add(facts, "集合位置", a.meetingPoint());
         add(facts, "上车点", String.join("、", list(a.boardingPoints())));
-        add(facts, "分类", a.categoryName());
-        if (a.capacity() > 0) add(facts, "活动人数上限", String.valueOf(a.capacity()));
-        for (var option : a.priceOptions()) add(facts, option.name(), price(option.priceCents()));
+        if (a.capacity() > 0) add(facts, "同行名额", "共 " + a.capacity() + " 位，已占 " + a.registeredCount() + " 位");
+        if (a.priceOptions().isEmpty()) add(facts, "标准费用", price(a.priceCents()));
+        else add(facts, "报名档位", String.join("\n", a.priceOptions().stream()
+            .map(o -> o.name() + " · " + price(o.priceCents())).toList()));
+        var ratings = new ArrayList<Fact>();
+        var steps = new ArrayList<Fact>();
         if (a.routeDetails() != null) {
           var route = a.routeDetails();
-          if (route.intensity() != null) add(facts, "活动强度", route.intensity() + " / 5");
-          if (route.climbing() != null) add(facts, "爬升难度", route.climbing() + " / 5");
-          for (var step : list(route.steps())) add(facts, step.time(), step.text());
+          stars(ratings, "强度", route.intensity());
+          stars(ratings, "风景", route.scenery());
+          stars(ratings, "攀爬", route.climbing());
+          stars(ratings, "补水", route.water());
+          for (var step : list(route.steps())) add(steps, step.time(), step.text());
         }
         int minimum = a.priceOptions().stream().mapToInt(Models.ActivityPriceOption::priceCents).min().orElse(a.priceCents());
         boolean varies = a.priceOptions().stream().anyMatch(o -> o.priceCents() != minimum);
         String closed = "";
         var now = OffsetDateTime.now();
         if ("CANCELLED".equals(a.status())) closed = "活动已取消";
-        else if (a.endAt() != null && !now.isBefore(a.endAt())) closed = "活动已结束";
-        else if (!"PUBLISHED".equals(a.status()) || (a.registrationDeadline() != null && !now.isBefore(a.registrationDeadline()))
-            || (a.startAt() != null && !now.isBefore(a.startAt())))
-          closed = "报名已截止";
-        yield new ShareItem("活动详情", a.title(), present(a.description()) ? a.description() : a.summary(),
+        else if (!"PUBLISHED".equals(a.status())) closed = "暂未开放";
+        else if (a.registrationDeadline() == null || !now.isBefore(a.registrationDeadline())
+            || a.startAt() == null || !now.isBefore(a.startAt())) closed = "报名已截止";
+        else if (a.priceCents() < 0) closed = "价格待核对";
+        else if (a.registeredCount() >= a.capacity()) closed = "名额已满";
+        String meta = String.join(" · ", java.util.stream.Stream.of(a.categoryName(),
+            a.startAt() == null ? "" : time(a.startAt()) + " 出发").filter(PublicShareController::present).toList());
+        yield new ShareItem("活动详情", a.title(), a.description(),
             safeImage(a.coverUrl()), price(minimum) + (varies ? " 起" : ""), facts, list(a.galleryUrls()),
             list(a.recommendedGearUrls()), a.precautions(), details ? content.shareHtml(kind, id) : "",
-            "去小程序报名", closed);
+            a.usesActivityOrders() ? "立即报名" : "免费报名", closed,
+            meta, a.summary(), ratings, steps, "", "");
       }
       case "product" -> {
         var p = shop.product(id, false);
@@ -110,7 +124,10 @@ public class PublicShareController {
         }
         yield new ShareItem("商品详情", p.name(), p.description(), safeImage(p.imageUrl()),
             price(cents) + (range ? " 起" : ""), facts, new ArrayList<>(gallery), List.of(), null,
-            details ? content.shareHtml(kind, id) : "", "去小程序购买", p.stock() > 0 ? "" : "暂时售罄");
+            details ? content.shareHtml(kind, id) : "", "立即购买", p.stock() > 0 ? "" : "暂时售罄",
+            "", "", List.of(), List.of(), p.originalPriceCents() > cents ? price(p.originalPriceCents()) : "",
+            (p.soldQuantity() == null ? "" : "已售 " + p.soldQuantity() + " 件 · ")
+                + (p.stock() > 0 ? "剩余 " + p.stock() + " 件" : "暂时售罄"));
       }
       default -> throw ApiException.notFound();
     };
@@ -157,38 +174,77 @@ public class PublicShareController {
         (css.equals("cover") ? " fetchpriority=\"high\"" : " loading=\"lazy\" decoding=\"async\"") + ">";
   }
 
+  private static List<String> photos(List<String> gallery, String cover) {
+    return gallery.stream().map(PublicShareController::safeImage).filter(p -> present(p) && !p.equals(cover))
+        .distinct().toList();
+  }
+
+  private static String section(String title, String content) {
+    return !present(content) ? "" : "<section><h2>" + escaped(title) + "</h2><div class=\"section-body\">"
+        + content + "</div></section>";
+  }
+
   private static String gallery(String title, List<String> gallery, String cover) {
-    var photos = gallery.stream().map(PublicShareController::safeImage).filter(p -> present(p) && !p.equals(cover))
-        .distinct().map(p -> img("gallery-image", p)).toList();
-    return photos.isEmpty() ? "" : "<section><h2>" + title + "</h2>" + String.join("", photos) + "</section>";
+    var pictures = photos(gallery, cover);
+    if (pictures.isEmpty()) return "";
+    String items = String.join("", pictures.stream().map(p -> img("gallery-image", p)).toList());
+    return present(title) ? section(title, items) : "<section class=\"gallery-only\">" + items + "</section>";
+  }
+
+  private static String prose(String value) {
+    return present(value) ? "<div class=\"copy\">" + escaped(value) + "</div>" : "";
+  }
+
+  private static String facts(String title, List<Fact> values) {
+    if (values.isEmpty()) return "";
+    return section(title, "<dl>" + String.join("", values.stream()
+        .map(f -> "<div><dt>" + escaped(f.label()) + "</dt><dd>" + escaped(f.value()) + "</dd></div>").toList()) + "</dl>");
+  }
+
+  private static String productPhotos(ShareItem info) {
+    var images = new ArrayList<String>();
+    if (present(info.cover())) images.add(info.cover());
+    images.addAll(photos(info.gallery(), info.cover()));
+    if (images.isEmpty()) return "";
+    if (images.size() == 1) return img("cover", images.getFirst());
+    return "<div class=\"top-gallery\"><div class=\"slides\" tabindex=\"0\" aria-label=\"横向滑动查看商品图片\">"
+        + img("cover", images.getFirst())
+        + String.join("", images.stream().skip(1).map(url -> img("gallery-image", url)).toList())
+        + "</div><span class=\"photo-count\">" + images.size() + " 张图片</span></div>";
   }
 
   static String render(ShareItem info, String url) {
-    String photo = present(info.cover()) ? img("cover", info.cover()) : "";
+    boolean activity = "活动详情".equals(info.type());
+    String photo = activity ? (present(info.cover()) ? img("cover", info.cover()) : "") : productPhotos(info);
     String meta = present(info.cover()) ? "<meta property=\"og:image\" content=\"" + escaped(info.cover()) + "\">" : "";
-    String facts = info.facts().isEmpty() ? "" : "<section><h2>基本信息</h2><dl>" +
-        info.facts().stream().map(f -> "<div><dt>" + escaped(f.label()) + "</dt><dd>" + escaped(f.value()) + "</dd></div>")
-            .reduce("", String::concat) + "</dl></section>";
     String rich = webRich(info.rich());
-    String tail = present(info.closed()) ? "" : """
-        <footer class="action">
+    String graphic = present(rich) ? "<div class=\"rich\">" + rich + "</div>" : "";
+    String heading = "<div class=\"detail-head\"><h1>" + escaped(info.title()) + "</h1>";
+    if (activity) {
+      if (present(info.meta())) heading += "<p class=\"meta\">" + escaped(info.meta()) + "</p>";
+      heading += prose(info.summary());
+    } else {
+      heading += "<div class=\"price-line\"><div><strong>" + escaped(info.fact()) + "</strong>"
+          + (present(info.original()) ? "<del>" + escaped(info.original()) + "</del>" : "")
+          + "</div><span>" + escaped(info.stock()) + "</span></div>";
+    }
+    heading += "</div>";
+    String blocks = activity
+        ? facts("集合位置", info.facts()) + gallery("", info.gallery(), info.cover())
+            + section("线路介绍", prose(info.description())) + section("活动详情", graphic)
+            + facts("线路星标", info.ratings()) + facts("线路流程", info.steps())
+            + gallery("建议装备", info.gear(), "") + section("注意事项", prose(info.precautions()))
+        : section("商品说明", prose(info.description())) + section("装备细节", graphic) + facts("商品规格", info.facts())
+            + "<p class=\"notice\">价格与库存以下单确认为准。</p>";
+    String action = present(info.closed())
+        ? "<button type=\"button\" disabled>" + escaped(info.closed()) + "</button>"
+        : """
           <form method="post" action="%s/open">
             <button type="submit">%s</button>
           </form>
           <a class="quiet" href="%s/mini">用微信扫码打开</a>
-        </footer>
-        """.formatted(escaped(url), escaped(info.action()), escaped(url));
-    String body = photo + "<h1>" + escaped(info.title()) + "</h1><p class=\"fact\">" + escaped(info.fact()) + "</p>"
-        + (present(info.closed()) ? "<p class=\"state\">" + escaped(info.closed()) + "</p>" : "")
-        + facts
-        + (present(info.description()) ? "<section><h2>" + ("活动详情".equals(info.type()) ? "线路介绍" : "商品介绍")
-            + "</h2><div class=\"copy\">" + escaped(info.description()) + "</div></section>" : "")
-        + (present(rich) ? "<section><h2>图文详情</h2><div class=\"rich\">" + rich + "</div></section>" : "")
-        + gallery("更多图片", info.gallery(), info.cover())
-        + gallery("建议装备", info.gear(), "")
-        + (present(info.precautions()) ? "<section><h2>注意事项</h2><div class=\"copy\">"
-            + escaped(info.precautions()) + "</div></section>" : "") + tail;
-    return document(info, url, meta, body);
+          """.formatted(escaped(url), escaped(info.action()), escaped(url));
+    return document(info, url, meta, photo + heading + blocks + "<footer class=\"action\">" + action + "</footer>");
   }
 
   private static String document(ShareItem info, String url, String meta, String body) {
@@ -198,23 +254,35 @@ public class PublicShareController {
         <title>%s · 野小子户外</title>
         <meta property="og:title" content="%s"><meta property="og:url" content="%s">%s
         <style>
-        :root{color-scheme:light;background:#F6F8F3;color:#20372C;font:16px/1.65 system-ui,sans-serif}
-        body{margin:0}main{max-width:720px;margin:auto;padding:0 18px 16px;overflow-wrap:anywhere}
-        .brand{padding:16px 0;color:#456353;font-size:14px;font-weight:650}
-        h1{margin:18px 0 4px;font-size:clamp(26px,5vw,38px);line-height:1.24}
-        h2{margin:0 0 10px;font-size:19px}
-        section{margin-top:20px;padding:15px 0 0;border-top:1px solid #dce6db}
+        :root{color-scheme:light;background:#F6F8F3;color:#20372C;font:15px/1.65 system-ui,sans-serif}
+        *{box-sizing:border-box}body{margin:0}main{max-width:720px;min-height:100vh;margin:auto;padding-bottom:116px;overflow-wrap:anywhere}
+        .brand{padding:12px 16px;color:#456353;font-size:13px;font-weight:650}
+        .detail-head{background:#fff;padding:16px 16px 18px}.detail-head .copy{margin-top:8px}
+        h1{margin:0;font-size:24px;line-height:1.4}
+        h2{margin:0;padding:14px 16px 6px;font-size:18px;font-weight:650}
+        .meta{margin:6px 0 0;color:#52665a;font-size:13px}
+        section{margin:12px 16px 0;background:#fff;border-radius:12px;overflow:hidden}
+        .section-body{padding:4px 16px 14px;line-height:1.75}
+        .copy,dd{white-space:pre-wrap}.notice{margin:12px 16px;font-size:13px;color:#52665a}
         .cover,.gallery-image,.rich img{display:block;max-width:100%%;height:auto}
-        .cover,.gallery-image{width:100%%;border-radius:14px}.gallery-image+.gallery-image{margin-top:12px}
+        .cover,.gallery-image{width:100%%}.gallery-image{border-radius:8px}
+        .gallery-only{padding:12px}.gallery-image+.gallery-image{margin-top:8px}
+        .top-gallery{position:relative;background:#e8f0e4}
+        .slides{display:flex;overflow:auto;scroll-snap-type:x mandatory;align-items:center}
+        .slides img{flex:0 0 100%%;scroll-snap-align:start;margin:0;border-radius:0}
+        .photo-count{position:absolute;right:12px;bottom:12px;background:#224433;color:#fff;padding:2px 9px;border-radius:12px;pointer-events:none}
+        .price-line{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:8px}
+        .price-line strong{color:#2b6247;font-size:22px;font-weight:750}
+        .price-line del{margin-left:8px}.price-line span,.price-line del{color:#52665a;font-size:13px}
         .rich .table-scroll,.rich pre{max-width:100%%;overflow:auto}
         .rich td,.rich th{padding:4px 8px;border:1px solid #bdcdbf;min-width:4em}
         .rich table{border-collapse:collapse}.rich a,.quiet{color:#2b6247}
-        .fact{margin:6px 0;font-size:18px;color:#2b6247;font-weight:700}.state{color:#805232}
-        .copy,dd{white-space:pre-wrap}dl{margin:0}
-        dl div{display:grid;grid-template-columns:minmax(5em,30%%) minmax(0,1fr);gap:12px;padding:4px 0}
-        dt{color:#52665a}dd{margin:0}
-        .action{position:sticky;bottom:0;margin-top:20px;padding:10px 0 calc(6px + env(safe-area-inset-bottom));background:#F6F8F3;border-top:1px solid #dce6db;text-align:center}
+        .state{color:#805232}dl{margin:0}
+        dl div{display:grid;grid-template-columns:minmax(5em,25%%) minmax(0,1fr);gap:12px;padding:6px 0}
+        dl div+div{border-top:1px solid #e2e9e1}dt{color:#52665a}dd{margin:0}
+        .action{position:fixed;bottom:0;width:min(100%%,720px);padding:10px 16px calc(4px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #dce6db;text-align:center}
         .action button{display:block;width:100%%;border:0;border-radius:10px;min-height:48px;padding:9px 12px;color:white;background:#2d684c;font:inherit;font-weight:700;cursor:pointer}
+        .action button:disabled{background:#e7eee6;color:#52665a;cursor:default;margin-bottom:6px}
         .quiet{display:inline-flex;align-items:center;min-height:44px;font-size:14px}
         .qr-code{display:block;width:min(70vw,260px);height:auto;margin:16px auto;background:white;border-radius:12px}
         </style></head><body><main>
@@ -251,7 +319,7 @@ public class PublicShareController {
   ResponseEntity<String> mini(@PathVariable String kind, @PathVariable String id) {
     var info = item(kind, id, false);
     var url = shareUrl(kind, id);
-    String body = "<h1>" + escaped(info.title()) + "</h1>";
+    String body = "<div class=\"detail-head\"><h1>" + escaped(info.title()) + "</h1></div>";
     if (present(info.closed())) body += "<p class=\"state\">" + escaped(info.closed()) + "</p>";
     else {
       try {
