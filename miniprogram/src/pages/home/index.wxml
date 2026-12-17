@@ -193,25 +193,23 @@
   </view>
 </view>
 
-<view wx:if="{{popup}}" class="shortcut-mask" catchtap="closePopup" catchtouchmove="keepPopup">
-  <view class="shortcut-dialog motion-dialog-enter" catchtap="keepPopup" aria-role="dialog" aria-modal="true" aria-label="{{popup.title || '图片与说明'}}">
+<view wx:if="{{popup}}" class="shortcut-mask shortcut-mask-animated" catchtap="closePopup" catchtouchmove="keepPopup">
+  <view class="shortcut-dialog shortcut-dialog-animated" catchtap="keepPopup" aria-role="dialog" aria-modal="true" aria-label="{{popup.title || '图片与说明'}}">
     <view class="shortcut-heading">
       <view wx:if="{{popup.title}}" class="shortcut-title">{{popup.title}}</view>
       <button class="shortcut-close" bindtap="closePopup" aria-label="关闭弹窗"><image src="/assets/icons-slate/close.svg" mode="aspectFit" aria-hidden="true" /></button>
     </view>
     <scroll-view scroll-y="{{popupScrollable}}" enhanced show-scrollbar="{{false}}" class="shortcut-body" style="height:{{popupBodyHeight ? popupBodyHeight + 'px' : 'auto'}}">
       <view class="shortcut-content">
-        <view wx:if="{{popupImages.length > 1}}" class="shortcut-multi-qr">
+        <view wx:if="{{popupImages.length}}" class="{{popupImages.length > 1 ? 'shortcut-multi-qr' : 'shortcut-single-qr'}}">
           <view class="shortcut-qr-card" wx:for="{{popupImages}}" wx:key="url">
+            <view class="shortcut-image-frame">
+              <image wx:if="{{!popupFailedImages[index]}}" class="shortcut-image" src="{{item.url}}" mode="aspectFit" show-menu-by-longpress data-url="{{item.url}}" data-index="{{index}}" data-generation="{{popupGeneration}}" bindtap="previewPopupQr" binderror="popupImageFailed" />
+              <view wx:else class="shortcut-image-error" aria-role="status">图片加载失败，请关闭后重试</view>
+            </view>
             <view wx:if="{{item.label}}" class="shortcut-qr-label">{{item.label}}</view>
-            <image class="shortcut-image" src="{{item.url}}" mode="widthFix" show-menu-by-longpress data-url="{{item.url}}" data-generation="{{popupGeneration}}" bindtap="previewPopupQr" bindload="resizePopup" binderror="popupImageFailed" />
           </view>
         </view>
-        <block wx:elif="{{popupImages.length === 1}}">
-          <view wx:if="{{popupImages[0].label}}" class="shortcut-qr-label">{{popupImages[0].label}}</view>
-          <image wx:if="{{!popupImageError}}" class="shortcut-image" src="{{popup.image}}" mode="widthFix" show-menu-by-longpress data-url="{{popup.image}}" data-generation="{{popupGeneration}}" bindtap="previewPopupQr" bindload="resizePopup" binderror="popupImageFailed" />
-        </block>
-        <view wx:if="{{popupImageError}}" class="shortcut-message">图片加载失败，请关闭后重试</view>
         <view wx:if="{{popup.text}}" class="shortcut-text">{{popup.text}}</view>
         <view wx:if="{{!popup.image && !popupImages.length && !popup.text}}" class="shortcut-message">暂未配置内容，请联系主理人。</view>
       </view>

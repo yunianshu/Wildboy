@@ -516,13 +516,13 @@ test("configured popup renders uploaded image and plain text; image failure is e
   assert.match(p.data.popup.image, /\/assets\/uploads\/real.png$/);
   assert.equal(p.data.popup.text, "<b>plain text</b>");
   p.popupImageFailed({
-    currentTarget: { dataset: { generation: p.data.popupGeneration - 1 } },
+    currentTarget: { dataset: { index: 0, generation: p.data.popupGeneration - 1 } },
   });
-  assert.equal(p.data.popupImageError, false);
+  assert.deepEqual(p.data.popupFailedImages, {});
   p.popupImageFailed({
-    currentTarget: { dataset: { generation: p.data.popupGeneration } },
+    currentTarget: { dataset: { index: 0, generation: p.data.popupGeneration } },
   });
-  assert.equal(p.data.popupImageError, true);
+  assert.deepEqual(p.data.popupFailedImages, {0:true});
   p.onHide();
   assert.equal(p.data.popup, null);
 });

@@ -104,7 +104,7 @@ Page({
     noticeOffer: null as NoticeOffer | null,
     popup: null as null | { title: string; text: string; image: string },
     popupImages: [] as HomeQrImage[],
-    popupImageError: false,
+    popupFailedImages: {} as Record<number, boolean>,
     popupGeneration: 0,
     popupBodyHeight: 0,
     popupScrollable: false,
@@ -490,7 +490,7 @@ Page({
           image: firstUrl,
         },
         popupImages: images,
-        popupImageError: false,
+        popupFailedImages: {},
         popupGeneration: this.data.popupGeneration + 1,
         popupBodyHeight: 0,
         popupScrollable: false,
@@ -648,7 +648,7 @@ Page({
     this.setData({
       popup: null,
       popupImages: [],
-      popupImageError: false,
+      popupFailedImages: {},
       popupBodyHeight: 0,
       popupScrollable: false,
     });
@@ -686,22 +686,24 @@ Page({
           POPUP_DIALOG_CHROME - (heading?.height || 44)),
       );
       const contentHeight = Math.ceil(content.height);
-      this.setData({
-        popupBodyHeight: Math.min(contentHeight, maxHeight),
-        popupScrollable: contentHeight > maxHeight,
-      });
+      const popupBodyHeight = Math.min(contentHeight, maxHeight);
+      const popupScrollable = contentHeight > maxHeight;
+      if (popupBodyHeight !== this.data.popupBodyHeight || popupScrollable !== this.data.popupScrollable)
+        this.setData({ popupBodyHeight, popupScrollable });
     });
   },
   onResize() {
     this.resizePopup();
   },
   popupImageFailed(e: WechatMiniprogram.CustomEvent) {
+    const { generation, index } = e.currentTarget.dataset;
+    const i = Number(index);
     if (
-      !this._popupDisposed &&
-      this.data.popup &&
-      Number(e.currentTarget.dataset.generation) === this.data.popupGeneration
-    )
-      this.setData({ popupImageError: true }, () => this.resizePopup());
+      this._popupDisposed || !this.data.popup ||
+      Number(generation) !== this.data.popupGeneration ||
+      !Number.isInteger(i) || !this.data.popupImages[i] || this.data.popupFailedImages[i]
+    ) return;
+    this.setData({ popupFailedImages: { ...this.data.popupFailedImages, [i]: true } });
   },
   allActivities() {
     wx.setStorageSync("wildboy-category", "ALL");

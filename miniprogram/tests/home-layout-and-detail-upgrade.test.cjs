@@ -419,7 +419,7 @@ test("a single QR keeps its configured label and full-size preview", () => {
   home.previewPopupQr({ currentTarget: { dataset: { url: image.url } } });
   assert.deepEqual(preview, { current: image.url, urls: [image.url] });
   const markup = require("node:fs").readFileSync("dist/pages/home/index.wxml", "utf8");
-  assert.match(markup, /popupImages\.length === 1[\s\S]*?{{popupImages\[0\]\.label}}/);
+  assert.match(markup, /shortcut-single-qr[\s\S]*?{{item.label}}/);
 });
 
 test("an explicit empty shortcut image list clears a legacy QR", () => {

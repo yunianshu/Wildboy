@@ -14,16 +14,17 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // The home script hash also includes the configured webpage shortcut.
 // The home layout baseline permits the explicitly requested price/availability alignment only.
 // Home script and markup now host only the copy-article fallback dialog; existing home CSS remains protected.
+// The QR popup reserves a stable image frame and owns its enter animation.
 const protectedFiles = {
-  "pages/home/index.ts": "e8e6b6ccc86d64d0a99885f4bd700b44d946dacca710de52ac445bcfc028bb03",
-  "pages/home/index.wxml": "ae79b3a538fce03b5a2cef756e0a4cbe7ef60e24bca5d4bffe5940c9734b471f",
+  "pages/home/index.ts": "f1938cb50852934a6981911847fa537c7f675a408ea1b13a61fa191b07269745",
+  "pages/home/index.wxml": "750737add1e082c1e0a10f25d19eaab18eda862c3ce0f9bb51cad8d16f767495",
   "pages/home/index.json": "5983938690a29e5e0c2c102a4d679490c6642acaa5b7db74d517b7785c686f12",
   "custom-tab-bar/index.ts": "49c31bba30887b7738d581e0855b4a0385b363c8d2a120845381ce777414f544",
   "custom-tab-bar/index.wxml": "293e5ce2fe4b104aa34447520d06b2f57449b6de0ee951ac99fe5a9f4c088719",
   "styles/motion.wxss": "6040376525990ea8d563df56dc22d0af1818f29b909ab367db8fb5209f3848bb"
 };
 const protectedLayouts = {
-  "pages/home/index.wxss": "d3a913dfec59dbb98f5e45caffe789fe9ff28fb358f713860b83e9cd04e1d018",
+  "pages/home/index.wxss": "9b5bb24563746bc2492db4d1150e8629ead71cba0bc7d01b47af53c66012111b",
   "custom-tab-bar/index.wxss": "0ea3cabea3e9d427c3a031b6392b2459311db03b25998256860e1028101591eb",
   "app.wxss": "037600165cb1510c704d8b44b673b28f994f057704c9951f87a5b25d033eded8",
   "components/ui-state/index.wxss": "88a85d7ba144fc562dbc208aea491020a62588c04db6d3fa3b1b61e65c3846f2"
