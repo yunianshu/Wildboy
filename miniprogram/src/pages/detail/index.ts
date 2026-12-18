@@ -162,6 +162,7 @@ Page({
     consultSessionFrom: "activity",
     contentBlocks: [] as ContentBlock[],
     routeArticleUrl: "",
+    routeArticleLabel: "点击进入",
     contentError: "",
     activity: null as ReturnType<typeof activityView> | null,
     navPoints: [] as NavDisplayItem[],
@@ -520,6 +521,8 @@ Page({
         this.setData({
           contentBlocks: document.blocks,
           routeArticleUrl: safeWechatArticleUrl(document.routeArticleUrl ?? ""),
+          routeArticleLabel: typeof document.routeArticleLabel === "string"
+            ? document.routeArticleLabel.trim().slice(0, 32) || "点击进入" : "点击进入",
           contentError: "",
         });
     } catch (_) {

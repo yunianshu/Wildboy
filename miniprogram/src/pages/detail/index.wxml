@@ -67,10 +67,10 @@
     </view>
     <view wx:if="{{routeArticleUrl}}" class="article-section route-article-section">
       <button class="route-article-card"
-        bindtap="openRouteArticle" hover-class="route-article-card-pressed" aria-label="线路预览，点击进入公众号查看详情">
+        bindtap="openRouteArticle" hover-class="route-article-card-pressed" aria-label="线路预览，{{routeArticleLabel}}">
         <view class="route-article-copy">
           <text class="section-bar route-article-title">线路预览</text>
-          <text class="route-article-hint">点击进入公众号查看详情</text>
+          <text class="route-article-hint">{{routeArticleLabel}}</text>
         </view>
         <image class="route-article-arrow" src="/assets/icons-slate/chevron-right.svg" mode="aspectFit" aria-hidden="{{true}}" />
       </button>

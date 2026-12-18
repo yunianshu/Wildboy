@@ -15,7 +15,7 @@ public class ContentService {
   public ContentService(JdbcTemplate db,ObjectMapper json,ActivityService activities,ShopService shop) {
     this.db=db;this.json=json;this.activities=activities;this.shop=shop;
   }
-  private record StoredContent(Document document, String markdown, String routeArticleUrl) {}
+  private record StoredContent(Document document, String markdown, String routeArticleUrl, String routeArticleLabel) {}
 
   public Document get(String type,String id,boolean admin) {
     if(type.equals("activity")) activities.get(id,admin); else shop.product(id,admin);
@@ -23,7 +23,8 @@ public class ContentService {
   }
 
   record PublicActivityContent(List<Object> blocks, long version,
-      @JsonInclude(JsonInclude.Include.NON_NULL) String routeArticleUrl) {}
+      @JsonInclude(JsonInclude.Include.NON_NULL) String routeArticleUrl,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String routeArticleLabel) {}
   PublicActivityContent publicActivity(String id) {
     activities.get(id, false);
     var stored = stored("activity", id);
@@ -34,18 +35,19 @@ public class ContentService {
         blocks.add(Map.of("type", "wechat", "nodes", new WechatFragment(block.text()).nodes()));
       else blocks.add(block);
     }
-    return new PublicActivityContent(blocks, document.version(), stored.routeArticleUrl());
+    return new PublicActivityContent(blocks, document.version(), stored.routeArticleUrl(),
+        stored.routeArticleUrl() == null ? null : stored.routeArticleLabel());
   }
 
   private StoredContent stored(String type, String id) {
-    var found=db.query("SELECT blocks,version,markdown,route_article_url FROM rich_content WHERE entity_type=? AND entity_id=?",(r,n)-> {
+    var found=db.query("SELECT blocks,version,markdown,route_article_url,route_article_label FROM rich_content WHERE entity_type=? AND entity_id=?",(r,n)-> {
       try {
         var document = new Document(Arrays.asList(json.readValue(r.getString("blocks"), Block[].class)), r.getLong("version"));
-        return new StoredContent(document, r.getString("markdown"), r.getString("route_article_url"));
+        return new StoredContent(document, r.getString("markdown"), r.getString("route_article_url"), r.getString("route_article_label"));
       }
       catch(Exception e){throw new IllegalStateException("Invalid stored content",e);}
     },type,id);
-    return found.isEmpty() ? new StoredContent(new Document(List.of(), 0), null, null) : found.getFirst();
+    return found.isEmpty() ? new StoredContent(new Document(List.of(), 0), null, null, null) : found.getFirst();
   }
 
   public ProductDocument publicProduct(String id) {
@@ -69,7 +71,7 @@ public class ContentService {
     var stored = stored("activity", id);
     return new MarkdownDocument(stored.markdown() == null
         ? ArticleMarkdown.fromActivityBlocks(stored.document().blocks()) : stored.markdown(),
-        stored.document().version(), stored.routeArticleUrl());
+        stored.document().version(), stored.routeArticleUrl(), stored.routeArticleLabel());
   }
 
   @Transactional
@@ -81,17 +83,30 @@ public class ContentService {
     // Omitted by older editors: preserve the current link. Empty string explicitly clears it.
     String articleUrl = in.routeArticleUrl() == null ? stored.routeArticleUrl()
         : validateRouteArticleUrl(in.routeArticleUrl());
+    String articleLabel = in.routeArticleLabel() == null ? stored.routeArticleLabel()
+        : normalizeRouteArticleLabel(in.routeArticleLabel());
     var fragment = ArticleMarkdown.renderActivity(in.markdown());
     if (!in.markdown().isBlank() && !fragment.hasContent())
       throw WechatFragment.invalid("没有可保存的图文内容");
     List<Block> blocks = fragment.hasContent()
         ? List.of(new Block("wechat", fragment.html(), null, null, null)) : List.of();
     saveContent("activity", id, blocks, in.markdown(), actor);
-    if (in.routeArticleUrl() != null) {
-      db.update("UPDATE rich_content SET route_article_url=? WHERE entity_type='activity' AND entity_id=?",
-          articleUrl, id);
+    if (in.routeArticleUrl() != null || in.routeArticleLabel() != null) {
+      db.update("UPDATE rich_content SET route_article_url=?, route_article_label=? WHERE entity_type='activity' AND entity_id=?",
+          articleUrl, articleLabel, id);
     }
-    return new MarkdownDocument(in.markdown(), old.version() + 1, articleUrl);
+    return new MarkdownDocument(in.markdown(), old.version() + 1, articleUrl, articleLabel);
+  }
+
+  private static String normalizeRouteArticleLabel(String raw) {
+    String label = raw.strip();
+    if (label.isEmpty()) return null;
+    if (label.length() > 32 || label.codePoints().anyMatch(c ->
+        Character.isISOControl(c) || Character.getType(c) == Character.LINE_SEPARATOR
+            || Character.getType(c) == Character.PARAGRAPH_SEPARATOR)) {
+      throw new ApiException(400, "INVALID_ROUTE_ARTICLE_LABEL", "入口提示最多 32 字，只能填一行");
+    }
+    return label;
   }
 
   private static String validateRouteArticleUrl(String raw) {

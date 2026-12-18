@@ -39,7 +39,7 @@ class ContentMediaIntegrationTest {
   String publicPath = "/api/v1/activities/" + activity + "/content";
   String editorPath = "/api/v1/admin/activities/" + activity + "/content/markdown";
   String article = "https://mp.weixin.qq.com/s/example";
-  String save = json.writeValueAsString(new ContentModels.MarkdownInput("# Original", 0L, article));
+  String save = json.writeValueAsString(new ContentModels.MarkdownInput("# Original", 0L, article, " 查看线路攻略 "));
   mvc.perform(put(editorPath).header("Authorization",user).contentType("application/json").content(save))
       .andExpect(status().isForbidden());
   mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(save))
@@ -47,6 +47,7 @@ class ContentMediaIntegrationTest {
   mvc.perform(get(publicPath)).andExpect(status().isNotFound());
   db.update("UPDATE activity SET status='PUBLISHED' WHERE id=?", activity);
   mvc.perform(get(publicPath)).andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleUrl").value(article))
+      .andExpect(jsonPath("$.routeArticleLabel").value("查看线路攻略"))
       .andExpect(jsonPath("$.blocks[0].type").value("wechat"));
   for (String invalid : List.of("https://mp.weixin.qq.com.evil.test/s/example", "https://mp.weixin.qq.com/s/", "javascript:alert(1)")) {
     var input = json.writeValueAsString(new ContentModels.MarkdownInput("# Invalid", 1L, invalid));
@@ -58,10 +59,18 @@ class ContentMediaIntegrationTest {
   String legacy = json.writeValueAsString(new ContentModels.MarkdownInput("# Updated", 1L));
   mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(legacy))
       .andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleUrl").value(article));
+  mvc.perform(get(publicPath)).andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleLabel").value("查看线路攻略"));
+  var invalidLabel = json.writeValueAsString(new ContentModels.MarkdownInput("# Updated", 2L, null, "第一行\n第二行"));
+  mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(invalidLabel))
+      .andExpect(status().isBadRequest());
+  var resetLabel = json.writeValueAsString(new ContentModels.MarkdownInput("# Updated", 2L, null, " "));
+  mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(resetLabel))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleUrl").value(article))
+      .andExpect(jsonPath("$.routeArticleLabel").doesNotExist());
   String stale = json.writeValueAsString(new ContentModels.MarkdownInput("# Stale", 1L, ""));
   mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(stale))
       .andExpect(status().isConflict());
-  String clear = json.writeValueAsString(new ContentModels.MarkdownInput("# Updated", 2L, ""));
+  String clear = json.writeValueAsString(new ContentModels.MarkdownInput("# Updated", 3L, ""));
   mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(clear))
       .andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleUrl").doesNotExist())
       .andExpect(jsonPath("$.markdown").value("# Updated"));

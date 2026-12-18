@@ -72,6 +72,7 @@ const rosterOpen = ref(false);
 const detailPreviewOpen = ref(false);
 const previewMarkdown = ref("");
 const previewRouteArticleUrl = ref("");
+const previewRouteArticleLabel = ref("");
 const signupPath = computed(() => routeArticleSignupPath(id.value));
 const signupPathStatus = ref("");
 async function copySignupPath() {
@@ -146,6 +147,7 @@ watch(id, () => {
   previewEpoch++;
   previewMarkdown.value = "";
   previewRouteArticleUrl.value = "";
+  previewRouteArticleLabel.value = "";
   signupPathStatus.value = "";
   previewContentLoading.value = false;
   previewContentError.value = "";
@@ -367,12 +369,13 @@ async function loadPreviewMarkdown(activityId: string) {
   previewContentLoading.value = true;
   previewContentError.value = "";
   try {
-    const res = await request<{ markdown?: string; routeArticleUrl?: string }>(
+    const res = await request<{ markdown?: string; routeArticleUrl?: string; routeArticleLabel?: string }>(
       `/admin/activities/${encodeURIComponent(activityId)}/content/markdown`,
     );
     if (token === previewEpoch) {
       previewMarkdown.value = res.markdown || "";
       previewRouteArticleUrl.value = res.routeArticleUrl || "";
+      previewRouteArticleLabel.value = res.routeArticleLabel || "";
     }
   } catch (e) {
     if (token === previewEpoch) {
@@ -387,6 +390,7 @@ async function loadPreviewMarkdown(activityId: string) {
 function openDetailPreview() {
   detailPreviewOpen.value = true;
   previewRouteArticleUrl.value = "";
+  previewRouteArticleLabel.value = "";
   previewContentError.value = "";
   const liveContent =
     typeof contentEditor.value?.readContent === "function"
@@ -397,6 +401,7 @@ function openDetailPreview() {
     previewContentLoading.value = false;
     previewMarkdown.value = liveContent.markdown;
     previewRouteArticleUrl.value = liveContent.routeArticleUrl || "";
+    previewRouteArticleLabel.value = liveContent.routeArticleLabel || "";
     return;
   }
   if (id.value) {
@@ -704,7 +709,7 @@ async function save() {
     if (draftContent) {
       const path = `/admin/activities/${encodeURIComponent(data.id)}/content/markdown`;
       try {
-        const saved = await request<{ markdown: string; version: number; routeArticleUrl?: string }>(
+        const saved = await request<{ markdown: string; version: number; routeArticleUrl?: string; routeArticleLabel?: string }>(
           path,
           {
             method: "PUT",
@@ -717,12 +722,13 @@ async function save() {
       } catch (e) {
         if (!alive || actor !== currentUser.value) return;
         if (e instanceof ApiError && e.status === 409) {
-          const saved = await request<{ markdown: string; version: number; routeArticleUrl?: string }>(
+          const saved = await request<{ markdown: string; version: number; routeArticleUrl?: string; routeArticleLabel?: string }>(
             path,
           ).catch(() => null);
           if (!alive || actor !== currentUser.value) return;
           if (saved?.markdown === draftContent.markdown &&
-              (saved.routeArticleUrl ?? "") === (draftContent.routeArticleUrl ?? "")) {
+              (saved.routeArticleUrl ?? "") === (draftContent.routeArticleUrl ?? "") &&
+              (saved.routeArticleLabel ?? "") === (draftContent.routeArticleLabel ?? "")) {
             draftEditor?.markSaved(saved, draftContent.version);
             savedContentVersion.value = saved.version;
           }
@@ -2093,6 +2099,7 @@ useForegroundRefresh(() => {
     <ActivityDetailPreview
       :activity="previewActivity"
       :markdown="previewMarkdown"
+      :route-article-label="previewRouteArticleLabel"
       :show-route-article="!!previewRouteArticleUrl.trim() && validRouteArticleUrl(previewRouteArticleUrl)"
       :content-loading="previewContentLoading"
       :content-error="previewContentError"

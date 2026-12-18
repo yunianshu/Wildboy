@@ -209,14 +209,15 @@ class MembershipMergeMigrationTest {
           """);
       var latest = Flyway.configure().dataSource(source).locations(SHARED, GEAR_BRANCH).load();
       assertThat(latest.migrate().getSuccessfulMigrations()).extracting(migration -> migration.version)
-          .containsExactlyInAnyOrder("68", "69", "70", "71", "72", "73");
+          .containsExactlyInAnyOrder("68", "69", "70", "71", "72", "73", "74");
       var savedContent = db.queryForMap("""
-          SELECT markdown,version,route_article_url FROM rich_content
+          SELECT markdown,version,route_article_url,route_article_label FROM rich_content
           WHERE entity_type='activity' AND entity_id='first'
           """);
       assertThat(savedContent).containsEntry("markdown", "原有活动图文").containsEntry("version", 3L);
       assertThat(savedContent).containsKey("route_article_url");
       assertThat(savedContent.get("route_article_url")).isNull();
+      assertThat(savedContent).containsEntry("route_article_label", null);
       assertThat(db.queryForObject("SELECT COUNT(*) FROM activity_member_pricing",Integer.class)).isZero();
       assertThat(db.queryForObject("SELECT to_regclass('shop_order_item_product_sales_idx') IS NOT NULL", Boolean.class)).isTrue();
       assertThat(db.queryForList("SELECT id, stock, version FROM product ORDER BY id")).isEqualTo(originalProducts);

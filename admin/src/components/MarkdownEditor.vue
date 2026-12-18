@@ -52,8 +52,13 @@ const loaded = ref(false);
 const bodyDirty = ref(false);
 const routeArticleUrl = ref("");
 const savedRouteArticleUrl = ref("");
+const routeArticleLabel = ref("");
+const savedRouteArticleLabel = ref("");
 const dirty = computed(() => bodyDirty.value || (
-  !!props.routeArticle && routeArticleUrl.value.trim() !== savedRouteArticleUrl.value
+  !!props.routeArticle && (
+    routeArticleUrl.value.trim() !== savedRouteArticleUrl.value ||
+    routeArticleLabel.value.trim() !== savedRouteArticleLabel.value
+  )
 ));
 const ready = ref(false);
 const choosingImage = ref(false);
@@ -120,6 +125,7 @@ async function load() {
   loaded.value = false;
   bodyDirty.value = false;
   routeArticleUrl.value = savedRouteArticleUrl.value = "";
+  routeArticleLabel.value = savedRouteArticleLabel.value = "";
   error.value = "";
   arranged.value = null;
   fragment.value = undefined;
@@ -127,11 +133,12 @@ async function load() {
   loading.value = true;
   try {
     const d = props.path
-      ? await request<{ markdown: string; version: number; routeArticleUrl?: string }>(props.path)
-      : { markdown: "", version: 0, routeArticleUrl: "" };
+      ? await request<{ markdown: string; version: number; routeArticleUrl?: string; routeArticleLabel?: string }>(props.path)
+      : { markdown: "", version: 0, routeArticleUrl: "", routeArticleLabel: "" };
     if (n === generation && actor === currentUser.value) {
       markdown = d.markdown ?? "";
       routeArticleUrl.value = savedRouteArticleUrl.value = d.routeArticleUrl ?? "";
+      routeArticleLabel.value = savedRouteArticleLabel.value = d.routeArticleLabel ?? "";
       version.value = d.version;
       loaded.value = true;
       await nextTick();
@@ -674,15 +681,21 @@ function readContent() {
     ...(props.routeArticle && (savedRouteArticleUrl.value || routeArticleUrl.value.trim())
       ? { routeArticleUrl: routeArticleUrl.value.trim() }
       : {}),
+    ...(props.routeArticle && (savedRouteArticleLabel.value || routeArticleLabel.value.trim())
+      ? { routeArticleLabel: routeArticleLabel.value.trim() }
+      : {}),
   };
 }
 function markSaved(
-  content: { markdown?: string; version: number; routeArticleUrl?: string },
+  content: { markdown?: string; version: number; routeArticleUrl?: string; routeArticleLabel?: string },
   previousVersion: number,
 ) {
   if (version.value !== previousVersion) return;
   version.value = content.version;
-  if (props.routeArticle) savedRouteArticleUrl.value = content.routeArticleUrl ?? "";
+  if (props.routeArticle) {
+    savedRouteArticleUrl.value = content.routeArticleUrl ?? "";
+    savedRouteArticleLabel.value = content.routeArticleLabel ?? "";
+  }
   if (content.markdown !== undefined) {
     markdown = content.markdown;
     bodyDirty.value = !!vditor && editorValue() !== markdown;
@@ -705,7 +718,7 @@ async function save() {
   busy.value = true;
   error.value = "";
   try {
-    const d = await request<{ markdown: string; version: number; routeArticleUrl?: string }>(props.path, {
+    const d = await request<{ markdown: string; version: number; routeArticleUrl?: string; routeArticleLabel?: string }>(props.path, {
       method: "PUT",
       body: JSON.stringify(content),
     });
@@ -825,7 +838,12 @@ onUnmounted(() => {
         aria-describedby="route-article-help" maxlength="2048"
         :disabled="disabled || busy" @keydown.enter.prevent
       />
-      <small id="route-article-help">显示在小程序「线路介绍」下方，留空不显示。</small>
+      <small id="route-article-help">显示在小程序「线路介绍」下方，未填链接时不显示。</small>
+      <label for="route-article-label">入口提示文字</label>
+      <input id="route-article-label" v-model="routeArticleLabel" type="text"
+        placeholder="点击进入" maxlength="32" aria-describedby="route-article-label-help"
+        :disabled="disabled || busy" @keydown.enter.prevent />
+      <small id="route-article-label-help">留空显示「点击进入」。</small>
     </div>
     <div class="md-layout">
       <nav v-if="components" class="writing-tools" aria-label="正文编辑方式">

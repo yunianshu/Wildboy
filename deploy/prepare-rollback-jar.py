@@ -29,6 +29,7 @@ HOME_DISPLAY_COUNTS = MIGRATIONS + "V70__home_featured_display_counts.sql"
 ACTIVITY_MEMBER_PRICE = MIGRATIONS + "V71__activity_member_pricing.sql"
 WECHAT_IMPORT_AI_SETTINGS = MIGRATIONS + "V72__wechat_import_ai_settings.sql"
 ACTIVITY_ROUTE_ARTICLE = MIGRATIONS + "V73__activity_route_article.sql"
+ACTIVITY_ROUTE_ARTICLE_LABEL = MIGRATIONS + "V74__activity_route_article_label.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -124,6 +125,13 @@ def prepare(previous, candidate, rollback):
                     raise ValueError(f"Rollback migration missing or differs from deployed migration: {ACTIVITY_ROUTE_ARTICLE}")
             elif ACTIVITY_ROUTE_ARTICLE in new_names:
                 additions[ACTIVITY_ROUTE_ARTICLE] = new.read(ACTIVITY_ROUTE_ARTICLE)
+        if ACTIVITY_ROUTE_ARTICLE in old_names or ACTIVITY_ROUTE_ARTICLE in additions:
+            if ACTIVITY_ROUTE_ARTICLE_LABEL in old_names:
+                if (ACTIVITY_ROUTE_ARTICLE_LABEL not in new_names
+                        or not same_migration(old, new, ACTIVITY_ROUTE_ARTICLE_LABEL)):
+                    raise ValueError(f"Rollback migration missing or differs from deployed migration: {ACTIVITY_ROUTE_ARTICLE_LABEL}")
+            elif ACTIVITY_ROUTE_ARTICLE_LABEL in new_names:
+                additions[ACTIVITY_ROUTE_ARTICLE_LABEL] = new.read(ACTIVITY_ROUTE_ARTICLE_LABEL)
         if not additions:
             return False
 

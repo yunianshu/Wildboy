@@ -648,7 +648,7 @@ it("edits activity rich content inline, separately from activity details, and gu
 
 it("saves and clears an optional route article without editing the activity body", async () => {
   const article = "https://mp.weixin.qq.com/s/example";
-  let draft: { markdown: string; version: number; routeArticleUrl?: string } =
+  let draft: { markdown: string; version: number; routeArticleUrl?: string; routeArticleLabel?: string } =
     { markdown: "# 保留正文", version: 4 };
   const fetcher = vi.fn(async (_url: string, options?: RequestInit) => {
     if (options?.method === "PUT") {
@@ -667,15 +667,20 @@ it("saves and clears an optional route article without editing the activity body
     expect(await editor.vm.save()).toBe(false);
     expect(fetcher.mock.calls.filter(([, o]) => o?.method === "PUT")).toHaveLength(0);
     await input.setValue(article);
+    const label = editor.get("#route-article-label");
+    expect(label.attributes("placeholder")).toBe("点击进入");
+    await label.setValue("查看路线攻略");
     expect(editor.vm.dirty).toBe(true);
     expect(await editor.vm.save()).toBe(true);
-    expect(draft).toEqual({ markdown: "# 保留正文", version: 5, routeArticleUrl: article });
+    expect(draft).toEqual({ markdown: "# 保留正文", version: 5, routeArticleUrl: article, routeArticleLabel: "查看路线攻略" });
     expect(editor.vm.dirty).toBe(false);
     await editor.vm.load();
     expect((input.element as HTMLInputElement).value).toBe(article);
+    expect((label.element as HTMLInputElement).value).toBe("查看路线攻略");
+    await label.setValue("");
     await input.setValue("");
     expect(await editor.vm.save()).toBe(true);
-    expect(draft).toEqual({ markdown: "# 保留正文", version: 6, routeArticleUrl: "" });
+    expect(draft).toEqual({ markdown: "# 保留正文", version: 6, routeArticleUrl: "", routeArticleLabel: "" });
     expect(editor.vm.dirty).toBe(false);
   } finally {
     editor.unmount();

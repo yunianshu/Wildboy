@@ -12,6 +12,7 @@ export type ContentDocument = {
   blocks: ContentBlock[];
   version: number;
   routeArticleUrl?: string | null;
+  routeArticleLabel?: string | null;
   contentNodes?: MarkdownNode[] | null;
 };
 

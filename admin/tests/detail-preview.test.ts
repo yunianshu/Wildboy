@@ -132,7 +132,11 @@ describe("ActivityDetailPreview & ProductDetailPreview", () => {
     await wrapper.setProps({ showRouteArticle: true });
     const route = wrapper.get(".mp-route-preview");
     expect(route.text()).toContain("线路预览");
-    expect(route.text()).toContain("点击进入公众号查看详情");
+    expect(route.get("small").text()).toBe("点击进入");
+    await wrapper.setProps({ routeArticleLabel: "查看路线攻略" });
+    expect(route.get("small").text()).toBe("查看路线攻略");
+    await wrapper.setProps({ routeArticleLabel: " " });
+    expect(route.get("small").text()).toBe("点击进入");
     expect(route.element.previousElementSibling?.textContent).toContain("线路介绍");
     expect(route.element.nextElementSibling?.textContent).toContain("第一天");
     expect(wrapper.text()).toContain("立即报名");

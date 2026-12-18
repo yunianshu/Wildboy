@@ -14,7 +14,8 @@ test("optional native route-article row stays between introduction and detail", 
   assert.match(row, /class="section-bar route-article-title"/);
   assert.doesNotMatch(row, /route-article-icon|info\.svg/);
   assert.match(row, /route-article-arrow/);
-  assert.match(row, /点击进入公众号查看详情/);
+  assert.match(row, /\{\{routeArticleLabel\}\}/);
+  assert.equal(page.data.routeArticleLabel, "点击进入");
   assert.ok(template.indexOf("线路介绍</view>") < template.indexOf(row));
   assert.ok(template.indexOf(row) < template.indexOf("活动详情</view>"));
   assert.match(template, /bindtap="register"/);
@@ -44,4 +45,22 @@ test("route preview shares the article gutters, resets native button width, and 
     assert.match(button, pattern);
   }
   assert.match(style, /\.route-article-copy\s*\{[^}]*flex: 1 1 0;[^}]*min-width: 0/);
+});
+
+test("activity detail renders custom route text and falls back to the default when blank or absent", async () => {
+  const api = require("../dist/utils/api.js");
+  const oldRequest = api.request;
+  const instance = {
+    data: { id: "route-demo" },
+    _contentGeneration: 0,
+    setData(patch) { Object.assign(this.data, patch); },
+  };
+  try {
+    for (const [label, expected] of [[" 查看路线攻略 ", "查看路线攻略"], [" ", "点击进入"], [undefined, "点击进入"]]) {
+      api.request = async () => ({ blocks: [], version: 1, routeArticleUrl: "https://mp.weixin.qq.com/s/example", routeArticleLabel: label });
+      await page.loadRichContent.call(instance);
+      assert.equal(instance.data.routeArticleLabel, expected);
+      assert.equal(instance.data.routeArticleUrl, "https://mp.weixin.qq.com/s/example");
+    }
+  } finally { api.request = oldRequest; }
 });
