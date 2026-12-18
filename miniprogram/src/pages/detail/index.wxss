@@ -334,9 +334,7 @@
 }
 .route-article-card::after { border: 0; }
 .article-page button.route-article-card-pressed { background: var(--rf-soft); }
-.route-article-icon { display: flex; flex: 0 0 24px; height: 24px; align-items: center; justify-content: center; }
-.route-article-icon image { width: 22px; height: 22px; }
 .route-article-copy { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
-.route-article-title { font-size: 16px; font-weight: 600; }
+.route-article-title { padding: 0; line-height: 1.5; }
 .route-article-hint { font-size: 13px; color: var(--rf-muted); }
 .route-article-arrow { flex: 0 0 14px; width: 14px; height: 14px; }

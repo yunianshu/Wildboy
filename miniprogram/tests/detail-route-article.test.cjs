@@ -11,6 +11,9 @@ test("optional native route-article row stays between introduction and detail", 
   const row = template.match(/<view wx:if="{{routeArticleUrl}}" class="article-section route-article-section">\s*<button class="route-article-card"[\s\S]*?<\/button>\s*<\/view>/)?.[0];
   assert.ok(row);
   assert.match(row, /bindtap="openRouteArticle"/);
+  assert.match(row, /class="section-bar route-article-title"/);
+  assert.doesNotMatch(row, /route-article-icon|info\.svg/);
+  assert.match(row, /route-article-arrow/);
   assert.match(row, /点击进入公众号查看详情/);
   assert.ok(template.indexOf("线路介绍</view>") < template.indexOf(row));
   assert.ok(template.indexOf(row) < template.indexOf("活动详情</view>"));
