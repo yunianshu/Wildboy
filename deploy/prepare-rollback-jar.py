@@ -32,6 +32,13 @@ ACTIVITY_ROUTE_ARTICLE = MIGRATIONS + "V73__activity_route_article.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
+def same_migration(old, new, entry):
+    # Git can check out identical SQL with CRLF on Windows and LF on Linux.
+    # Flyway checksums these the same way. Preserve the installed bytes in
+    # the rollback JAR and keep rejecting all actual SQL changes.
+    return old.read(entry).replace(b"\r\n", b"\n") == new.read(entry).replace(b"\r\n", b"\n")
+
+
 def prepare(previous, candidate, rollback):
     with ZipFile(previous) as old, ZipFile(candidate) as new:
         old_names = set(old.namelist())
@@ -40,7 +47,7 @@ def prepare(previous, candidate, rollback):
         new_names = set(new.namelist())
         if EARLY_BIRD in old_names and missing:
             for entry in BACKFILL:
-                if entry in old_names and old.read(entry) != new.read(entry):
+                if entry in old_names and not same_migration(old, new, entry):
                     raise ValueError(f"Rollback migration differs from deployed migration: {entry}")
             additions.update({entry: new.read(entry) for entry in missing})
             if STRATEGY not in old_names:
@@ -49,7 +56,7 @@ def prepare(previous, candidate, rollback):
         # its original fields, but strict Flyway still needs the exact applied script.
         if PICKUP in old_names and COLOR_IMAGES in new_names:
             if COLOR_IMAGES in old_names:
-                if old.read(COLOR_IMAGES) != new.read(COLOR_IMAGES):
+                if not same_migration(old, new, COLOR_IMAGES):
                     raise ValueError(f"Rollback migration differs from deployed migration: {COLOR_IMAGES}")
             else:
                 additions[COLOR_IMAGES] = new.read(COLOR_IMAGES)
@@ -57,7 +64,7 @@ def prepare(previous, candidate, rollback):
         # rollback keeps existing orders working and pauses this new dispatcher.
         if ATTENDEE_LAYOUT in old_names and NEW_ACTIVITY_NOTICE in new_names:
             if NEW_ACTIVITY_NOTICE in old_names:
-                if old.read(NEW_ACTIVITY_NOTICE) != new.read(NEW_ACTIVITY_NOTICE):
+                if not same_migration(old, new, NEW_ACTIVITY_NOTICE):
                     raise ValueError(f"Rollback migration differs from deployed migration: {NEW_ACTIVITY_NOTICE}")
             else:
                 additions[NEW_ACTIVITY_NOTICE] = new.read(NEW_ACTIVITY_NOTICE)
@@ -65,7 +72,7 @@ def prepare(previous, candidate, rollback):
         # schema; old code continues to honor existing valid access tokens.
         if AVATAR_REMINDER in old_names and SESSION_RENEWAL in new_names:
             if SESSION_RENEWAL in old_names:
-                if old.read(SESSION_RENEWAL) != new.read(SESSION_RENEWAL):
+                if not same_migration(old, new, SESSION_RENEWAL):
                     raise ValueError(f"Rollback migration differs from deployed migration: {SESSION_RENEWAL}")
             else:
                 additions[SESSION_RENEWAL] = new.read(SESSION_RENEWAL)
@@ -78,7 +85,7 @@ def prepare(previous, candidate, rollback):
             ):
                 if entry not in new_names:
                     continue
-                if entry in old_names and old.read(entry) != new.read(entry):
+                if entry in old_names and not same_migration(old, new, entry):
                     raise ValueError(f"Rollback migration differs from deployed migration: {entry}")
                 if entry not in old_names:
                     additions[entry] = new.read(entry)
@@ -87,7 +94,7 @@ def prepare(previous, candidate, rollback):
         if PRODUCT_SALES_LOOKUP in old_names:
             for entry in (PRODUCT_SIZES_AND_GALLERY, HOME_DISPLAY_COUNTS):
                 if entry in old_names:
-                    if entry not in new_names or old.read(entry) != new.read(entry):
+                    if entry not in new_names or not same_migration(old, new, entry):
                         raise ValueError(f"Rollback migration missing or differs from deployed migration: {entry}")
                 elif entry in new_names:
                     additions[entry] = new.read(entry)
@@ -95,7 +102,7 @@ def prepare(previous, candidate, rollback):
         # but rollback must retain the exact migration to validate an upgraded database.
         if HOME_DISPLAY_COUNTS in old_names:
             if ACTIVITY_MEMBER_PRICE in old_names:
-                if ACTIVITY_MEMBER_PRICE not in new_names or old.read(ACTIVITY_MEMBER_PRICE) != new.read(ACTIVITY_MEMBER_PRICE):
+                if ACTIVITY_MEMBER_PRICE not in new_names or not same_migration(old, new, ACTIVITY_MEMBER_PRICE):
                     raise ValueError(f"Rollback migration missing or differs from deployed migration: {ACTIVITY_MEMBER_PRICE}")
             elif ACTIVITY_MEMBER_PRICE in new_names:
                 additions[ACTIVITY_MEMBER_PRICE] = new.read(ACTIVITY_MEMBER_PRICE)
@@ -104,7 +111,7 @@ def prepare(previous, candidate, rollback):
         if ACTIVITY_MEMBER_PRICE in old_names:
             if WECHAT_IMPORT_AI_SETTINGS in old_names:
                 if (WECHAT_IMPORT_AI_SETTINGS not in new_names
-                        or old.read(WECHAT_IMPORT_AI_SETTINGS) != new.read(WECHAT_IMPORT_AI_SETTINGS)):
+                        or not same_migration(old, new, WECHAT_IMPORT_AI_SETTINGS)):
                     raise ValueError(f"Rollback migration missing or differs from deployed migration: {WECHAT_IMPORT_AI_SETTINGS}")
             elif WECHAT_IMPORT_AI_SETTINGS in new_names:
                 additions[WECHAT_IMPORT_AI_SETTINGS] = new.read(WECHAT_IMPORT_AI_SETTINGS)
@@ -113,7 +120,7 @@ def prepare(previous, candidate, rollback):
         if WECHAT_IMPORT_AI_SETTINGS in old_names:
             if ACTIVITY_ROUTE_ARTICLE in old_names:
                 if (ACTIVITY_ROUTE_ARTICLE not in new_names
-                        or old.read(ACTIVITY_ROUTE_ARTICLE) != new.read(ACTIVITY_ROUTE_ARTICLE)):
+                        or not same_migration(old, new, ACTIVITY_ROUTE_ARTICLE)):
                     raise ValueError(f"Rollback migration missing or differs from deployed migration: {ACTIVITY_ROUTE_ARTICLE}")
             elif ACTIVITY_ROUTE_ARTICLE in new_names:
                 additions[ACTIVITY_ROUTE_ARTICLE] = new.read(ACTIVITY_ROUTE_ARTICLE)

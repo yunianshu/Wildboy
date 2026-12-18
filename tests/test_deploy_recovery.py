@@ -161,6 +161,11 @@ class RollbackArtifactTest(unittest.TestCase):
                 self.assertEqual(jar.read(migration), exact_sql)
             self.assertFalse(rollback.prepare(result, new, rejected))
             with ZipFile(new, "w") as jar:
+                jar.writestr(migration, exact_sql.replace(b"\n", b"\r\n"))
+            self.assertFalse(rollback.prepare(result, new, rejected))
+            with ZipFile(result) as jar:
+                self.assertEqual(jar.read(migration), exact_sql)
+            with ZipFile(new, "w") as jar:
                 jar.writestr(migration, b"changed sql")
             with self.assertRaisesRegex(ValueError, "V73"):
                 rollback.prepare(result, new, rejected)
