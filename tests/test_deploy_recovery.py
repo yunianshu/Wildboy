@@ -138,6 +138,34 @@ class RollbackArtifactTest(unittest.TestCase):
                 rollback.prepare(result, new, rejected)
             self.assertFalse(rejected.exists())
 
+    def test_v72_rollback_contains_exact_activity_route_migration_and_preserves_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old, new, result, rejected = (
+                Path(directory) / name for name in ("old.jar", "new.jar", "rollback.jar", "rejected.jar")
+            )
+            old_class = "BOOT-INF/classes/com/wildboy/ContentService.class"
+            migration = rollback.ACTIVITY_ROUTE_ARTICLE
+            exact_sql = b"ALTER TABLE rich_content ADD COLUMN route_article_url VARCHAR(2048);\n"
+            with ZipFile(old, "w") as jar:
+                jar.writestr(rollback.WECHAT_IMPORT_AI_SETTINGS, b"v72")
+                jar.writestr(old_class, b"previous code")
+            before = old.read_bytes()
+            with ZipFile(new, "w") as jar:
+                jar.writestr(migration, exact_sql)
+                jar.writestr(old_class, b"candidate code")
+            self.assertTrue(rollback.prepare(old, new, result))
+            self.assertEqual(old.read_bytes(), before)
+            with ZipFile(result) as jar:
+                self.assertIsNone(jar.testzip())
+                self.assertEqual(jar.read(old_class), b"previous code")
+                self.assertEqual(jar.read(migration), exact_sql)
+            self.assertFalse(rollback.prepare(result, new, rejected))
+            with ZipFile(new, "w") as jar:
+                jar.writestr(migration, b"changed sql")
+            with self.assertRaisesRegex(ValueError, "V73"):
+                rollback.prepare(result, new, rejected)
+            self.assertFalse(rejected.exists())
+
 
 @unittest.skipUnless(SHELL, "a POSIX shell is required")
 class HttpsReleaseTest(unittest.TestCase):

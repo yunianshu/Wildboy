@@ -28,6 +28,7 @@ PRODUCT_SIZES_AND_GALLERY = MIGRATIONS + "V69__expand_product_sizes_and_gallery.
 HOME_DISPLAY_COUNTS = MIGRATIONS + "V70__home_featured_display_counts.sql"
 ACTIVITY_MEMBER_PRICE = MIGRATIONS + "V71__activity_member_pricing.sql"
 WECHAT_IMPORT_AI_SETTINGS = MIGRATIONS + "V72__wechat_import_ai_settings.sql"
+ACTIVITY_ROUTE_ARTICLE = MIGRATIONS + "V73__activity_route_article.sql"
 STRATEGY = "BOOT-INF/classes/com/wildboy/BranchMigrationStrategy.class"
 
 
@@ -107,6 +108,15 @@ def prepare(previous, candidate, rollback):
                     raise ValueError(f"Rollback migration missing or differs from deployed migration: {WECHAT_IMPORT_AI_SETTINGS}")
             elif WECHAT_IMPORT_AI_SETTINGS in new_names:
                 additions[WECHAT_IMPORT_AI_SETTINGS] = new.read(WECHAT_IMPORT_AI_SETTINGS)
+        # The V73 column is optional and old code ignores it. Keep the exact
+        # script in a V72 rollback to still validate an already upgraded DB.
+        if WECHAT_IMPORT_AI_SETTINGS in old_names:
+            if ACTIVITY_ROUTE_ARTICLE in old_names:
+                if (ACTIVITY_ROUTE_ARTICLE not in new_names
+                        or old.read(ACTIVITY_ROUTE_ARTICLE) != new.read(ACTIVITY_ROUTE_ARTICLE)):
+                    raise ValueError(f"Rollback migration missing or differs from deployed migration: {ACTIVITY_ROUTE_ARTICLE}")
+            elif ACTIVITY_ROUTE_ARTICLE in new_names:
+                additions[ACTIVITY_ROUTE_ARTICLE] = new.read(ACTIVITY_ROUTE_ARTICLE)
         if not additions:
             return False
 
