@@ -20,6 +20,7 @@ export type HomeModuleId =
   | "SHORTCUTS"
   | "ACTIVITIES"
   | "SHOP"
+  | "EYEWEAR"
   | "GALLERY"
   | "FOOTER";
 
@@ -200,6 +201,19 @@ export interface HomeModuleEntry {
   enabled: boolean;
 }
 
+export interface HomeEyewearView {
+  categoryId: string;
+  bannerImageUrl: string;
+  bannerTag: string;
+  bannerTitle: string;
+  bannerCta: string;
+  maxCount: number;
+}
+export const defaultEyewearView: HomeEyewearView = {
+  categoryId: "", bannerImageUrl: "", bannerTag: "户外视野 · 轻装出发",
+  bannerTitle: "眼镜专区", bannerCta: "逛专区", maxCount: 4,
+};
+
 export interface PublicHomeLayoutPayload {
   layout: {
     version: number;
@@ -211,11 +225,13 @@ export interface PublicHomeLayoutPayload {
     };
     activities?: Partial<HomeActivitiesHeader>;
     shop?: Partial<HomeShopView>;
+    eyewear?: Partial<HomeEyewearView>;
     gallery?: Partial<HomeGalleryView>;
     footer?: Partial<HomeFooterView>;
   };
   featuredActivities?: Activity[];
   featuredEquipment?: Home["equipment"];
+  featuredEyewear?: Home["equipment"];
 }
 
 export const defaultHomeModules: HomeModuleEntry[] = [
@@ -533,6 +549,7 @@ export function normalizePublicHomeLayout(payload: PublicHomeLayoutPayload) {
     "SHORTCUTS",
     "ACTIVITIES",
     "SHOP",
+    "EYEWEAR",
     "GALLERY",
     "FOOTER",
   ];
@@ -549,7 +566,7 @@ export function normalizePublicHomeLayout(payload: PublicHomeLayoutPayload) {
     }
   }
   for (const fallbackId of allowedIds) {
-    if (!seen.has(fallbackId)) modules.push({ id: fallbackId, enabled: true });
+    if (fallbackId !== "EYEWEAR" && !seen.has(fallbackId)) modules.push({ id: fallbackId, enabled: true });
   }
 
   const heroImg =
@@ -762,6 +779,17 @@ export function normalizePublicHomeLayout(payload: PublicHomeLayoutPayload) {
     brandWidthPx,
   };
   const resolvedFooterCells = footerCells(footerConfig);
+  const eyewear: HomeEyewearView = {
+    categoryId: typeof raw.eyewear?.categoryId === "string" && /^[a-zA-Z0-9_-]{1,36}$/.test(raw.eyewear.categoryId)
+      ? raw.eyewear.categoryId : "",
+    bannerImageUrl: typeof raw.eyewear?.bannerImageUrl === "string" ? safeShortcutImage(raw.eyewear.bannerImageUrl) : "",
+    bannerTag: typeof raw.eyewear?.bannerTag === "string" ? raw.eyewear.bannerTag.slice(0, 60) : defaultEyewearView.bannerTag,
+    bannerTitle: typeof raw.eyewear?.bannerTitle === "string" && raw.eyewear.bannerTitle.trim()
+      ? raw.eyewear.bannerTitle.trim().slice(0, 60) : defaultEyewearView.bannerTitle,
+    bannerCta: typeof raw.eyewear?.bannerCta === "string" && raw.eyewear.bannerCta.trim()
+      ? raw.eyewear.bannerCta.trim().slice(0, 24) : defaultEyewearView.bannerCta,
+    maxCount: raw.eyewear?.maxCount === 5 || raw.eyewear?.maxCount === 6 ? raw.eyewear.maxCount : 4,
+  };
 
   return {
     modules,
@@ -770,6 +798,7 @@ export function normalizePublicHomeLayout(payload: PublicHomeLayoutPayload) {
     shortcuts: shortcutItems,
     activitiesHeader,
     shop: shopView,
+    eyewear,
     gallery: galleryView,
     footer: {
       ...footerConfig,

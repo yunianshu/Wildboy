@@ -112,6 +112,15 @@
   position: relative;
   background: #EAF4E7;
 }
+.eyewear-banner {
+  background: linear-gradient(112deg, #f1f5e7 30%, #d5e6d9 100%);
+}
+.eyewear-banner .shop-copy { max-width: 58%; }
+.eyewear-banner .shop-tag, .eyewear-banner .shop-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .shop-banner-image {
   position: absolute;
   inset: 0;

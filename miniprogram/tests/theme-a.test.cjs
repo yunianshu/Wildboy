@@ -15,16 +15,17 @@ const hash = s => crypto.createHash("sha256").update(s).digest("hex");
 // The home layout baseline permits the explicitly requested price/availability alignment only.
 // Home script and markup now host only the copy-article fallback dialog; existing home CSS remains protected.
 // The QR popup reserves a stable image frame and owns its enter animation.
+// The separately configurable eyewear module adds only its own banner, cards and category handoff.
 const protectedFiles = {
-  "pages/home/index.ts": "f1938cb50852934a6981911847fa537c7f675a408ea1b13a61fa191b07269745",
-  "pages/home/index.wxml": "750737add1e082c1e0a10f25d19eaab18eda862c3ce0f9bb51cad8d16f767495",
+  "pages/home/index.ts": "e24dd57da120a7059b2bc6fd32d1bff1eadce306927931864b6c3d71f5eabfb6",
+  "pages/home/index.wxml": "d42250f7a5608c87436c61482def997db811f0a241b10fa49e37a643db551529",
   "pages/home/index.json": "5983938690a29e5e0c2c102a4d679490c6642acaa5b7db74d517b7785c686f12",
   "custom-tab-bar/index.ts": "49c31bba30887b7738d581e0855b4a0385b363c8d2a120845381ce777414f544",
   "custom-tab-bar/index.wxml": "293e5ce2fe4b104aa34447520d06b2f57449b6de0ee951ac99fe5a9f4c088719",
   "styles/motion.wxss": "6040376525990ea8d563df56dc22d0af1818f29b909ab367db8fb5209f3848bb"
 };
 const protectedLayouts = {
-  "pages/home/index.wxss": "9b5bb24563746bc2492db4d1150e8629ead71cba0bc7d01b47af53c66012111b",
+  "pages/home/index.wxss": "9bc5d022146fe55e9d67d9d47e91e90d8aa50c80bb56a0ff715fd5e8154e0922",
   "custom-tab-bar/index.wxss": "0ea3cabea3e9d427c3a031b6392b2459311db03b25998256860e1028101591eb",
   "app.wxss": "037600165cb1510c704d8b44b673b28f994f057704c9951f87a5b25d033eded8",
   "components/ui-state/index.wxss": "88a85d7ba144fc562dbc208aea491020a62588c04db6d3fa3b1b61e65c3846f2"

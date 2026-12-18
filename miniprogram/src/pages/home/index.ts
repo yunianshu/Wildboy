@@ -21,6 +21,7 @@ import {
 import {
   defaultActivitiesHeader,
   defaultFooterView,
+  defaultEyewearView,
   defaultGalleryView,
   defaultHeroView,
   defaultHomeModules,
@@ -34,6 +35,7 @@ import {
   normalizePublicHomeLayout,
 } from "../../utils/home-layout";
 import { stageHomeWebUrl, takeHomeWebUrl } from "../../utils/home-web";
+import { openShopCategory } from "../../utils/shop-category-handoff";
 import { syncTabBar } from "../../utils/tab-bar";
 import { resetTabSwipe, tabSwipeHandlers } from "../../utils/tab-swipe";
 import { enterPage } from "../../utils/page-motion";
@@ -89,6 +91,8 @@ Page({
     shortcutColumns: 4,
     activitiesHeader: defaultActivitiesHeader,
     shopConfig: defaultShopView,
+    eyewearConfig: defaultEyewearView,
+    eyewear: [] as ReturnType<typeof homeEquipmentSlots>,
     galleryConfig: defaultGalleryView,
     footer: defaultFooterView,
     equipment: [] as ReturnType<typeof homeEquipmentSlots>,
@@ -292,6 +296,11 @@ Page({
         loading: false,
         error: "",
         shopConfig: normalized.shop,
+        eyewearConfig: normalized.eyewear,
+        eyewear: Array.isArray(payload.featuredEyewear)
+          ? homeEquipmentSlots(payload.featuredEyewear, normalized.eyewear.maxCount)
+              .map((item) => ({ ...item, imageUrl: mediaUrl(item.imageUrl) }))
+          : [],
         equipment: featuredEquipment,
         equipmentLoading: false,
         equipmentError: "",
@@ -711,6 +720,10 @@ Page({
   },
   equipmentInfo() {
     wx.switchTab({ url: "/pages/shop/index" });
+  },
+  openEyewear() {
+    if (this._singlePage) return;
+    openShopCategory(this.data.eyewearConfig.categoryId);
   },
   openProduct(event: WechatMiniprogram.TouchEvent) {
     const id = safeId(event.currentTarget.dataset.id);

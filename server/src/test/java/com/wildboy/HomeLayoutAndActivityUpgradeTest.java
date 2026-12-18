@@ -77,6 +77,66 @@ class HomeLayoutAndActivityUpgradeTest {
 
   @Test
   @org.springframework.transaction.annotation.Transactional
+  void eyewearSpecialtyKeepsCategoryPinsOrderAndLegacyLayout() throws Exception {
+    var old = homeLayout.get(true);
+    var modules = new ArrayList<>(old.modules());
+    int position = java.util.stream.IntStream.range(0, modules.size())
+        .filter(i -> "EYEWEAR".equals(modules.get(i).id())).findFirst().orElseThrow();
+    assertThat(modules.get(position - 1).id()).isEqualTo("SHOP");
+    assertThat(modules.get(position).enabled()).isFalse();
+    String category = UUID.randomUUID().toString();
+    db.update("INSERT INTO product_category(id,name,sort_order) VALUES (?,?,0)", category, "眼镜专区");
+    var initialized = homeLayout.get(true);
+    assertThat(initialized.eyewear().categoryId()).isEqualTo(category);
+    assertThat(initialized.modules().get(position).enabled()).isTrue();
+    var glasses = new ArrayList<String>();
+    for (int i = 0; i < 8; i++) {
+      String id = UUID.randomUUID().toString();
+      glasses.add(id);
+      db.update("""
+          INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status)
+          VALUES (?,?,'test','/assets/equipment.jpg',?,5000,5000,2,?)
+          """, id, "测试商品 " + i, i == 7 ? "uncategorized" : category, i == 6 ? "OFF_SHELF" : "ON_SALE");
+    }
+    modules.remove(position);
+    modules.addFirst(new ModuleEntry("EYEWEAR", true));
+    var specialty = new EyewearConfig(category, "", "", "眼镜专区", "去看看", 5,
+        List.of(glasses.get(4), glasses.get(7), glasses.get(6), glasses.get(2)));
+    var candidate = new LayoutConfig(old.version(), modules, old.hero(), old.shortcuts(), old.activities(),
+        old.shop(), old.gallery(), old.footer(), specialty);
+    String adminPath = "/api/v1/admin/home/layout";
+    mvc.perform(put(adminPath).header("Authorization", adminHeader).contentType("application/json")
+        .content(json.writeValueAsString(candidate))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.modules[0].id").value("EYEWEAR"));
+    var rows = homeLayout.publicHome().featuredEyewear();
+    assertThat(rows).hasSize(5);
+    assertThat(rows.stream().map(row -> row.get("id")).toList())
+        .startsWith(glasses.get(4), glasses.get(2)).doesNotContain(glasses.get(6), glasses.get(7))
+        .doesNotHaveDuplicates();
+
+    var saved = homeLayout.get(true);
+    var legacy = new LayoutConfig(saved.version(), saved.modules().stream()
+        .filter(m -> !"EYEWEAR".equals(m.id())).toList(), saved.hero(), saved.shortcuts(), saved.activities(),
+        saved.shop(), saved.gallery(), saved.footer());
+    mvc.perform(put(adminPath).header("Authorization", adminHeader).contentType("application/json")
+        .content(json.writeValueAsString(legacy))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.modules[0].id").value("EYEWEAR"))
+        .andExpect(jsonPath("$.eyewear.maxCount").value(5));
+    saved = homeLayout.get(true);
+    var invalid = new LayoutConfig(saved.version(), saved.modules(), saved.hero(), saved.shortcuts(),
+        saved.activities(), saved.shop(), saved.gallery(), saved.footer(),
+        new EyewearConfig(category,"","","","",7,List.of()));
+    mvc.perform(put(adminPath).header("Authorization", adminHeader).contentType("application/json")
+        .content(json.writeValueAsString(invalid))).andExpect(status().isBadRequest());
+    assertThat(homeLayout.get(true).version()).isEqualTo(saved.version());
+    modules.set(0, new ModuleEntry("EYEWEAR", false));
+    homeLayout.save(new LayoutConfig(saved.version(), modules, saved.hero(), saved.shortcuts(),
+        saved.activities(), saved.shop(), saved.gallery(), saved.footer(), specialty), actorId);
+    assertThat(homeLayout.publicHome().featuredEyewear()).isEmpty();
+  }
+
+  @Test
+  @org.springframework.transaction.annotation.Transactional
   void categoryMoveSwapsAnAdjacentPairAndRejectsStalePositions() throws Exception {
     String path = "/api/v1/admin/activity-categories";
     var created = mvc.perform(post(path).header("Authorization", adminHeader)

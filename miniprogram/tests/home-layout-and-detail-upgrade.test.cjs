@@ -558,3 +558,43 @@ test("gallery supports mixed IMAGE, VIDEO, and ARTICLE slides with short-video m
   home.openGalleryItem({ currentTarget: { dataset: { slideIndex: 2 } } });
   assert.deepEqual(openedOfficialUrls, ["https://mp.weixin.qq.com/s/WildboyNote"]);
 });
+
+test("eyewear is modular, shows the configured cards and opens the real shop category once", async () => {
+  const calls = [];
+  const cards = Array.from({ length: 7 }, (_, index) => ({
+    id: "glasses-" + index, name: "眼镜 " + index, priceCents: 5900, imageUrl: "/uploads/glasses.jpg",
+  }));
+  api.request = async (path) => {
+    calls.push(path);
+    if (path === "/home/layout?webLinks=1&expandedCards=1") return {
+      layout: {
+        version: 2, modules: [{ id: "SHOP", enabled: true }, { id: "EYEWEAR", enabled: true }],
+        eyewear: { categoryId: "eyewear-category", maxCount: 5, bannerTitle: "眼镜专区" },
+      },
+      featuredEquipment: [{ ...cards[0], id: "ordinary-product" }],
+      featuredEyewear: cards,
+    };
+    if (path === "/shop/categories") return [{ id: "eyewear-category", name: "眼镜" }];
+    if (path === "/shop/products?categoryId=eyewear-category") return cards;
+    throw new Error("unexpected " + path);
+  };
+  const { normalizePublicHomeLayout } = require("../dist/utils/home-layout.js");
+  assert.equal(normalizePublicHomeLayout({ layout: { modules: [] } }).modules.some((m) => m.id === "EYEWEAR"), false);
+  const home = mountPage("home");
+  await home.loadHomeSections();
+  assert.deepEqual(home.data.modules.slice(0, 2).map((m) => m.id), ["SHOP", "EYEWEAR"]);
+  assert.deepEqual(home.data.equipment.map((p) => p.id), ["ordinary-product"]);
+  assert.deepEqual(home.data.eyewear.map((p) => p.id), cards.slice(0, 5).map((p) => p.id));
+  home.openEyewear();
+  assert.equal(navigated.at(-1), "/pages/shop/index");
+  const shop = mountPage("shop");
+  shop.onShow();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(shop.data.selectedCategory, "eyewear-category");
+  assert.equal(shop.data.items.length, 7);
+  assert.equal(calls.includes("/shop/products"), false, "no unfiltered catalog on the specialty deep entry");
+  shop.selectCategoryId("all");
+  await new Promise((resolve) => setImmediate(resolve));
+  shop.onShow();
+  assert.equal(shop.data.selectedCategory, "all", "the old specialty handoff does not override later choices");
+});

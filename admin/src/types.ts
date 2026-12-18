@@ -417,10 +417,19 @@ export interface HomeFooterConfig {
   brandWidthPx: number;
 }
 export type HomeModuleId =
-  "HERO" | "SHORTCUTS" | "ACTIVITIES" | "SHOP" | "GALLERY" | "FOOTER";
+  "HERO" | "SHORTCUTS" | "ACTIVITIES" | "SHOP" | "EYEWEAR" | "GALLERY" | "FOOTER";
 export interface HomeModuleEntry {
   id: HomeModuleId;
   enabled: boolean;
+}
+export interface HomeEyewearConfig {
+  categoryId: string;
+  bannerImageUrl: string;
+  bannerTag: string;
+  bannerTitle: string;
+  bannerCta: string;
+  maxCount: number;
+  featuredProductIds: string[];
 }
 export interface HomeLayoutConfig {
   version: number;
@@ -429,6 +438,7 @@ export interface HomeLayoutConfig {
   shortcuts: HomeShortcutsConfig;
   activities: HomeActivitiesConfig;
   shop: HomeShopConfig;
+  eyewear: HomeEyewearConfig;
   gallery: HomeGalleryConfig;
   footer: HomeFooterConfig;
 }

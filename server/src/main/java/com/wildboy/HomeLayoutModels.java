@@ -81,6 +81,11 @@ public final class HomeLayoutModels {
       List<String> featuredProductIds) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
+  public record EyewearConfig(
+      String categoryId, String bannerImageUrl, String bannerTag, String bannerTitle,
+      String bannerCta, Integer maxCount, List<String> featuredProductIds) {}
+
+  @JsonIgnoreProperties(ignoreUnknown = true)
   public record GallerySlide(
       String id,
       String mediaType,
@@ -151,10 +156,18 @@ public final class HomeLayoutModels {
       ActivitiesConfig activities,
       ShopConfig shop,
       GalleryConfig gallery,
-      FooterConfig footer) {}
+      FooterConfig footer,
+      EyewearConfig eyewear) {
+    public LayoutConfig(Long version, List<ModuleEntry> modules, HeroConfig hero,
+        ShortcutsConfig shortcuts, ActivitiesConfig activities, ShopConfig shop,
+        GalleryConfig gallery, FooterConfig footer) {
+      this(version, modules, hero, shortcuts, activities, shop, gallery, footer, null);
+    }
+  }
 
   public record PublicHomeResponse(
       LayoutConfig layout,
       List<Models.Activity> featuredActivities,
-      List<Map<String, Object>> featuredEquipment) {}
+      List<Map<String, Object>> featuredEquipment,
+      List<Map<String, Object>> featuredEyewear) {}
 }

@@ -19,7 +19,7 @@ public class HomeLayoutService {
   private static final int LEGACY_MAX_EQUIPMENT_COUNT = 8;
 
   private static final List<String> MODULE_IDS =
-      List.of("HERO", "SHORTCUTS", "ACTIVITIES", "SHOP", "GALLERY", "FOOTER");
+      List.of("HERO", "SHORTCUTS", "ACTIVITIES", "SHOP", "EYEWEAR", "GALLERY", "FOOTER");
   private static final Set<String> ICONS = Set.of("WEEKLY", "DOMESTIC", "QRCODE", "INTRO");
   private static final Set<String> PAGES =
       Set.of("WEEKLY", "DOMESTIC", "HOLIDAY", "LEISURE", "ACTIVITIES", "SHOP", "PROFILE");
@@ -106,11 +106,13 @@ public class HomeLayoutService {
                     raw.activities(),
                     raw.shop(),
                     raw.gallery(),
-                    raw.footer());
+                    raw.footer(),
+                    raw.eyewear());
               } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
                 throw new IllegalStateException("Invalid home_page_settings JSON", e);
               }
             });
+    stored = withEyewearDefaults(stored);
     return admin ? stored : sanitizePublicLayout(stored, webLinks, expandedCards);
   }
 
@@ -121,8 +123,17 @@ public class HomeLayoutService {
   public PublicHomeResponse publicHome(boolean webLinks, boolean expandedCards) {
     LayoutConfig layout = get(false, webLinks, expandedCards);
     List<Models.Activity> resolvedActivities = resolveFeaturedActivities(layout.activities());
-    List<Map<String, Object>> resolvedEquipment = resolveFeaturedEquipment(layout.shop(), expandedCards);
-    return new PublicHomeResponse(layout, resolvedActivities, resolvedEquipment);
+    var onSale = shop.products(false);
+    List<Map<String, Object>> resolvedEquipment = resolveFeaturedEquipment(layout.shop(), expandedCards, onSale);
+    EyewearConfig eyewear = layout.eyewear();
+    boolean showEyewear = eyewear != null && !clean(eyewear.categoryId()).isEmpty()
+        && layout.modules().stream().anyMatch(m -> "EYEWEAR".equals(m.id()) && Boolean.TRUE.equals(m.enabled()));
+    var resolvedEyewear = showEyewear
+        ? resolveProducts(onSale.stream().filter(p -> eyewear.categoryId().equals(p.categoryId())).toList(),
+            eyewear.featuredProductIds() == null ? List.of() : eyewear.featuredProductIds(),
+            eyewear.maxCount() == null ? 4 : Math.clamp(eyewear.maxCount(), 4, 6), true)
+        : List.<Map<String, Object>>of();
+    return new PublicHomeResponse(layout, resolvedActivities, resolvedEquipment, resolvedEyewear);
   }
 
   List<Models.Activity> activitySuggestions() {
@@ -174,13 +185,18 @@ public class HomeLayoutService {
     return Math.clamp(savedCount, 1, expandedCards ? MAX_EQUIPMENT_COUNT : LEGACY_MAX_EQUIPMENT_COUNT);
   }
 
-  private List<Map<String, Object>> resolveFeaturedEquipment(ShopConfig cfg, boolean expandedCards) {
+  private List<Map<String, Object>> resolveFeaturedEquipment(
+      ShopConfig cfg, boolean expandedCards, List<ShopModels.Product> onSale) {
     int maxCount = equipmentDisplayCount(cfg, expandedCards);
     boolean autoFill = cfg == null || cfg.autoFill() == null || cfg.autoFill();
     List<String> featuredIds =
         cfg == null || cfg.featuredProductIds() == null ? List.of() : cfg.featuredProductIds();
 
-    var onSale = shop.products(false);
+    return resolveProducts(onSale, featuredIds, maxCount, autoFill);
+  }
+
+  private List<Map<String, Object>> resolveProducts(List<ShopModels.Product> onSale,
+      List<String> featuredIds, int maxCount, boolean autoFill) {
     var byId = new LinkedHashMap<String, ShopModels.Product>();
     for (var p : onSale) byId.put(p.id(), p);
 
@@ -339,7 +355,7 @@ public class HomeLayoutService {
           publicShop.featuredProductIds());
     }
     return new LayoutConfig(
-        cfg.version(), cfg.modules(), hero, shortcuts, cfg.activities(), publicShop, gallery, cfg.footer());
+        cfg.version(), cfg.modules(), hero, shortcuts, cfg.activities(), publicShop, gallery, cfg.footer(), cfg.eyewear());
   }
 
   private List<QrImage> validateQrImages(List<QrImage> images, String legacySingle, int maxCount) {
@@ -416,9 +432,53 @@ public class HomeLayoutService {
     return new ActionLink(type, page, activityId, articleId, wechatUrl, popupTitle, popupText, popupImages);
   }
 
+  private LayoutConfig withEyewearDefaults(LayoutConfig stored) {
+    var modules = addEyewearModule(stored.modules(), null);
+    var eyewear = stored.eyewear();
+    if (eyewear == null) {
+      // Use the existing, uniquely named specialty rather than hard-coding a production ID.
+      String category = db.queryForList("SELECT id FROM product_category WHERE name=?", String.class, "眼镜专区")
+          .stream().findFirst().orElse("");
+      eyewear = new EyewearConfig(category, "", "户外视野 · 轻装出发", "眼镜专区", "逛专区", 4, List.of());
+      if (!category.isEmpty() && modules != null && !modules.equals(stored.modules())) {
+        modules = modules.stream()
+            .map(m -> "EYEWEAR".equals(m.id()) ? new ModuleEntry(m.id(), true) : m).toList();
+      }
+    }
+    return new LayoutConfig(stored.version(), modules, stored.hero(), stored.shortcuts(),
+        stored.activities(), stored.shop(), stored.gallery(), stored.footer(), eyewear);
+  }
+
+  /** Legacy layouts predate the disabled-by-default specialty module. */
+  private static List<ModuleEntry> addEyewearModule(List<ModuleEntry> modules, List<ModuleEntry> previous) {
+    if (modules == null || modules.size() != MODULE_IDS.size() - 1
+        || modules.stream().anyMatch(m -> m != null && "EYEWEAR".equals(clean(m.id())))) return modules;
+    var result = new ArrayList<>(modules);
+    ModuleEntry eyewear = new ModuleEntry("EYEWEAR", false);
+    String predecessor = "SHOP";
+    if (previous != null) {
+      for (int i = 0; i < previous.size(); i++) {
+        if ("EYEWEAR".equals(previous.get(i).id())) {
+          eyewear = previous.get(i);
+          predecessor = i == 0 ? null : previous.get(i - 1).id();
+          break;
+        }
+      }
+    }
+    int index = predecessor == null ? 0 : result.size();
+    for (int i = 0; predecessor != null && i < result.size(); i++) {
+      if (result.get(i) != null && predecessor.equals(clean(result.get(i).id()))) {
+        index = i + 1;
+        break;
+      }
+    }
+    result.add(index, eyewear);
+    return result;
+  }
+
   private List<ModuleEntry> validateModules(List<ModuleEntry> modules) {
     if (modules == null || modules.size() != MODULE_IDS.size()) {
-      bad("首页模块列表须包含全部 6 个模块");
+      bad("首页模块列表须包含全部模块");
     }
     var seen = new HashSet<String>();
     var result = new ArrayList<ModuleEntry>();
@@ -853,6 +913,28 @@ public class HomeLayoutService {
         blocks);
   }
 
+  private EyewearConfig validateEyewear(EyewearConfig in, boolean enabled) {
+    String categoryId = clean(in.categoryId());
+    if (enabled && categoryId.isEmpty()) bad("请先选择眼镜专区的商城分类");
+    if (!categoryId.isEmpty() && (categoryId.length() > 36 || !Boolean.TRUE.equals(db.queryForObject(
+        "SELECT EXISTS(SELECT 1 FROM product_category WHERE id=?)", Boolean.class, categoryId)))) {
+      bad("眼镜专区所选分类不存在");
+    }
+    String image = clean(in.bannerImageUrl());
+    String tag = clean(in.bannerTag());
+    String title = clean(in.bannerTitle());
+    String cta = clean(in.bannerCta());
+    if (!image.isEmpty() && !ContentService.safeImage(image)) bad("眼镜专区横幅图片地址无效");
+    if (tag.length() > 60 || title.length() > 60 || cta.length() > 24) bad("眼镜专区横幅文字过长");
+    Integer count = in.maxCount();
+    if (count == null || count < 4 || count > 6) bad("眼镜专区请选择展示 4–6 件商品");
+    List<String> ids = in.featuredProductIds() == null ? List.of() : in.featuredProductIds();
+    if (ids.size() > count || ids.stream().anyMatch(id -> id == null || !id.matches(UUID_REGEX))
+        || new HashSet<>(ids).size() != ids.size()) bad("眼镜专区精选商品无效、重复或超过展示数量");
+    return new EyewearConfig(categoryId, image, tag, title.isEmpty() ? "眼镜专区" : title,
+        cta.isEmpty() ? "逛专区" : cta, count, List.copyOf(ids));
+  }
+
   @Transactional
   public LayoutConfig save(LayoutConfig input, String actor) {
     if (input == null || input.version() == null || input.version() < 0) {
@@ -865,16 +947,20 @@ public class HomeLayoutService {
     if (input.version() != version) {
       throw ApiException.conflict("HOME_LAYOUT_CONFLICT", "首页配置已被修改，请重新加载后再保存");
     }
+    LayoutConfig previous = get(true);
+    List<ModuleEntry> modules = validateModules(addEyewearModule(input.modules(), previous.modules()));
+    boolean eyewearEnabled = modules.stream().anyMatch(m -> "EYEWEAR".equals(m.id()) && m.enabled());
     var normalized =
         new LayoutConfig(
             version + 1,
-            validateModules(input.modules()),
+            modules,
             validateHero(input.hero()),
             validateShortcuts(input.shortcuts()),
             validateActivities(input.activities()),
             validateShop(input.shop()),
             validateGallery(input.gallery()),
-            validateFooter(input.footer()));
+            validateFooter(input.footer()),
+            validateEyewear(input.eyewear() == null ? previous.eyewear() : input.eyewear(), eyewearEnabled));
     try {
       db.update(
           "UPDATE home_page_settings SET config_json=?, version=version+1, updated_at=CURRENT_TIMESTAMP WHERE id=1",

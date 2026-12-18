@@ -12,6 +12,7 @@ import { askConfirm } from "../confirm";
 import { useSaveShortcut } from "../saveShortcut";
 import AppIcon from "../components/AppIcon.vue";
 import { displayDate } from "../forms";
+import eyewearArtwork from "../assets/eyewear-banner.svg";
 import defaultBrandPreview from "../assets/platform-brand-original-transparent.png";
 import ImageUpload from "../components/ImageUpload.vue";
 import { uploadAdminImage } from "../image-upload";
@@ -33,6 +34,7 @@ import {
   type HomeShortcutItem,
   type Page,
   type Product,
+  type ProductCategory,
 } from "../types";
 
 const DEFAULT_BRAND = "/assets/platform-brand-original-transparent.png";
@@ -55,6 +57,7 @@ const moduleLabels: Record<HomeModuleId, { title: string; desc: string }> = {
     title: "首页精选活动",
     desc: "选择活动并调整显示顺序",
   },
+  EYEWEAR: { title: "眼镜专区", desc: "专区横幅、商城分类和 4–6 件商品" },
   SHOP: { title: "装备横幅与商品", desc: "横幅图文与首页精选装备" },
   GALLERY: { title: "山野之间轮播", desc: "支持图片、短视频与文章轮播" },
   FOOTER: {
@@ -696,6 +699,14 @@ function normalizeLoaded(raw: HomeLayoutConfig): HomeLayoutConfig {
   });
   copy.activities.maxCount ??= DEFAULT_ACTIVITY_COUNT;
   copy.shop.maxCount ??= DEFAULT_EQUIPMENT_COUNT;
+  copy.eyewear ??= {
+    categoryId: "", bannerImageUrl: "", bannerTag: "户外视野 · 轻装出发",
+    bannerTitle: "眼镜专区", bannerCta: "逛专区", maxCount: 4, featuredProductIds: [],
+  };
+  if (!copy.modules.some((module) => module.id === "EYEWEAR")) {
+    const shopIndex = copy.modules.findIndex((module) => module.id === "SHOP");
+    copy.modules.splice(shopIndex < 0 ? copy.modules.length : shopIndex + 1, 0, { id: "EYEWEAR", enabled: false });
+  }
   copy.activities.featuredActivityIds =
     copy.activities.featuredActivityIds || [];
   copy.shop.featuredProductIds = copy.shop.featuredProductIds || [];
@@ -808,6 +819,7 @@ async function loadCatalogs(featuredIds: string[]) {
   await Promise.allSettled([
     loadActivityPreview(featuredIds),
     loadProducts(),
+    loadEyewearCategories(),
     request<Page<ArticleOption>>("/admin/articles?page=0&size=50").then(
       (page) => {
         allArticles.value = page.items.filter((a) => a.status === "PUBLISHED");
@@ -1038,6 +1050,50 @@ function dropPopupQr(list: HomeQrImage[], toIdx: number) {
   dragQrIdx.value = null;
 }
 
+const eyewearCategories = ref<ProductCategory[]>([]);
+const eyewearCategoryError = ref(false);
+const eyewearImageUploading = ref(false);
+
+async function loadEyewearCategories() {
+  eyewearCategoryError.value = false;
+  try { eyewearCategories.value = await request<ProductCategory[]>("/shop/categories"); }
+  catch { eyewearCategoryError.value = true; }
+}
+
+const eyewearProducts = computed(() =>
+  allProducts.value.filter((product) => product.categoryId === layout.value?.eyewear.categoryId));
+const previewEyewear = computed(() => {
+  const specialty = layout.value?.eyewear;
+  if (!specialty?.categoryId) return [];
+  const byId = new Map(eyewearProducts.value.map((p) => [p.id, p]));
+  const order = new Set([...specialty.featuredProductIds, ...byId.keys()]);
+  return Array.from(order).filter((id) => byId.has(id)).slice(0, specialty.maxCount)
+    .map((id) => byId.get(id)!);
+});
+
+function setEyewearCategory(event: Event) {
+  if (!layout.value) return;
+  layout.value.eyewear.categoryId = (event.target as HTMLSelectElement).value;
+  layout.value.eyewear.featuredProductIds = [];
+}
+function setEyewearCount(event: Event) {
+  if (!layout.value) return;
+  const count = Number((event.target as HTMLSelectElement).value);
+  layout.value.eyewear.maxCount = count;
+  layout.value.eyewear.featuredProductIds = layout.value.eyewear.featuredProductIds.slice(0, count);
+}
+function setEyewearProduct(index: number, event: Event) {
+  if (!layout.value) return;
+  const select = event.target as HTMLSelectElement;
+  const id = select.value;
+  const list = layout.value.eyewear.featuredProductIds;
+  if (!id) list.splice(index, 1);
+  else if (!list.includes(id)) {
+    if (index === list.length) select.value = "";
+    list[index] = id;
+  }
+}
+
 // Shop featured products
 const previewProducts = computed(() => {
   const shop = layout.value?.shop;
@@ -1234,7 +1290,7 @@ async function uploadGalleryVideo(slide: HomeGallerySlide, event: Event) {
 }
 
 async function save() {
-  if (!layout.value || saving.value || batchImageUploading.value || conflict.value) return;
+  if (!layout.value || saving.value || batchImageUploading.value || eyewearImageUploading.value || conflict.value) return;
   error.value = "";
   success.value = "";
   if (!isDisplayCount(layout.value.activities.maxCount, ACTIVITY_COUNT_LIMIT)) {
@@ -1245,6 +1301,12 @@ async function save() {
   if (!isDisplayCount(layout.value.shop.maxCount, EQUIPMENT_COUNT_LIMIT)) {
     activeModule.value = "SHOP";
     error.value = '首页装备展示数量须填写 1–' + EQUIPMENT_COUNT_LIMIT + ' 的整数。';
+    return;
+  }
+  if (layout.value.modules.some((module) => module.id === "EYEWEAR" && module.enabled)
+      && !layout.value.eyewear.categoryId) {
+    activeModule.value = "EYEWEAR";
+    error.value = "请先选择眼镜专区的商城分类。";
     return;
   }
   saving.value = true;
@@ -1331,7 +1393,7 @@ onUnmounted(() => {
         <button
           type="button"
           class="primary"
-          :disabled="saving || batchImageUploading || loading || conflict || !layout"
+          :disabled="saving || batchImageUploading || eyewearImageUploading || loading || conflict || !layout"
           title="保存（Ctrl+S / ⌘S）"
           aria-keyshortcuts="Control+S Meta+S"
           @click="save"
@@ -2408,6 +2470,78 @@ onUnmounted(() => {
               </template>
             </section>
           </div>
+        </div>
+
+        <div v-else-if="activeModule === 'EYEWEAR'" class="editor-panel">
+          <section class="sub-box shop-banner-card">
+            <div class="shop-section-head">
+              <strong>专区横幅</strong>
+              <button v-if="layout.eyewear.bannerImageUrl" type="button" class="secondary"
+                @click="layout.eyewear.bannerImageUrl = ''">移除图片</button>
+            </div>
+            <div class="shop-banner-media">
+              <div class="shop-banner-preview eyewear-banner">
+                <img class="banner-thumb" :src="layout.eyewear.bannerImageUrl || eyewearArtwork" alt="" />
+                <div class="shop-banner-preview-copy">
+                  <small>{{ layout.eyewear.bannerTag }}</small>
+                  <strong>{{ layout.eyewear.bannerTitle || '眼镜专区' }}</strong>
+                  <span>{{ layout.eyewear.bannerCta || '逛专区' }} ›</span>
+                </div>
+              </div>
+              <div class="shop-banner-upload">
+                <ImageUpload label="上传专区横幅" @busy="eyewearImageUploading = $event"
+                  @uploaded="layout.eyewear.bannerImageUrl = $event" />
+              </div>
+            </div>
+            <div class="shop-banner-fields">
+              <label>上方小字<input v-model="layout.eyewear.bannerTag" maxlength="60" /></label>
+              <label>专区标题<input v-model="layout.eyewear.bannerTitle" maxlength="60" /></label>
+              <label>按钮文字<input v-model="layout.eyewear.bannerCta" maxlength="24" /></label>
+            </div>
+          </section>
+          <section class="sub-box">
+            <div class="shop-section-head"><strong>专区商品</strong></div>
+            <div class="shop-banner-fields">
+              <label>跳转分类
+                <select :value="layout.eyewear.categoryId" @change="setEyewearCategory">
+                  <option value="">请选择商城分类</option>
+                  <option v-for="category in eyewearCategories" :key="category.id" :value="category.id">{{ category.name }}</option>
+                </select>
+              </label>
+              <label>展示数量
+                <select :value="layout.eyewear.maxCount" @change="setEyewearCount">
+                  <option v-for="count in [4, 5, 6]" :key="count" :value="count">{{ count }} 件</option>
+                </select>
+              </label>
+            </div>
+            <button v-if="eyewearCategoryError" type="button" class="secondary" @click="loadEyewearCategories">重试加载商城分类</button>
+            <template v-if="layout.eyewear.categoryId">
+              <p class="muted">选中的商品优先展示，空位用同分类在售商品补齐；商品不足时不显示空格。</p>
+              <button v-if="productCatalogState === 'error'" type="button" class="secondary" @click="loadProducts">重试加载商品</button>
+              <div v-for="(id, index) in layout.eyewear.featuredProductIds" :key="index" class="eyewear-slot">
+                <label>第 {{ index + 1 }} 格
+                  <select :value="id" @change="setEyewearProduct(index, $event)">
+                    <option value="">自动填充</option>
+                    <option v-if="!eyewearProducts.some((p) => p.id === id)" :value="id">商品已下架或不在此分类</option>
+                    <option v-for="product in eyewearProducts" :key="product.id" :value="product.id"
+                      :disabled="product.id !== id && layout.eyewear.featuredProductIds.includes(product.id)">{{ product.name }}</option>
+                  </select>
+                </label>
+                <button type="button" class="secondary" :disabled="index === 0"
+                  @click="moveArrayItem(layout.eyewear.featuredProductIds, index, index - 1)">上移</button>
+                <button type="button" class="secondary" :disabled="index === layout.eyewear.featuredProductIds.length - 1"
+                  @click="moveArrayItem(layout.eyewear.featuredProductIds, index, index + 1)">下移</button>
+              </div>
+              <label v-if="layout.eyewear.featuredProductIds.length < layout.eyewear.maxCount" class="eyewear-add">
+                指定下一格商品
+                <select value="" @change="setEyewearProduct(layout.eyewear.featuredProductIds.length, $event)">
+                  <option value="">自动填充</option>
+                  <option v-for="product in eyewearProducts" :key="product.id" :value="product.id"
+                    :disabled="layout.eyewear.featuredProductIds.includes(product.id)">{{ product.name }}</option>
+                </select>
+              </label>
+            </template>
+          </section>
         </div>
 
         <!-- 5. GALLERY -->
@@ -3615,6 +3749,27 @@ onUnmounted(() => {
                   productCatalogState === "loading" ? "正在加载装备…" :
                     productCatalogState === "error" ? "商品列表加载失败" : "装备正在准备中"
                 }}</small>
+              </div>
+
+              <div v-else-if="mod.enabled && mod.id === 'EYEWEAR' && layout.eyewear.categoryId"
+                class="pv-block pv-interactive" role="button" tabindex="0" aria-label="编辑眼镜专区模块"
+                @click="activeModule = 'EYEWEAR'" @keydown.enter.prevent="activeModule = 'EYEWEAR'"
+                @keydown.space.prevent="activeModule = 'EYEWEAR'">
+                <div class="pv-shop-banner eyewear-banner">
+                  <img :src="layout.eyewear.bannerImageUrl || eyewearArtwork" alt="" />
+                  <div class="pv-shop-copy">
+                    <small>{{ layout.eyewear.bannerTag }}</small>
+                    <strong>{{ layout.eyewear.bannerTitle || '眼镜专区' }}</strong>
+                    <span>{{ layout.eyewear.bannerCta || '逛专区' }} ›</span>
+                  </div>
+                </div>
+                <div v-if="previewEyewear.length" class="pv-products">
+                  <div v-for="product in previewEyewear" :key="product.id" class="pv-product-card">
+                    <img v-if="product.imageUrl" :src="product.imageUrl" alt="" />
+                    <strong>{{ product.name }}</strong>
+                    <span>¥{{ (product.priceCents / 100).toFixed(2) }}{{ product.variants?.some((v) => v.priceCents !== product.priceCents) ? ' 起' : '' }}</span>
+                  </div>
+                </div>
               </div>
 
               <HomeGalleryPreview
@@ -4964,6 +5119,11 @@ onUnmounted(() => {
   background: var(--rf-primary, #167a52);
   color: #fff;
 }
+.eyewear-banner { background: linear-gradient(112deg, #f1f5e7 30%, #d5e6d9 100%); }
+.eyewear-slot { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: end; margin: 8px 0; }
+.eyewear-slot label, .eyewear-add { display: grid; gap: 4px; min-width: 0; }
+.eyewear-slot select, .eyewear-add select { min-width: 0; width: 100%; }
+.eyewear-add { margin-top: 12px; }
 .shop-section-head {
   display: flex;
   flex-wrap: wrap;

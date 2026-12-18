@@ -125,6 +125,35 @@
         </block>
       </view>
 
+      <view wx:elif="{{mod.enabled && mod.id === 'EYEWEAR' && eyewearConfig.categoryId}}" class="home-body">
+        <view class="shop eyewear-banner" bindtap="openEyewear" aria-role="button" aria-label="{{eyewearConfig.bannerTitle}}">
+          <image class="shop-banner-image" src="{{eyewearConfig.bannerImageUrl || '/assets/icons/eyewear-banner.svg'}}" mode="aspectFill" />
+          <view class="shop-copy">
+            <view wx:if="{{eyewearConfig.bannerTag}}" class="shop-tag">{{eyewearConfig.bannerTag}}</view>
+            <view class="shop-title">{{eyewearConfig.bannerTitle}}</view>
+            <view class="shop-cta">{{eyewearConfig.bannerCta}} <image class="ui-icon" src="/assets/icons/chevron-right-light.svg" mode="aspectFit" aria-hidden="{{true}}" /></view>
+          </view>
+        </view>
+          <view wx:if="{{eyewear.length}}" class="equipment-grid">
+            <view
+              class="equipment-item"
+              wx:for="{{eyewear}}"
+              wx:key="id"
+              data-id="{{item.id}}"
+              bindtap="openProduct"
+              aria-role="button"
+              aria-label="{{item.name}}，{{item.priceLabel}}"
+            >
+              <image class="equipment-image" src="{{item.imageUrl}}" mode="aspectFill" lazy-load />
+              <view class="equipment-name">{{item.name}}</view>
+              <view class="equipment-price-stack">
+                <view wx:if="{{item.originalPriceText}}" class="equipment-original-price">原价 {{item.originalPriceText}}</view>
+                <view class="equipment-price">{{item.priceLabel}}</view>
+              </view>
+            </view>
+          </view>
+      </view>
+
       <view wx:elif="{{mod.enabled && mod.id === 'GALLERY'}}" class="home-body">
         <view class="section-head gallery-head">
           <view>

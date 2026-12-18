@@ -4,6 +4,7 @@ import { message, safeId } from "../../utils/domain";
 import { priceText, originalPriceText } from "../../utils/product-prices";
 import { cancelTabScroll, centerSelectedTab } from "../../utils/filter-scroll";
 import { capsuleHeaderLayout, measureCapsuleHeader } from "../../utils/capsule-header";
+import { takeShopCategory } from "../../utils/shop-category-handoff";
 import { syncTabBar } from "../../utils/tab-bar";
 import { resetTabSwipe, tabSwipeHandlers } from "../../utils/tab-swipe";
 
@@ -104,6 +105,26 @@ Page({
     this._visible = true;
     syncTabBar(this);
     this.revealSelectedCategory();
+    const targetCategory = takeShopCategory();
+    if (targetCategory) {
+      this.setData({ searchInput: "", searchTerm: "", searchResults: [] });
+      if (this.data.categories.some((category) => category.id === targetCategory)) {
+        this.selectCategoryId(targetCategory);
+        void this.loadCategories();
+      } else {
+        // Resolve the category first on a cold entry so the unfiltered grid never flashes.
+        this.setData({ items: [], loading: true, loaded: false, refreshing: false, error: "" });
+        void this.loadCategories(true).then(() => {
+          if (this._unloaded || this._visible === false) return;
+          if (this.data.categories.some((category) => category.id === targetCategory)) {
+            this.selectCategoryId(targetCategory);
+          } else {
+            this.selectCategoryId(ALL_CATEGORY);
+          }
+        });
+      }
+      return;
+    }
     this._flight = this.load();
     void this.loadCategories();
   },
@@ -197,13 +218,13 @@ Page({
     if (changed) this.setData({ selectedCategory: id, error: "" });
     if (active) {
       this._flight = active;
-      if (changed) {
+      if (changed || !this.data.loaded) {
         if (cache) this.showCachedCategory(cache, expired(cache));
         else this.setData({ items: [], loading: true, loaded: false, refreshing: false, error: "" });
       }
     } else if (cache && !expired(cache)) {
       this._flight = undefined;
-      if (changed) this.showCachedCategory(cache, false);
+      if (changed || !this.data.loaded) this.showCachedCategory(cache, false);
     } else {
       this._flight = this.fetchCatalog(id);
       // Switching to a stale category shows its cached rows while revalidating.

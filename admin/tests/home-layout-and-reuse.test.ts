@@ -804,3 +804,51 @@ it("adds a webpage shortcut and retains the link returned on save", async () => 
   expect(w.text()).toContain("首页配置已保存");
   w.unmount();
 });
+
+it("sets a specialty category and count, pins goods and moves the whole home module", async () => {
+  const home = sampleLayout();
+  const fetch = vi.fn(async (url: string, opts: RequestInit = {}) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (opts.method === "PUT") return { ...JSON.parse(String(opts.body)), version: 3 };
+      if (url.includes("/admin/home/layout")) return home;
+      if (url.endsWith("/shop/categories")) return [{ id: "glasses", name: "眼镜专区" }];
+      if (url.endsWith("/admin/shop/products")) return [
+        { id: "g1", categoryId: "glasses", name: "偏光镜", priceCents: 5000, status: "ON_SALE" },
+        { id: "g2", categoryId: "glasses", name: "运动镜", priceCents: 5000, status: "ON_SALE" },
+        { id: "p", categoryId: "other", name: "登山包", priceCents: 5000, status: "ON_SALE" },
+      ];
+      return { items: [], hasMore: false };
+    },
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const router = createRouter({
+    history: createMemoryHistory(), routes: [{ path: "/home-layout", component: HomeLayoutView }],
+  });
+  await router.push("/home-layout");
+  await router.isReady();
+  const w = mount(HomeLayoutView, { global: { plugins: [router] } });
+  await flushPromises();
+  const card = w.findAll(".module-card").find((row) => row.text().includes("眼镜专区"))!;
+  expect(w.findAll(".module-card")[4]!.text()).toContain("眼镜专区");
+  await card.get(".module-select").trigger("click");
+  await w.get(".editor-panel select").setValue("glasses");
+  await w.findAll(".editor-panel select")[1]!.setValue("6");
+  await w.get(".eyewear-add select").setValue("g2");
+  expect(w.text()).toContain("运动镜");
+  expect(w.findAll(".eyewear-add option").some((option) => option.text() === "登山包")).toBe(false);
+  await card.get('input[type="checkbox"]').setValue(true);
+  await card.trigger("dragstart");
+  await w.findAll(".module-card")[2]!.trigger("drop");
+  const preview = w.get('[aria-label="编辑眼镜专区模块"]');
+  expect(preview.findAll(".pv-product-card").map((item) => item.get("strong").text())).toEqual(["运动镜", "偏光镜"]);
+  await w.get('button[aria-keyshortcuts]').trigger("click");
+  await flushPromises();
+  const write = fetch.mock.calls.find((call) => call[1]?.method === "PUT");
+  expect(write).toBeTruthy();
+  const saved = JSON.parse(String(write?.[1]?.body));
+  expect(saved.modules[2]).toEqual({ id: "EYEWEAR", enabled: true });
+  expect(saved.eyewear).toMatchObject({ categoryId: "glasses", maxCount: 6, featuredProductIds: ["g2"] });
+  w.unmount();
+});
