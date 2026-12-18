@@ -310,8 +310,8 @@
 }
 @import "../../styles/slate-components.wxss";
 
-/* The outer view owns the same gutter as the adjacent article sections.
- * The native button fills it, regardless of default WeChat button sizing. */
+/* Only the route preview gets wider; the adjacent article sections keep their gutters. */
+.article-section.route-article-section { margin-left: 12px; margin-right: 12px; }
 .article-page button.route-article-card {
   display: flex;
   align-items: center;
@@ -334,7 +334,7 @@
 }
 .route-article-card::after { border: 0; }
 .article-page button.route-article-card-pressed { background: var(--rf-soft); }
-.route-article-copy { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.route-article-copy { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; row-gap: 36px; overflow-wrap: anywhere; }
 .route-article-title { padding: 0; line-height: 1.5; }
-.route-article-hint { font-size: 13px; color: var(--rf-muted); }
+.route-article-hint { font-size: 13px; line-height: 18px; color: var(--rf-muted); }
 .route-article-arrow { flex: 0 0 14px; width: 14px; height: 14px; }

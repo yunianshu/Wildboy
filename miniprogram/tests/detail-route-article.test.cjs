@@ -36,9 +36,12 @@ test("tapping the row opens the exact article without loading About or touching 
   assert.deepEqual(urls, ["https://mp.weixin.qq.com/s/same-name-a", "https://mp.weixin.qq.com/s/same-name-b"]);
 });
 
-test("route preview shares the article gutters, resets native button width, and allows text to wrap", () => {
+test("route preview is slightly wider than adjacent sections with two blank lines of spacing", () => {
   const style = readFileSync(join(__dirname, "../dist/pages/detail/index.wxss"), "utf-8");
   assert.match(style, /\.article-section\s*\{[^}]*margin: 12px 16px 0/);
+  assert.match(style, /\.article-section\.route-article-section\s*\{[^}]*margin-left: 12px; margin-right: 12px/);
+  assert.match(style, /\.route-article-copy\s*\{[^}]*row-gap: 36px/);
+  assert.match(style, /\.route-article-hint\s*\{[^}]*line-height: 18px/);
   const button = style.match(/\.article-page button\.route-article-card\s*\{([^}]*)}/)?.[1];
   assert.ok(button);
   for (const pattern of [/(?:^|;)\s*width: 100%/, /max-width: none/, /margin: 0/, /white-space: normal/]) {
