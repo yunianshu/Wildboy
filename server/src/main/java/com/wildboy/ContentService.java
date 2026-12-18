@@ -1,6 +1,7 @@
 package com.wildboy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,34 +15,37 @@ public class ContentService {
   public ContentService(JdbcTemplate db,ObjectMapper json,ActivityService activities,ShopService shop) {
     this.db=db;this.json=json;this.activities=activities;this.shop=shop;
   }
-  private record StoredContent(Document document, String markdown) {}
+  private record StoredContent(Document document, String markdown, String routeArticleUrl) {}
 
   public Document get(String type,String id,boolean admin) {
     if(type.equals("activity")) activities.get(id,admin); else shop.product(id,admin);
     return stored(type, id).document();
   }
 
-  record PublicActivityContent(List<Object> blocks, long version) {}
+  record PublicActivityContent(List<Object> blocks, long version,
+      @JsonInclude(JsonInclude.Include.NON_NULL) String routeArticleUrl) {}
   PublicActivityContent publicActivity(String id) {
-    var document = get("activity", id, false);
+    activities.get(id, false);
+    var stored = stored("activity", id);
+    var document = stored.document();
     List<Object> blocks = new ArrayList<>();
     for (var block : document.blocks()) {
       if ("wechat".equals(block.type()))
         blocks.add(Map.of("type", "wechat", "nodes", new WechatFragment(block.text()).nodes()));
       else blocks.add(block);
     }
-    return new PublicActivityContent(blocks, document.version());
+    return new PublicActivityContent(blocks, document.version(), stored.routeArticleUrl());
   }
 
   private StoredContent stored(String type, String id) {
-    var found=db.query("SELECT blocks,version,markdown FROM rich_content WHERE entity_type=? AND entity_id=?",(r,n)-> {
+    var found=db.query("SELECT blocks,version,markdown,route_article_url FROM rich_content WHERE entity_type=? AND entity_id=?",(r,n)-> {
       try {
         var document = new Document(Arrays.asList(json.readValue(r.getString("blocks"), Block[].class)), r.getLong("version"));
-        return new StoredContent(document, r.getString("markdown"));
+        return new StoredContent(document, r.getString("markdown"), r.getString("route_article_url"));
       }
       catch(Exception e){throw new IllegalStateException("Invalid stored content",e);}
     },type,id);
-    return found.isEmpty() ? new StoredContent(new Document(List.of(), 0), null) : found.getFirst();
+    return found.isEmpty() ? new StoredContent(new Document(List.of(), 0), null, null) : found.getFirst();
   }
 
   public ProductDocument publicProduct(String id) {
@@ -65,21 +69,39 @@ public class ContentService {
     var stored = stored("activity", id);
     return new MarkdownDocument(stored.markdown() == null
         ? ArticleMarkdown.fromActivityBlocks(stored.document().blocks()) : stored.markdown(),
-        stored.document().version());
+        stored.document().version(), stored.routeArticleUrl());
   }
 
   @Transactional
   public MarkdownDocument saveActivityMarkdown(String id, MarkdownInput in, String actor) {
     lockEntity("activity", id);
-    var old = stored("activity", id).document();
+    var stored = stored("activity", id);
+    var old = stored.document();
     checkVersion(in.version(), old.version());
+    // Omitted by older editors: preserve the current link. Empty string explicitly clears it.
+    String articleUrl = in.routeArticleUrl() == null ? stored.routeArticleUrl()
+        : validateRouteArticleUrl(in.routeArticleUrl());
     var fragment = ArticleMarkdown.renderActivity(in.markdown());
     if (!in.markdown().isBlank() && !fragment.hasContent())
       throw WechatFragment.invalid("没有可保存的图文内容");
     List<Block> blocks = fragment.hasContent()
         ? List.of(new Block("wechat", fragment.html(), null, null, null)) : List.of();
     saveContent("activity", id, blocks, in.markdown(), actor);
-    return new MarkdownDocument(in.markdown(), old.version() + 1);
+    if (in.routeArticleUrl() != null) {
+      db.update("UPDATE rich_content SET route_article_url=? WHERE entity_type='activity' AND entity_id=?",
+          articleUrl, id);
+    }
+    return new MarkdownDocument(in.markdown(), old.version() + 1, articleUrl);
+  }
+
+  private static String validateRouteArticleUrl(String raw) {
+    String url = raw.strip();
+    if (url.isEmpty()) return null;
+    if (!HomeLayoutService.validWechatArticleUrl(url)
+        || url.length() == "https://mp.weixin.qq.com/s/".length()) {
+      throw new ApiException(400, "INVALID_ROUTE_ARTICLE", "请填写已发布的微信公众号文章链接");
+    }
+    return url;
   }
 
   public MarkdownDocument productMarkdown(String id) {

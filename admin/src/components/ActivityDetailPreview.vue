@@ -50,6 +50,7 @@ export interface ActivityPreviewData {
 const props = defineProps<{
   activity: ActivityPreviewData;
   markdown?: string;
+  showRouteArticle?: boolean;
   contentLoading?: boolean;
   contentError?: string;
   subtitle?: string;
@@ -275,6 +276,11 @@ const actionButton = computed(() => {
           <p class="mp-body-copy">{{ activity.description }}</p>
         </div>
       </section>
+      <section v-if="showRouteArticle" class="mp-section mp-route-preview">
+        <AppIcon name="document" :size="22" />
+        <div><strong>线路预览</strong><small>点击进入公众号查看详情</small></div>
+        <span aria-hidden="true">›</span>
+      </section>
       <section v-if="contentLoading || renderedMarkdown || contentError" class="mp-section">
         <div class="mp-section-bar">活动详情</div>
         <div class="mp-section-body">
@@ -346,6 +352,10 @@ const actionButton = computed(() => {
 </template>
 
 <style scoped>
+.mp-route-preview { display: flex; align-items: center; gap: 10px; padding: 14px; }
+.mp-route-preview > div { flex: 1; }
+.mp-route-preview small { display: block; margin-top: 2px; }
+
 .mp-activity-page {
   padding-bottom: 18px;
   background: var(--rf-bg);

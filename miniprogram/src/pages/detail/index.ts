@@ -2,6 +2,7 @@ import { DEFAULT_DETAIL_COVER_RATIO, detailChrome, detailCoverGone, detailCoverR
 import { type DetailPhoto, detailPhoto } from "../../utils/detail-photo";
 import { activityPosterCode, renderActivityPoster } from "../../utils/activity-poster";
 import { appDialogActions, resumeAppDialogs, showAppDialog, suspendAppDialogs } from "../../utils/app-dialog";
+import { openWechatOfficialArticle, safeWechatArticleUrl } from "../../utils/home-shortcuts";
 import { loadContent, ContentBlock } from "../../utils/content";
 import {
   request,
@@ -160,6 +161,7 @@ Page({
     id: "",
     consultSessionFrom: "activity",
     contentBlocks: [] as ContentBlock[],
+    routeArticleUrl: "",
     contentError: "",
     activity: null as ReturnType<typeof activityView> | null,
     navPoints: [] as NavDisplayItem[],
@@ -515,11 +517,18 @@ Page({
     try {
       const document = await loadContent(`/activities/${id}/content`);
       if (this.data.id === id && generation === this._contentGeneration)
-        this.setData({ contentBlocks: document.blocks, contentError: "" });
+        this.setData({
+          contentBlocks: document.blocks,
+          routeArticleUrl: safeWechatArticleUrl(document.routeArticleUrl ?? ""),
+          contentError: "",
+        });
     } catch (_) {
       if (this.data.id === id && generation === this._contentGeneration)
         this.setData({ contentError: "图文暂未加载" });
     }
+  },
+  openRouteArticle() {
+    if (this.data.routeArticleUrl) openWechatOfficialArticle(this, this.data.routeArticleUrl);
   },
   retry() {
     void this.load();

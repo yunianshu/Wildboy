@@ -20,6 +20,7 @@ import {
   selectedWholeContent,
 } from "../wechatPaste";
 import { decodeWechatFence, encodeWechatFence, WECHAT_FENCE } from "./wechatFence";
+import { validRouteArticleUrl } from "../activityRouteArticle";
 import { serializeBlockOrder } from "./markdownBlockOrder";
 
 // Markdown 编辑器（Vditor WYSIWYG 模式），内嵌在内容编辑页文档流中。
@@ -37,6 +38,7 @@ const props = defineProps<{
   externalImageUpload?: boolean;
   plainContentFocus?: boolean;
   mediaCategory?: MediaCategory;
+  routeArticle?: boolean;
 }>();
 const emit = defineEmits<{ saved: [version: number] }>();
 
@@ -47,7 +49,12 @@ const busy = ref(false);
 const error = ref("");
 const versionConflict = ref(false);
 const loaded = ref(false);
-const dirty = ref(false);
+const bodyDirty = ref(false);
+const routeArticleUrl = ref("");
+const savedRouteArticleUrl = ref("");
+const dirty = computed(() => bodyDirty.value || (
+  !!props.routeArticle && routeArticleUrl.value.trim() !== savedRouteArticleUrl.value
+));
 const ready = ref(false);
 const choosingImage = ref(false);
 const imageProgress = ref("");
@@ -111,7 +118,8 @@ async function load() {
   const n = ++generation,
     actor = currentUser.value;
   loaded.value = false;
-  dirty.value = false;
+  bodyDirty.value = false;
+  routeArticleUrl.value = savedRouteArticleUrl.value = "";
   error.value = "";
   arranged.value = null;
   fragment.value = undefined;
@@ -119,10 +127,11 @@ async function load() {
   loading.value = true;
   try {
     const d = props.path
-      ? await request<{ markdown: string; version: number }>(props.path)
-      : { markdown: "", version: 0 };
+      ? await request<{ markdown: string; version: number; routeArticleUrl?: string }>(props.path)
+      : { markdown: "", version: 0, routeArticleUrl: "" };
     if (n === generation && actor === currentUser.value) {
       markdown = d.markdown ?? "";
+      routeArticleUrl.value = savedRouteArticleUrl.value = d.routeArticleUrl ?? "";
       version.value = d.version;
       loaded.value = true;
       await nextTick();
@@ -376,7 +385,7 @@ function placeMarkdown(value: string, placement?: Placement) {
     if (!anchor.textContent && anchor.firstElementChild?.tagName === "BR")
       anchor.remove();
   }
-  dirty.value = true;
+  bodyDirty.value = true;
 }
 function shapePng(kind: ShapeKind) {
   const canvas = document.createElement("canvas");
@@ -640,12 +649,17 @@ function syncDirty() {
   if (applying || !loaded.value || !vditor) return;
   // Vditor 实例在 after 回调前还没完成初始化，此时读取正文会抛错并中断路由导航。
   try {
-    dirty.value = editorValue() !== markdown;
+    bodyDirty.value = editorValue() !== markdown;
   } catch {
     // 编辑器尚未就绪，没有可同步的修改。
   }
 }
 function validateLength() {
+  if (!loaded.value || !ready.value) return false;
+  if (props.routeArticle && !validRouteArticleUrl(routeArticleUrl.value)) {
+    error.value = "请填写已发布的微信公众号文章链接（mp.weixin.qq.com）。";
+    return false;
+  }
   if (editorValue().length > articleLimit) {
     error.value = "正文超过 20 万字符，请精简后再保存。";
     return false;
@@ -653,18 +667,25 @@ function validateLength() {
   return true;
 }
 function readContent() {
-  if (!loaded.value || !vditor) return null;
-  return { markdown: editorValue(), version: version.value };
+  if (!loaded.value || !ready.value || !vditor) return null;
+  return {
+    markdown: editorValue(),
+    version: version.value,
+    ...(props.routeArticle && (savedRouteArticleUrl.value || routeArticleUrl.value.trim())
+      ? { routeArticleUrl: routeArticleUrl.value.trim() }
+      : {}),
+  };
 }
 function markSaved(
-  content: { markdown?: string; version: number },
+  content: { markdown?: string; version: number; routeArticleUrl?: string },
   previousVersion: number,
 ) {
   if (version.value !== previousVersion) return;
   version.value = content.version;
+  if (props.routeArticle) savedRouteArticleUrl.value = content.routeArticleUrl ?? "";
   if (content.markdown !== undefined) {
     markdown = content.markdown;
-    dirty.value = !!vditor && editorValue() !== markdown;
+    bodyDirty.value = !!vditor && editorValue() !== markdown;
   }
 }
 async function save() {
@@ -684,7 +705,7 @@ async function save() {
   busy.value = true;
   error.value = "";
   try {
-    const d = await request<{ markdown: string; version: number }>(props.path, {
+    const d = await request<{ markdown: string; version: number; routeArticleUrl?: string }>(props.path, {
       method: "PUT",
       body: JSON.stringify(content),
     });
@@ -796,6 +817,16 @@ onUnmounted(() => {
     >
       重试
     </button>
+    <div v-if="routeArticle && loaded" class="route-article-field">
+      <label for="route-article-url"><strong>线路预览</strong></label>
+      <input
+        id="route-article-url" v-model="routeArticleUrl" type="url"
+        placeholder="粘贴已发布的公众号文章链接"
+        aria-describedby="route-article-help" maxlength="2048"
+        :disabled="disabled || busy" @keydown.enter.prevent
+      />
+      <small id="route-article-help">显示在小程序「线路介绍」下方，留空不显示。</small>
+    </div>
     <div class="md-layout">
       <nav v-if="components" class="writing-tools" aria-label="正文编辑方式">
         <button
@@ -938,6 +969,10 @@ onUnmounted(() => {
   </section>
 </template>
 <style scoped>
+.route-article-field { display: grid; gap: 6px; margin-block: 6px 16px; max-width: 680px; }
+.route-article-field input { width: 100%; min-width: 0; }
+.route-article-field small { color: var(--rf-muted); }
+
 .md-editor {
   margin-top: 4px;
 }

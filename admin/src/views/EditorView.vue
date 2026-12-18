@@ -64,12 +64,25 @@ import ActivityDetailPreview, {
   type ActivityPreviewData,
 } from "../components/ActivityDetailPreview.vue";
 import RosterView from "./RosterView.vue";
+import { routeArticleSignupPath, validRouteArticleUrl } from "../activityRouteArticle";
 const savedContentVersion = ref<number | null>(null);
 const contentVisible = ref(false);
 const reopenOpen = ref(false);
 const rosterOpen = ref(false);
 const detailPreviewOpen = ref(false);
 const previewMarkdown = ref("");
+const previewRouteArticleUrl = ref("");
+const signupPath = computed(() => routeArticleSignupPath(id.value));
+const signupPathStatus = ref("");
+async function copySignupPath() {
+  if (!signupPath.value) return;
+  try {
+    await navigator.clipboard.writeText(signupPath.value);
+    signupPathStatus.value = "已复制。请在公众号图文中插入已关联的野小子小程序，使用此页面路径。";
+  } catch {
+    signupPathStatus.value = "无法自动复制，请手动复制下方路径。";
+  }
+}
 const previewContentLoading = ref(false);
 const previewContentError = ref("");
 let previewEpoch = 0;
@@ -132,6 +145,8 @@ watch(id, () => {
   detailPreviewOpen.value = false;
   previewEpoch++;
   previewMarkdown.value = "";
+  previewRouteArticleUrl.value = "";
+  signupPathStatus.value = "";
   previewContentLoading.value = false;
   previewContentError.value = "";
   resetRoutePaste();
@@ -352,11 +367,12 @@ async function loadPreviewMarkdown(activityId: string) {
   previewContentLoading.value = true;
   previewContentError.value = "";
   try {
-    const res = await request<{ markdown?: string }>(
+    const res = await request<{ markdown?: string; routeArticleUrl?: string }>(
       `/admin/activities/${encodeURIComponent(activityId)}/content/markdown`,
     );
     if (token === previewEpoch) {
       previewMarkdown.value = res.markdown || "";
+      previewRouteArticleUrl.value = res.routeArticleUrl || "";
     }
   } catch (e) {
     if (token === previewEpoch) {
@@ -370,6 +386,7 @@ async function loadPreviewMarkdown(activityId: string) {
 }
 function openDetailPreview() {
   detailPreviewOpen.value = true;
+  previewRouteArticleUrl.value = "";
   previewContentError.value = "";
   const liveContent =
     typeof contentEditor.value?.readContent === "function"
@@ -379,6 +396,7 @@ function openDetailPreview() {
     previewEpoch++;
     previewContentLoading.value = false;
     previewMarkdown.value = liveContent.markdown;
+    previewRouteArticleUrl.value = liveContent.routeArticleUrl || "";
     return;
   }
   if (id.value) {
@@ -686,7 +704,7 @@ async function save() {
     if (draftContent) {
       const path = `/admin/activities/${encodeURIComponent(data.id)}/content/markdown`;
       try {
-        const saved = await request<{ markdown: string; version: number }>(
+        const saved = await request<{ markdown: string; version: number; routeArticleUrl?: string }>(
           path,
           {
             method: "PUT",
@@ -699,11 +717,12 @@ async function save() {
       } catch (e) {
         if (!alive || actor !== currentUser.value) return;
         if (e instanceof ApiError && e.status === 409) {
-          const saved = await request<{ markdown: string; version: number }>(
+          const saved = await request<{ markdown: string; version: number; routeArticleUrl?: string }>(
             path,
           ).catch(() => null);
           if (!alive || actor !== currentUser.value) return;
-          if (saved?.markdown === draftContent.markdown) {
+          if (saved?.markdown === draftContent.markdown &&
+              (saved.routeArticleUrl ?? "") === (draftContent.routeArticleUrl ?? "")) {
             draftEditor?.markSaved(saved, draftContent.version);
             savedContentVersion.value = saved.version;
           }
@@ -1919,7 +1938,15 @@ useForegroundRefresh(() => {
                   </button>
                 </div>
               </header>
+              <div v-if="signupPath && current?.status === 'PUBLISHED'" class="route-article-signup">
+                <button type="button" class="secondary" @click="copySignupPath">复制报名入口路径</button>
+                <template v-if="signupPathStatus">
+                  <small role="status">{{ signupPathStatus }}</small>
+                  <code>{{ signupPath }}</code>
+                </template>
+              </div>
               <MarkdownEditor
+                route-article
                 media-category="ACTIVITY"
                 auto-import-wechat
                 :key="id"
@@ -2066,6 +2093,7 @@ useForegroundRefresh(() => {
     <ActivityDetailPreview
       :activity="previewActivity"
       :markdown="previewMarkdown"
+      :show-route-article="!!previewRouteArticleUrl.trim() && validRouteArticleUrl(previewRouteArticleUrl)"
       :content-loading="previewContentLoading"
       :content-error="previewContentError"
       subtitle="按当前编辑内容实时渲染（未保存修改也会同步呈现）"
@@ -2095,6 +2123,9 @@ useForegroundRefresh(() => {
     @close="wechatImportOpen = false" @apply="applyWechatImport" />
 </template>
 <style scoped>
+.route-article-signup { display: grid; justify-items: start; gap: 6px; margin-top: 12px; }
+.route-article-signup code { overflow-wrap: anywhere; }
+
 .activity-success-toast {
   position: fixed;
   z-index: 400;

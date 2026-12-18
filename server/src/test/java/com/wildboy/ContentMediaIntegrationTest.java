@@ -27,6 +27,47 @@ class ContentMediaIntegrationTest {
  @BeforeEach void setup(){admin="Bearer "+auth.login(auth.user("content-admin:"+UUID.randomUUID(),"QA","ADMIN")).token();user="Bearer "+auth.login(auth.user("content-user:"+UUID.randomUUID(),"QA","USER")).token();id=UUID.randomUUID().toString();db.update("INSERT INTO product(id,name,description,image_url,category_id,price_cents,original_price_cents,stock,status) VALUES(?,?,?,?,?,?,?,?,?)",id,"测试装备","说明","/assets/equipment.jpg","uncategorized",100,100,3,"ON_SALE");}
  @AfterAll static void cleanup()throws Exception{pg.close();try(var files=Files.list(media)){for(var p:files.toList())Files.deleteIfExists(p);}Files.deleteIfExists(media);}
  String path(){return "/api/v1/admin/shop/products/"+id+"/content";}
+ @Test void activityRouteArticleIsOptionalVersionedAndIndependentFromMarkdown() throws Exception {
+  String activity = UUID.randomUUID().toString();
+  db.update("""
+      INSERT INTO activity(id,title,category,cover_url,summary,description,location,meeting_point,
+        start_at,end_at,registration_deadline,capacity,registered_count,status)
+      VALUES(?,'Fixture','WEEKLY','/assets/hiking.jpg','Fixture','Route','Local','Gate',
+        CURRENT_TIMESTAMP+INTERVAL '2 days',CURRENT_TIMESTAMP+INTERVAL '3 days',
+        CURRENT_TIMESTAMP+INTERVAL '1 day',5,0,'DRAFT')
+      """, activity);
+  String publicPath = "/api/v1/activities/" + activity + "/content";
+  String editorPath = "/api/v1/admin/activities/" + activity + "/content/markdown";
+  String article = "https://mp.weixin.qq.com/s/example";
+  String save = json.writeValueAsString(new ContentModels.MarkdownInput("# Original", 0L, article));
+  mvc.perform(put(editorPath).header("Authorization",user).contentType("application/json").content(save))
+      .andExpect(status().isForbidden());
+  mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(save))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleUrl").value(article));
+  mvc.perform(get(publicPath)).andExpect(status().isNotFound());
+  db.update("UPDATE activity SET status='PUBLISHED' WHERE id=?", activity);
+  mvc.perform(get(publicPath)).andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleUrl").value(article))
+      .andExpect(jsonPath("$.blocks[0].type").value("wechat"));
+  for (String invalid : List.of("https://mp.weixin.qq.com.evil.test/s/example", "https://mp.weixin.qq.com/s/", "javascript:alert(1)")) {
+    var input = json.writeValueAsString(new ContentModels.MarkdownInput("# Invalid", 1L, invalid));
+    mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(input))
+        .andExpect(status().isBadRequest());
+  }
+  mvc.perform(get(editorPath).header("Authorization",admin)).andExpect(status().isOk())
+      .andExpect(jsonPath("$.markdown").value("# Original")).andExpect(jsonPath("$.version").value(1));
+  String legacy = json.writeValueAsString(new ContentModels.MarkdownInput("# Updated", 1L));
+  mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(legacy))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleUrl").value(article));
+  String stale = json.writeValueAsString(new ContentModels.MarkdownInput("# Stale", 1L, ""));
+  mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(stale))
+      .andExpect(status().isConflict());
+  String clear = json.writeValueAsString(new ContentModels.MarkdownInput("# Updated", 2L, ""));
+  mvc.perform(put(editorPath).header("Authorization",admin).contentType("application/json").content(clear))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleUrl").doesNotExist())
+      .andExpect(jsonPath("$.markdown").value("# Updated"));
+  mvc.perform(get(publicPath)).andExpect(status().isOk()).andExpect(jsonPath("$.routeArticleUrl").doesNotExist())
+      .andExpect(jsonPath("$.blocks[0].type").value("wechat"));
+ }
  @Test void wechatActivityImportRequiresAdminAndRejectsUnsafeUrlWithoutWritingActivity() throws Exception {
   String endpoint = "/api/v1/admin/content/wechat-activity-import";
   String input = json.writeValueAsString(Map.of("url", "https://127.0.0.1/s/test", "authorized", true, "useAi", false));

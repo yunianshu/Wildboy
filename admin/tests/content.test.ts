@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 
 async function mountEditor(
-  props: { path?: string; active?: boolean; disabled?: boolean; autoImportWechat?: boolean } = {},
+  props: { path?: string; active?: boolean; disabled?: boolean; autoImportWechat?: boolean; routeArticle?: boolean } = {},
 ) {
   const merged = {
     path: "/admin/articles/a1/content",
@@ -644,4 +644,40 @@ it("edits activity rich content inline, separately from activity details, and gu
   });
   expect(saveBar.get('[role="status"]').text()).toContain("版本 6");
   w.unmount();
+});
+
+it("saves and clears an optional route article without editing the activity body", async () => {
+  const article = "https://mp.weixin.qq.com/s/example";
+  let draft: { markdown: string; version: number; routeArticleUrl?: string } =
+    { markdown: "# 保留正文", version: 4 };
+  const fetcher = vi.fn(async (_url: string, options?: RequestInit) => {
+    if (options?.method === "PUT") {
+      draft = { ...JSON.parse(String(options.body)), version: draft.version + 1 };
+    }
+    return Response.json(draft);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const editor = await mountEditor({ routeArticle: true });
+  try {
+    instances[0].ready();
+    await flushPromises();
+    const input = editor.get("#route-article-url");
+    expect(editor.vm.dirty).toBe(false);
+    await input.setValue("https://other.test/s/example");
+    expect(await editor.vm.save()).toBe(false);
+    expect(fetcher.mock.calls.filter(([, o]) => o?.method === "PUT")).toHaveLength(0);
+    await input.setValue(article);
+    expect(editor.vm.dirty).toBe(true);
+    expect(await editor.vm.save()).toBe(true);
+    expect(draft).toEqual({ markdown: "# 保留正文", version: 5, routeArticleUrl: article });
+    expect(editor.vm.dirty).toBe(false);
+    await editor.vm.load();
+    expect((input.element as HTMLInputElement).value).toBe(article);
+    await input.setValue("");
+    expect(await editor.vm.save()).toBe(true);
+    expect(draft).toEqual({ markdown: "# 保留正文", version: 6, routeArticleUrl: "" });
+    expect(editor.vm.dirty).toBe(false);
+  } finally {
+    editor.unmount();
+  }
 });
