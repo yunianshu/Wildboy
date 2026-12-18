@@ -310,22 +310,33 @@
 }
 @import "../../styles/slate-components.wxss";
 
-.route-article-card {
+/* The outer view owns the same gutter as the adjacent article sections.
+ * The native button fills it, regardless of default WeChat button sizing. */
+.article-page button.route-article-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: calc(100% - 32px);
+  gap: 10px;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 58px;
+  margin: 0;
   box-sizing: border-box;
-  padding: 12px 16px;
+  border: 0;
+  border-radius: inherit;
+  padding: 10px 16px;
+  background: transparent;
   text-align: left;
-  color: inherit;
-  line-height: 1.35;
+  color: var(--rf-ink);
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: normal;
 }
 .route-article-card::after { border: 0; }
-.route-article-card-pressed { opacity: .83; }
-.route-article-icon { display: flex; flex: 0 0 34px; height: 34px; align-items: center; justify-content: center; }
-.route-article-icon image { width: 23px; height: 23px; }
-.route-article-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
-.route-article-title { font-size: 16px; font-weight: 700; }
-.route-article-hint { font-size: 13px; }
-.route-article-arrow { flex: 0 0 14px; height: 14px; }
+.article-page button.route-article-card-pressed { background: var(--rf-soft); }
+.route-article-icon { display: flex; flex: 0 0 24px; height: 24px; align-items: center; justify-content: center; }
+.route-article-icon image { width: 22px; height: 22px; }
+.route-article-copy { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.route-article-title { font-size: 16px; font-weight: 600; }
+.route-article-hint { font-size: 13px; color: var(--rf-muted); }
+.route-article-arrow { flex: 0 0 14px; width: 14px; height: 14px; }
